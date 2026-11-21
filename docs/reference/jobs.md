@@ -25,8 +25,8 @@ kelir sessions forget <name>
 
 - A name is `[a-z0-9._-]{1,64}`, starts with a letter or digit, has no trailing
   dot, and is not a Windows device name. It may not end in `.status.json` or
-  `.lock`: those suffixes belong to the scheduled run's STATUS and lock files
-  in the same directory.
+  `.lock`, or contain `.stale.`: those suffixes belong to the scheduled run's
+  STATUS, lock and takeover-tombstone files in the same directory.
 - `names/<name>` in the state dir holds `{"session", "created", "updated"}`.
   It is published create-or-fail, so two processes cannot both bind one name.
   An unreadable name file reads as free and is replaced by the next run.

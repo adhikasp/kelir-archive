@@ -17,7 +17,10 @@ pub const OWNER_FILE: &str = "owner";
 /// Keeping them out of `validate()` stops a name from clobbering a STATUS record
 /// (and a STATUS record from being listed as a phantom name).
 fn is_run_file(name: &str) -> bool {
-    name.ends_with(".status.json") || name.ends_with(".lock")
+    name.ends_with(".status.json")
+        || name.ends_with(".lock")
+        || name.contains(".stale.")
+        || name.ends_with(".lock.stale")
 }
 
 /// `[a-z0-9._-]{1,64}`, and nothing that would be a different file on another platform: it starts with
@@ -570,6 +573,8 @@ mod tests {
             "lpt9",
             "nightly.status.json",
             "nightly.lock",
+            "nightly.stale.123.01abc.456",
+            "nightly.lock.stale.deadbeef",
             &"x".repeat(65),
         ] {
             assert!(validate(bad).is_err(), "{bad:?} should be refused");

@@ -406,11 +406,15 @@ async fn status_and_lock_files_are_not_name_bindings() {
     let before: Value = serde_json::from_str(&before).unwrap();
     assert_eq!(before["outcome"], "done");
 
+    let tombstone = sb.state.join("names").join("victim.stale.123.01abc.456");
+    std::fs::write(&tombstone, r#"{"token":"x"}"#).unwrap();
+    let tombstone_bytes = std::fs::read(&tombstone).unwrap();
+
     let ls = kelir(&sb, &mock, &["sessions", "ls", "--json"], &[]).await;
     assert_eq!(ls.code, 0, "{}", ls.stderr);
     assert!(
-        !ls.stderr.contains("status.json"),
-        "STATUS files must not be parsed as names: {}",
+        !ls.stderr.contains("status.json") && !ls.stderr.contains(".stale."),
+        "STATUS/tombstone files must not be parsed as names: {}",
         ls.stderr
     );
     let rows: Vec<Value> = serde_json::from_str(ls.stdout.trim()).unwrap();
@@ -432,6 +436,18 @@ async fn status_and_lock_files_are_not_name_bindings() {
     )
     .unwrap();
     assert_eq!(after, before, "STATUS must not be clobbered by a name");
+
+    // A takeover tombstone is reserved too: a name cannot overwrite it.
+    let tomb_collision = kelir(
+        &sb,
+        &mock,
+        &["run", "--name", "victim.stale.123.01abc.456", "collide"],
+        &[],
+    )
+    .await;
+    assert_eq!(tomb_collision.code, 1, "{}", tomb_collision.stderr);
+    assert!(tomb_collision.stderr.contains("reserved"));
+    assert_eq!(std::fs::read(&tombstone).unwrap(), tombstone_bytes);
     clean(&sb).await;
 }
 

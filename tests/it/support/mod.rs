@@ -1648,34 +1648,40 @@ fn snapshot_value(value: &mut serde_json::Value) {
             serde_json::Value::String(text) => {
                 // Temp paths differ by OS: /tmp/.tmpXXXXXX on Linux,
                 // /var/folders/.../T/.tmpXXXXXX on macOS, a per-user
-                // AppData\Local\Temp\.tmpXXXXXX on Windows. The random
-                // component is always the `.tmp` directory name next to the
-                // fixed suffix; normalise that one component wherever it
-                // appears, using the process temp root as a hint.
-                let temp = std::env::temp_dir().to_string_lossy().into_owned();
-                let marker = ".tmp";
+                // AppData\Local\Temp\.tmpXXXXXX on Windows. Normalise the
+                // whole root plus random component to a single `<TEMP>`
+                // token so one committed snapshot works on all three. The
+                // random component is always `.tmp` + alphanumerics; keep
+                // user text that merely mentions `.tmp` untouched.
                 let mut cursor = 0usize;
-                while let Some(offset) = text[cursor..].find(marker) {
+                while let Some(offset) = text[cursor..].find(".tmp") {
                     let start = cursor + offset;
-                    // Only a temp-generated directory, never user text that
-                    // happens to contain `.tmp`.
-                    let before = &text[..start];
-                    if !before.ends_with(&temp) && !before.ends_with("/") && !before.ends_with("\\")
-                    {
-                        cursor = start + marker.len();
-                        continue;
-                    }
-                    let after = start + marker.len();
+                    let after = start + ".tmp".len();
                     let end = text[after..]
-                        .find(['/', '\\'])
+                        .find(['/', '\\', '\n', ' ', '"'])
                         .map(|n| after + n)
                         .unwrap_or(text.len());
                     let random = &text[after..end];
-                    if random.len() >= 4 && random.chars().all(|c| c.is_ascii_alphanumeric()) {
-                        text.replace_range(after..end, "XXXXXX");
-                        cursor = after + "XXXXXX".len();
-                    } else {
+                    if random.len() < 4 || !random.chars().all(|c| c.is_ascii_alphanumeric()) {
                         cursor = after;
+                        continue;
+                    }
+                    // The whole OS-specific prefix ends at the nearest
+                    // newline, quote, or ` - ` list marker before `.tmp`.
+                    let before = &text[..start];
+                    let nl = before.rfind('\n').map(|n| n + 1);
+                    let quote = before.rfind('"').map(|n| n + 1);
+                    let marker = before.rfind("- ").map(|n| n + 2);
+                    let prefix = [nl, quote, marker].into_iter().flatten().max().unwrap_or(0);
+                    text.replace_range(prefix..end, "<TEMP>");
+                    cursor = prefix + "<TEMP>".len();
+                }
+                // `os: linux` / `os: windows` / `os: macos` is a platform
+                // fact, not a request-format change: normalise it away.
+                for os in ["linux", "windows", "macos", "darwin"] {
+                    let needle = format!("os: {os}");
+                    while let Some(offset) = text.find(&needle) {
+                        text.replace_range(offset..offset + needle.len(), "os: <OS>");
                     }
                 }
                 // Generated child ids are `chd_` plus hex; normalise them the
@@ -1749,5 +1755,47 @@ pub fn assert_requests_snapshot(name: &str, requests: &[Recorded]) {
             message.push_str(&format!("line count: {expected_lines} -> {actual_lines}\n"));
         }
         panic!("{message}");
+    }
+}
+
+#[cfg(test)]
+mod snapshot_normalisation_tests {
+    use super::snapshot_value;
+    use serde_json::json;
+
+    fn normalise(text: &str) -> String {
+        let mut value = json!({"text": text});
+        snapshot_value(&mut value);
+        value["text"].as_str().expect("string").to_string()
+    }
+
+    #[test]
+    fn temp_roots_and_os_lines_are_stable_across_platforms() {
+        let cases = [
+            (
+                "- /tmp/.tmpAbCd12/work/.claude/skills\nos: linux",
+                "- <TEMP>/work/.claude/skills\nos: <OS>",
+            ),
+            (
+                "- /var/folders/ab/cd/T/.tmpXyZ987/state/home/.claude/skills\nos: macos",
+                "- <TEMP>/state/home/.claude/skills\nos: <OS>",
+            ),
+            (
+                "- C:/Users/RUNNER~1/AppData/Local/Temp/.tmpQwEr45/work/.kelir/skills\nos: windows",
+                "- <TEMP>/work/.kelir/skills\nos: <OS>",
+            ),
+        ];
+        for (input, expected) in cases {
+            assert_eq!(normalise(input), expected, "input: {input}");
+        }
+    }
+
+    #[test]
+    fn generated_ids_are_normalised_but_user_text_is_left_alone() {
+        let text = "child ses_abc123 done; chd_deadbeef settled; user said ses_my_literal";
+        assert_eq!(
+            normalise(text),
+            "child ses_<ID> done; chd_<ID> settled; user said ses_<ID>"
+        );
     }
 }

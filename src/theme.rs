@@ -52,7 +52,7 @@ impl Glyphs {
         if self.ascii { "#" } else { "⏹" }
     }
 
-    /// The editor's prompt, on every row (`› ` / `  `).
+    /// The editor's prompt, on every row (`› ` / ` `).
     pub fn prompt(&self) -> &'static str {
         if self.ascii { "> " } else { "› " }
     }

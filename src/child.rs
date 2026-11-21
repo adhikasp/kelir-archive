@@ -1311,7 +1311,7 @@ mod tests {
         )
     }
 
-    /// m7fix S1/S2: a brief's log starts with its parent's. `ls` names it a
+    /// A brief's log starts with its parent's. `ls` names it a
     /// brief with its own question, and its spend is only what it added.
     #[test]
     fn a_brief_is_listed_as_a_brief_and_counts_only_its_own_spend() {
@@ -1341,7 +1341,7 @@ mod tests {
         assert_eq!(tally.last.as_ref().map(|last| last.prompt), Some(1000));
     }
 
-    /// m7fix N1: a child's pid is told once; a second `up` cannot re-point it.
+    /// A child's pid is told once; a second `up` cannot re-point it.
     #[test]
     fn up_is_once_only() {
         let mut registry = registry(Caps::default());

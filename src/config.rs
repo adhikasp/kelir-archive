@@ -72,7 +72,7 @@ pub struct Config {
     pub cache_ttl: Option<String>,
     pub system_prompt: String,
     /// The file `system_prompt` was read from (`prompt` or `prompt.md`), when it came from one: `sources[]`
-    /// records it, so a log reader can tell a file's base prompt from the embedded default (F2).
+    /// records it, so a log reader can tell a file's base prompt from the embedded default .
     pub prompt_path: Option<PathBuf>,
     pub providers: BTreeMap<String, ProviderConfig>,
     /// Context window override for every model (`window`), when set.
@@ -330,7 +330,7 @@ pub fn load(explicit: Option<&Path>) -> Result<Config, ConfigError> {
             if let Some(project) = find_project_config() {
                 let mut layer = read_toml(&project)?;
                 // The project layer cannot vouch for itself, and its gates are
-                // kept apart: they run only in a trusted project (F6).
+                // kept apart: they run only in a trusted project .
                 if let Some(table) = layer.as_table_mut() {
                     project_gates = table.remove("gates");
                     if table.remove("trusted_projects").is_some() {
@@ -424,7 +424,7 @@ pub fn load(explicit: Option<&Path>) -> Result<Config, ConfigError> {
     }
 
     // The base prompt and the file it came from (`None` for the embedded
-    // default), so `sources[]` records the real path (F2).
+    // default), so `sources[]` records the real path .
     let (system_prompt, prompt_path) = load_prompt(raw.prompt.as_deref())?;
     let compact_prompt = load_compact_prompt(raw.compact_prompt.as_deref())?;
     let auto_compact_at = raw.auto_compact_at.unwrap_or(crate::compact::AUTO_FRACTION);
@@ -1463,7 +1463,7 @@ max_concurrent_requests = 0
         let cfg = load(Some(&path)).unwrap();
         assert_eq!(cfg.system_prompt, "EXPLICIT BASE");
         assert_eq!(cfg.prompt_path.as_deref(), Some(prompt.as_path()));
-        // The embedded default has no path, and no sentinel either (F2, F2b).
+        // The embedded default has no path, and no sentinel either.
         let path = temp_config("");
         let cfg = load(Some(&path)).unwrap();
         assert_eq!(cfg.system_prompt, DEFAULT_PROMPT);

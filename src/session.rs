@@ -491,7 +491,7 @@ enum CompactRun {
     Nothing,
     /// A `compacted` event was written.
     Applied(CompactedInfo),
-    /// The context would not shrink, so nothing was written (N1); `would_be` is
+    /// The context would not shrink, so nothing was written ; `would_be` is
     /// the size the fold would have had.
     Skipped { before: u64, would_be: u64 },
     /// A verb interrupted the summarising request.
@@ -686,7 +686,7 @@ enum AtOnce {
 }
 
 /// Does this request ask for a verb that is applied the moment it arrives, and so is answered
-/// only after it landed? `say --now` and `model` ( N1).
+/// only after it landed? `say --now` and `model`.
 fn at_once_verb(request: &Request) -> bool {
     match request.verb.as_str() {
         "model" => true,
@@ -851,7 +851,7 @@ async fn drive(opts: Options) -> u8 {
                 crate::util::path_string(&session.ctx.cwd)
             )),
         ];
-        // The window is not ambient: the number is for `state`, not the banner (tui3).
+        // The window is not ambient: the number is for `state`, not the banner.
         if let Some(line) = window_banner_line(&session) {
             banner.push(tui::BannerLine::dim(line));
         }
@@ -1759,7 +1759,7 @@ impl Session {
             key_origin: prepared.key_origin.clone(),
         })?;
         // What the render had to say about its sources (a non-UTF-8 file read lossily, a truncation, a
-        // malformed skill skipped): recorded once, so a file never vanishes without a trace (F5, F6, F7).
+        // malformed skill skipped): recorded once, so a file never vanishes without a trace.
         for warning in &prepared.system.warnings {
             session.record(EventBody::Error {
                 location: "source".into(),
@@ -1782,7 +1782,7 @@ impl Session {
     /// settled (as *unknown*, never by running them again), and add a new task if one was given.
     fn reopen(&mut self, read: Reopened) -> Result<(), String> {
         // Gaps in the log first: a torn last line and every line that never parsed are reported, never dropped
-        // silently — but a gap that a previous resume already reported is not reported again ( S3: three
+        // silently — but a gap that a previous resume already reported is not reported again.
         let reported: Vec<String> = self
             .events
             .iter()
@@ -1942,7 +1942,7 @@ impl Session {
         Ok(())
     }
 
-    /// S4: a kill can leave a log whose last message is the assistant's final answer, and a request may not
+    /// a kill can leave a log whose last message is the assistant's final answer, and a request may not
     /// end on one — providers read a trailing assistant message as prefill or refuse it.
     fn continue_a_turn_that_ends_on_an_answer(&mut self) -> Result<(), String> {
         if !self.pending_task.trim().is_empty() {
@@ -3067,7 +3067,7 @@ impl Session {
                         )));
                     }
                     // The text carries the pointers; the list carries the paths they name, so a reader (and a
-                    // later tool) can see which images a message was about without parsing prose (N5).
+                    // later tool) can see which images a message was about without parsing prose .
                     let attachments = crate::attachments::paths_in(&text)
                         .into_iter()
                         .map(serde_json::Value::String)
@@ -3382,7 +3382,7 @@ impl Session {
         let over = self.cfg.override_window(&self.model);
         let (window, source) =
             crate::models::resolve(over, self.models.as_ref(), list.fetched, &self.model);
-        // The startup answer is silent: the banner no longer carries the window (tui3). Two cases
+        // The startup answer is silent: the banner no longer carries the window. Two cases
         // are not silent, and both are one dim line:
         let note = window_note(over, list.why.as_deref(), source);
         let previous = self.window_model.replace(self.model.clone());
@@ -3669,7 +3669,7 @@ impl Session {
         }
         let mime = crate::attachments::mime_of(&path);
         if mime == "application/octet-stream" {
-            // A PDF is refused on purpose (m5bfix F3): kelir sends no document
+            // A PDF is refused on purpose: kelir sends no document
             // formats, only images; the message says what to do instead.
             let pdf = path
                 .extension()
@@ -3769,7 +3769,7 @@ impl Session {
     /// the context becomes one `source` message.
     fn check_sources(&mut self) -> Result<usize, String> {
         // A source whose file is gone is one note per disappearance, never a
-        // silent hole (N4).
+        // silent hole .
         for removed in self.watch.removals() {
             self.record(EventBody::Error {
                 location: "source".into(),
@@ -3788,7 +3788,7 @@ impl Session {
                 crate::util::path_string(&removed.path)
             )));
             // The model curates its memory, so a note it can no longer find must not stay a live fact in
-            // its context (m5bfix N2): a one-line tail message, the system prefix untouched.
+            // its context: a one-line tail message, the system prefix untouched.
             if removed.kind == crate::sources::SourceKind::Memory {
                 // Recorded directly, not through `record_source`: that would
                 // re-arm the watcher and announce the same absence every time.
@@ -3919,7 +3919,7 @@ impl Session {
         }
     }
 
-    /// The scoring call's own spend, as a `usage` event of kind `hint` (m5bfix F2): it counts in `ctl
+    /// The scoring call's own spend, as a `usage` event of kind `hint`: it counts in `ctl
     /// status` and the cost warnings, and the cache ratio (which reads `kind: None`) stays about the main
     fn record_hint_usage(&mut self, scorer: &dyn crate::hint::Scorer) {
         let Some(usage) = scorer.take_usage() else {
@@ -3992,7 +3992,7 @@ impl Session {
             .endpoint
             .clone()
             .unwrap_or_else(|| provider.base_url.clone());
-        // A provider's key goes to that provider's origin only (m5bfix F1): a `[hint] endpoint` on another
+        // A provider's key goes to that provider's origin only: a `[hint] endpoint` on another
         // host is called without a key, as the docs say for a local server, never with the session's key.
         if config.endpoint.is_some() && !crate::hint::same_origin(&base, &provider.base_url) {
             provider.key = None;
@@ -4017,7 +4017,7 @@ impl Session {
                 )));
             }
             // A message deferred to the end of a turn (`/later`) is the same message: the list of the images its
-            // text points at goes with it (N5), or a queued prompt would be the one shape whose `attachments[]`
+            // text points at goes with it , or a queued prompt would be the one shape whose `attachments[]`
             let attachments = crate::attachments::paths_in(&message.text)
                 .into_iter()
                 .map(serde_json::Value::String)
@@ -4179,7 +4179,7 @@ impl Session {
                 ));
             }
             Ok(CompactRun::Skipped { before, would_be }) => {
-                // Cost control (N1): a summary that cannot shrink the context buys nothing, so it is not requested
+                // A summary that cannot shrink the context buys nothing, so it is not requested
                 // again until the context grows.
                 let first_refusal = self.compact_floor.is_none();
                 self.compact_floor = Some(self.last_prompt_tokens.unwrap_or(before));
@@ -4239,12 +4239,12 @@ impl Session {
             return Ok(CompactRun::Nothing);
         };
         // The transcript is the fold of the range, not the raw events: a compaction that covers an
-        // earlier one summarises its summary instead of losing it (B2).
+        // earlier one summarises its summary instead of losing it .
         let range = crate::fold::range_events(&self.events, plan.through_seq);
         let folded_range = crate::fold::fold(&range, &self.dir)?;
         let transcript = compact::render_transcript(&folded_range.messages);
         // Both numbers describe the whole request the provider sees, so asking
-        // "did it shrink?" is a real question about the context (N1).
+        // "did it shrink?" is a real question about the context.
         let whole = crate::fold::fold(&self.events, &self.dir)?;
         let tokens_before = compact::estimate_tokens(&whole.request_messages());
         let mut body = EventBody::Compacted {
@@ -4338,7 +4338,7 @@ impl Session {
         }
         let pinned = plan.pinned_seqs.len();
         // A `source` message folded into the summary is no longer in the context: the watcher will say what
-        // the file holds at the next boundary, even when its bytes did not change (F1's compaction case).
+        // the file holds at the next boundary, even when its bytes did not change.
         self.watch
             .forget_folded(&self.events, plan.through_seq, &plan.pinned_seqs);
         self.record(body)?;

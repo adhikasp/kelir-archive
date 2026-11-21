@@ -702,7 +702,7 @@ mod tests {
         );
     }
 
-    /// Review N5: the `user` event's `attachments[]` names the images the text
+    /// The `user` event's `attachments[]` names the images the text
     /// points at, so a reader does not have to parse prose.
     #[test]
     fn a_pointer_is_the_inverse_of_the_path_list() {
@@ -729,7 +729,7 @@ mod tests {
         assert!(paths_in("[image: attachments/1-a.png").is_empty());
     }
 
-    /// Review N6: copies are numbered in the order they arrive, not all `1-…`.
+    /// Copies are numbered in the order they arrive, not all `1-…`.
     #[test]
     fn a_sessions_copies_are_numbered_in_sequence() {
         let session = tempfile::tempdir().unwrap();
@@ -744,7 +744,7 @@ mod tests {
         assert_eq!(next_seq(session.path()), 3);
     }
 
-    /// Review S3: the signature decides, not the extension.
+    /// the signature decides, not the extension.
     #[test]
     fn sniff_reads_the_signature_and_the_header() {
         let dir = tempfile::tempdir().unwrap();
@@ -767,7 +767,7 @@ mod tests {
         assert!(sniff(&dir.path().join("missing.png")).is_err());
     }
 
-    /// Review S4: the path tail a keystroke burst is matched against.
+    /// the path tail a keystroke burst is matched against.
     #[test]
     fn a_path_tail_is_the_word_or_the_quoted_run_that_ends_the_text() {
         assert_eq!(

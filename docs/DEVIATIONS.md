@@ -1498,7 +1498,7 @@ follow-up commit series that restores three things the first pass lost.
   an error line in the TUI.
 - **m5bfix: `[hint] endpoint` on another origin is keyless.** The provider's key is sent only
   to the provider's own scheme, host and port; there is no separate `[hint]` key setting.
-- **m5bfix: `observe` is read-only and unauthenticated by design (774038f).** It is not a
+- **m5bfix: `observe` is read-only and unauthenticated by design (STEER-7).** It is not a
   socket verb, so there is no token check and no `verb` event; it reads `events.jsonl`, which
   the same user can read anyway. It builds the request with the config as of the call.
 - **`observe` reads the log, not the socket (M5-B).** The task allows "a verb over the socket"; a

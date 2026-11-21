@@ -2,7 +2,9 @@
 //! every pane it creates.
 //! When it is set, kelir asks `hc get <id> --json` once, at `session_started`, and renders the
 //! pane's address, space, tab and `where` label as one line of the frozen system prompt.
-//! The same probe also runs `hc ls --json` once to append a *start-of-session snapshot* of the
+//! The same probe also runs `hc ls --json` once to append a *start-of-session snapshot* of
+//! the activity around the pane. It fails open: a slow or failed probe omits its part and
+//! records a note, never failing the session.
 
 use std::time::Duration;
 

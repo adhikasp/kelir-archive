@@ -1100,7 +1100,7 @@ pub async fn shim_main(args: BgShimArgs) -> u8 {
             return 1;
         }
         // A `kelir bg run` job outlives everything by definition: let the command hold the job handle too, so
-        // the job's name survives the shim and `cancel` can still open it after the shim is killed ( round 2,
+        // the job's name survives the shim and `cancel` can still open it after the shim is killed,
         if args.kind == KIND_JOB
             && let Err(error) = job.lend_to(pid)
         {
@@ -1155,7 +1155,7 @@ pub async fn shim_main(args: BgShimArgs) -> u8 {
                 eprintln!("kelir bg-shim: cannot write the status file: {error}");
             }
             // The tree is ours now. Let the command hold the job handle so the job's name outlives this
-            // shim: a lost job is only reachable by name, and the name dies with its last handle (, G2).
+            // shim: a lost job is only reachable by name, and the name dies with its last handle.
             #[cfg(windows)]
             if let Some(job) = &job
                 && let Err(error) = job.lend_to(pid)

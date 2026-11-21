@@ -349,7 +349,7 @@ mod tests {
             holder.reason.contains("unreadable"),
             "a skip must explain the empty holder: {holder:?}"
         );
-        // A readable holder keeps its identity and needs no reason (S2).
+        // A readable holder keeps its identity and needs no reason .
         let named = holder_of(Some(record(42)));
         assert_eq!(named.pid, Some(42));
         assert!(named.reason.is_empty());

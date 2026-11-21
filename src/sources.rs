@@ -882,7 +882,7 @@ pub struct Tracked {
     /// what the file holds now, even if it holds the same bytes.
     pub stale: bool,
     /// The file was already reported as gone, so a missing source is one note,
-    /// not one per boundary (N4).
+    /// not one per boundary .
     pub gone: bool,
 }
 
@@ -934,7 +934,7 @@ impl Watch {
     }
 
     /// Rebuild the watcher from a log: the frozen `sources[]` first, then every `source` event in
-    /// order, so the context's *current* word on each source is the last message it carries (F8).
+    /// order, so the context's *current* word on each source is the last message it carries .
     pub fn rebuild(events: &[LogEvent], dir: &Path) -> Watch {
         let mut watch = Watch::from_sources(&sources_of(events));
         for event in events {
@@ -1028,7 +1028,7 @@ impl Watch {
     }
 
     /// Every tracked source whose file has disappeared since the context last heard about it,
-    /// once per disappearance (N4).
+    /// once per disappearance .
     pub fn removals(&mut self) -> Vec<Removal> {
         let mut out = Vec::new();
         for tracked in &mut self.tracked {
@@ -1149,7 +1149,7 @@ metadata:\n  owner: gates\n---\n\n# Sift\n\nRead the tail first.\n";
         }
     }
 
-    /// fix F5: a builtin skill has no path, so the prompt itself must name
+    /// A builtin skill has no path, so the prompt itself must name
     /// each one, say what it is for, and give the command that prints it.
     #[test]
     fn the_rendered_prompt_names_every_builtin_skill_and_how_to_read_it() {
@@ -1174,26 +1174,26 @@ metadata:\n  owner: gates\n---\n\n# Sift\n\nRead the tail first.\n";
     fn the_embedded_prompt_carries_every_retro_rule() {
         let base = crate::config::DEFAULT_PROMPT;
         for (rule, why) in [
-            ("Plan once", "F1: design thrash"),
-            ("reasoning is dropped", "F1: the plan has nowhere to live"),
+            ("Plan once", "design thrash"),
+            ("reasoning is dropped", "the plan has nowhere to live"),
             (
                 ".kelir/notes.md",
                 "the plan is externalised, not re-derived",
             ),
-            ("edits", "F3: multi-hunk edits"),
-            ("python/sed patch", "F3: a patch script fails with exit 0"),
-            ("never chain", "F3: the exit code of each command"),
+            ("edits", "multi-hunk edits"),
+            ("python/sed patch", "a patch script fails with exit 0"),
+            ("never chain", "the exit code of each command"),
             (
                 "One `bash` call per read round",
                 "one command carries every read",
             ),
             ("echo === name", "each read is labelled in the output"),
             ("grep -A/-B", "one search instead of grep -n then sed -n"),
-            ("git grep", "F7: search hygiene"),
-            ("target/", "F7: do not walk the build directory"),
-            ("no big `cat`", "F7: ranged reads"),
+            ("git grep", "search hygiene"),
+            ("target/", "do not walk the build directory"),
+            ("no big `cat`", "ranged reads"),
             ("share no shell state", "every call starts in the cwd"),
-            ("name the proving command", "F6: verify before claiming"),
+            ("name the proving command", "verify before claiming"),
             ("AGENTS.md", "instruction files are already loaded"),
             ("{{skills_dirs}}", "the skills pull path"),
         ] {
@@ -1304,7 +1304,7 @@ metadata:\n  owner: gates\n---\n\n# Sift\n\nRead the tail first.\n";
             .iter()
             .filter(|item| item.kind == SourceKind::Instruction)
             .collect();
-        // Both files are kept (F4), nearest first: a monorepo's root rules and
+        // Both files are kept , nearest first: a monorepo's root rules and
         // a subdirectory's rules are both the model's business.
         assert_eq!(instructions.len(), 2, "{instructions:?}");
         assert_eq!(instructions[0].text, "DEEP");
@@ -1418,17 +1418,17 @@ metadata:\n  owner: gates\n---\n\n# Sift\n\nRead the tail first.\n";
     #[test]
     fn the_decode_rule_drops_the_bom_keeps_a_lossy_read_and_truncates_visibly() {
         let mut notes = Vec::new();
-        // A UTF-8 BOM is dropped (N6), and CRLF is kept as it is.
+        // A UTF-8 BOM is dropped , and CRLF is kept as it is.
         assert_eq!(decode(b"\xef\xbb\xbfA\r\nB", 4096, &mut notes), "A\r\nB");
         assert!(notes.is_empty(), "{notes:?}");
-        // Invalid UTF-8 is decoded lossily, and said so (F5).
+        // Invalid UTF-8 is decoded lossily, and said so .
         notes.clear();
         let text = decode(b"caf\xe9 rules", 4096, &mut notes);
         assert!(text.starts_with("caf"), "{text:?}");
         assert!(text.contains('\u{fffd}'), "{text:?}");
         assert_eq!(notes.len(), 1, "{notes:?}");
         assert!(notes[0].contains("not valid UTF-8"), "{notes:?}");
-        // Over the cap: cut on a char boundary, with a visible mark (F7), and
+        // Over the cap: cut on a char boundary, with a visible mark , and
         // the mark says how much there was.
         notes.clear();
         let text = decode("ééééé".as_bytes(), 5, &mut notes);
@@ -1605,7 +1605,7 @@ metadata:\n  owner: gates\n---\n\n# Sift\n\nRead the tail first.\n";
             vec!["prompt.md", "AGENTS.md", "delegation", "herdr", "kelir"]
         );
         // The embedded default records an empty path and its kind, never a
-        // sentinel a reader could mistake for a file (F2, F2b).
+        // sentinel a reader could mistake for a file.
         assert_eq!(rendered.sources[0].path, "");
         assert_eq!(rendered.sources[0].kind.as_deref(), Some("prompt"));
         assert!(rendered.sources[1].path.ends_with("AGENTS.md"));
@@ -1668,7 +1668,7 @@ metadata:\n  owner: gates\n---\n\n# Sift\n\nRead the tail first.\n";
         assert_eq!(changes[0].kind, SourceKind::Instruction);
         assert!(watch.changes().is_empty(), "one edit, one message");
         // Editing it back to the text the system prompt rendered is a change again: the model's
-        // latest word on the file is TWO, and the file on disk says ONE (F1).
+        // latest word on the file is TWO, and the file on disk says ONE .
         write(&file, "ONE");
         let changes = watch.changes();
         assert_eq!(changes.len(), 1, "A->B->A is announced as A again");
@@ -1783,7 +1783,7 @@ READ THE TAIL
             SourceKind::Instruction
         );
         // A skill directory may legally be called `notes.md`: the recorded kind
-        // wins over the name (F9).
+        // wins over the name .
         assert_eq!(kind_of(&info("notes.md", Some("skill"))), SourceKind::Skill);
         // An older log has no kind: the name is the fallback.
         assert_eq!(kind_of(&info("prompt.md", None)), SourceKind::Base);
@@ -1793,7 +1793,7 @@ READ THE TAIL
         assert_eq!(SourceKind::Instruction.as_str(), "instruction");
     }
 
-    /// N3: the base prompt is a contract with the model, and `include_str!` makes it part of every
+    /// the base prompt is a contract with the model, and `include_str!` makes it part of every
     /// request's frozen prefix — a changed byte moves the cache for every session.
     #[test]
     fn the_base_prompt_is_byte_identical_to_its_snapshot() {

@@ -436,7 +436,7 @@ pub fn resolve(
     (crate::compact::DEFAULT_WINDOW, "default")
 }
 
-/// A fetch failure in a few words, for `state` and the banner ( N4).
+/// A fetch failure in a few words, for `state` and the banner.
 pub fn short_reason(error: &str) -> String {
     let lower = error.to_ascii_lowercase();
     if lower.contains("timed out") || lower.contains("timeout") {
@@ -508,7 +508,7 @@ mod tests {
         assert_eq!(models[1].reasoning_effort, Some(false));
     }
 
-    /// S2: the batching decision does not depend on a warm list. What the list says wins; a model
+    /// the batching decision does not depend on a warm list. What the list says wins; a model
     /// it does not know falls back to its family; a model nobody knows is not asked.
     #[test]
     fn parallel_calls_falls_back_to_the_model_family() {
@@ -536,7 +536,7 @@ mod tests {
         assert!(!parallel_calls(Some(&models), "unknown/thing"));
     }
 
-    /// S3: the effort gate, in the three cases the provider's list can be in.
+    /// the effort gate, in the three cases the provider's list can be in.
     #[test]
     fn reasoning_effort_is_gated_on_what_the_provider_advertises() {
         let models = parse(OPENROUTER).unwrap();
@@ -669,7 +669,7 @@ mod tests {
         failed.failed_at_ms = Some(5_000);
         assert!(failed.in_backoff(5_000 + RETRY_AFTER_MS - 1));
         assert!(!failed.in_backoff(5_000 + RETRY_AFTER_MS));
-        // N2: a stamp in the future is clock skew, not an hour of backoff, and
+        // a stamp in the future is clock skew, not an hour of backoff, and
         // a list stamped in the future is not fresh either.
         let mut skewed = read.clone();
         skewed.failed_at_ms = Some(10_000_000);
@@ -689,7 +689,7 @@ mod tests {
         std::fs::remove_dir_all(&dir).ok();
     }
 
-    /// S1: the cache belongs to an endpoint. A list written for one base URL is not read for
+    /// the cache belongs to an endpoint. A list written for one base URL is not read for
     /// another, so a proxy or a gateway cannot inherit numbers from the server they replaced.
     #[test]
     fn the_cache_is_keyed_by_the_endpoint_not_the_provider_name() {
@@ -723,7 +723,7 @@ mod tests {
         std::fs::remove_dir_all(&dir).ok();
     }
 
-    /// S5/N5: a config provider name never reaches a path as-is, and two
+    /// A config provider name never reaches a path as-is, and two
     /// spellings of one base URL share one cache.
     #[test]
     fn a_provider_name_is_a_slug_and_a_base_url_is_normalised() {
@@ -763,7 +763,7 @@ mod tests {
         );
     }
 
-    /// S3: a write replaces the file atomically, so a reader never sees a
+    /// a write replaces the file atomically, so a reader never sees a
     /// truncated list.
     #[test]
     fn the_cache_is_written_atomically() {
@@ -796,7 +796,7 @@ mod tests {
         std::fs::remove_dir_all(&dir).ok();
     }
 
-    /// N3: the last-segment fallback matches a differently-prefixed id of the
+    /// the last-segment fallback matches a differently-prefixed id of the
     /// same vendor, never another vendor's entry with the same last segment.
     #[test]
     fn the_last_segment_fallback_does_not_cross_vendors() {
@@ -829,7 +829,7 @@ mod tests {
         );
     }
 
-    /// N1: `/models` is derived from the same base as the completion URL, so a
+    /// `/models` is derived from the same base as the completion URL, so a
     /// `base_url` that already names a path does not get a second one.
     #[test]
     fn the_models_url_is_derived_from_any_base() {
@@ -848,7 +848,7 @@ mod tests {
         );
     }
 
-    /// N4: a failure becomes a short reason for `state` and the banner, never
+    /// a failure becomes a short reason for `state` and the banner, never
     /// the provider's own text.
     #[test]
     fn a_fetch_failure_gets_a_short_reason() {

@@ -147,7 +147,7 @@ mod tests {
     #[test]
     fn every_state_is_exactly_esc_7501_state_word_st() {
         // The exact bytes Herdr 0.1.21 accepts: no app word, no id, no msg, no trailing separator.
-        // `state=working;app=kelir` is a *different* record, and Herdr drops it (that was B1).
+        // `state=working;app=kelir` is a *different* record, and Herdr drops it.
         for (state, word) in [
             (State::Working, "working"),
             (State::Done, "done"),

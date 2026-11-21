@@ -408,11 +408,11 @@ mod tests {
                 assert!(!body.contains("\\r\\n"), "length {length}: CRLF kept");
             }
             // `cmd.exe` gets the same command with CRLF terminators, the
-            // payload's own bytes otherwise, and `@echo off` first (N6).
+            // payload's own bytes otherwise, and `@echo off` first .
             let bat = script_body(&cmd, Some(Family::CmdExe), false);
             let bat = bat
                 .strip_prefix("@echo off\r\n")
-                .expect("a .bat starts with @echo off (N6)");
+                .expect("a .bat starts with @echo off");
             assert!(!script_body(&cmd, Some(Family::Posix), false).contains("@echo off"));
             assert_eq!(
                 bat.replace("\r\n", "\n"),
@@ -424,7 +424,7 @@ mod tests {
         }
     }
 
-    /// N5: a shell kelir cannot hand a file to is left alone where the argument route is safe (Unix), and
+    /// A shell kelir cannot hand a file to is left alone where the argument route is safe (Unix), and
     /// is an **error** where it is not (Windows, `always_file`), because the argument route there halves
     #[test]
     fn a_shell_that_takes_no_command_switch_is_never_rewritten_and_never_halved() {
@@ -443,7 +443,7 @@ mod tests {
         assert!(script_input(Path::new("C:/x/a.sh"), &args).is_err());
     }
 
-    /// N5: the login-shell spellings take the file route, and the flags before
+    /// The login-shell spellings take the file route, and the flags before
     /// the `c` stay on the argv (`bash -l cmd.sh`, not `bash cmd.sh`).
     #[test]
     fn a_short_flag_cluster_ending_in_c_takes_the_file_route() {
@@ -482,7 +482,7 @@ mod tests {
         assert!(command_switch(&[]).is_none());
     }
 
-    /// B1: `cmd.exe` without `/C` starts an interactive shell that runs nothing
+    /// `cmd.exe` without `/C` starts an interactive shell that runs nothing
     /// and exits 0. The switch has to survive the file route.
     #[test]
     fn cmd_exe_keeps_its_c_on_the_file_route() {
@@ -493,7 +493,7 @@ mod tests {
                 assert_eq!(path, dir.join(SCRIPT_NAME_CMD));
                 assert_eq!(keep_switch.as_deref(), Some("/C"));
                 let body = std::fs::read(&path).unwrap();
-                // N6: `@echo off` first, so the result is the output only.
+                // `@echo off` first, so the result is the output only.
                 assert_eq!(
                     body,
                     format!(
@@ -517,7 +517,7 @@ mod tests {
         );
     }
 
-    /// B1 with the switch other than last: `cmd.exe /D /C cmd.bat`.
+    /// The switch may be other than last: `cmd.exe /D /C cmd.bat`.
     #[test]
     fn cmd_exe_keeps_the_args_before_its_switch() {
         let args = vec!["/D".to_string(), "/C".to_string()];
@@ -528,7 +528,7 @@ mod tests {
         );
     }
 
-    /// N2: PowerShell gets `-File`, not `-Command <path>` (which would run the
+    /// PowerShell gets `-File`, not `-Command <path>` (which would run the
     /// path as PowerShell source) and not nothing (which reads stdin).
     #[test]
     fn powershell_gets_minus_file_and_a_ps1() {
@@ -572,7 +572,7 @@ mod tests {
         }
     }
 
-    /// N10: a short command takes the argument route and a long one the file route, and the two must mean
+    /// a short command takes the argument route and a long one the file route, and the two must mean
     /// the same thing — so a CRLF terminator is normalised for a POSIX shell on **both**, not only in the
     #[test]
     fn both_routes_normalise_a_posix_crlf_the_same_way() {
@@ -592,7 +592,7 @@ mod tests {
             other => panic!("expected a script, got {other:?}"),
         }
         // A cmd.exe script keeps CRLF — only the POSIX family is normalised —
-        // and starts with `@echo off` (N6).
+        // and starts with `@echo off` .
         let bat_dir = temp("n10-bat");
         match decide(cmd, &cmd_exe(), &bat_dir, "", true).unwrap() {
             ShellInput::Script { path, .. } => {
@@ -604,7 +604,7 @@ mod tests {
         }
     }
 
-    /// N4: the normalisation is CRLF terminators only. A lone CR in a payload
+    /// the normalisation is CRLF terminators only. A lone CR in a payload
     /// (how a heredoc writes a literal CR to a file) survives.
     #[test]
     fn a_lone_cr_in_a_payload_survives_the_unix_route() {

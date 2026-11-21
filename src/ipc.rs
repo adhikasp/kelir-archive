@@ -807,7 +807,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&parent);
     }
 
-    /// N3: only one process can hold a session's log, and releasing the guard releases the lock.
+    /// only one process can hold a session's log, and releasing the guard releases the lock.
     /// Repeated, because a one-shot pass proves nothing.
     #[cfg(unix)]
     #[test]

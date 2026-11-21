@@ -13,6 +13,8 @@ use tokio::process::Command;
 
 /// Is `pid` still a process? Pid 0 is never a process we own: on Unix it means
 /// the caller's whole process group, so asking must not answer "alive" for it.
+/// A process owned by another user is still alive: `kill(pid, 0)` reports EPERM
+/// for it, and liveness must not depend on our right to signal it.
 pub fn alive(pid: u32) -> bool {
     if pid == 0 {
         return false;
@@ -20,7 +22,8 @@ pub fn alive(pid: u32) -> bool {
     #[cfg(unix)]
     {
         // SAFETY: signal 0 only checks that the process exists.
-        unsafe { libc::kill(pid as libc::pid_t, 0) == 0 }
+        (unsafe { libc::kill(pid as libc::pid_t, 0) }) == 0
+            || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
     }
     #[cfg(windows)]
     {

@@ -37,7 +37,7 @@ pub trait Scorer: Send + Sync {
         candidates: &'a [Candidate],
     ) -> BoxFuture<'a, Result<Vec<String>, String>>;
 
-    /// The usage the last call reported, taken once (m5bfix F2). A scorer that
+    /// The usage the last call reported, taken once. A scorer that
     /// reports none (a test double) returns `None`.
     fn take_usage(&self) -> Option<crate::stream::Usage> {
         None
@@ -186,7 +186,7 @@ pub async fn hint_for(
 }
 
 /// Whether two base URLs name the same scheme, host and port. A key that was
-/// issued for one origin is only ever sent there (m5bfix F1).
+/// issued for one origin is only ever sent there.
 pub fn same_origin(a: &str, b: &str) -> bool {
     let (Ok(a), Ok(b)) = (reqwest::Url::parse(a), reqwest::Url::parse(b)) else {
         return false;
@@ -206,7 +206,7 @@ pub struct Chat {
     usage: std::sync::Mutex<Option<crate::stream::Usage>>,
 }
 
-/// Room for a reasoning model to think and still answer (m5bfix F4): the answer itself is a few names,
+/// Room for a reasoning model to think and still answer: the answer itself is a few names,
 /// but a reasoning scorer spent 39-111 tokens on thinking against the old cap of 120.
 pub const SCORER_MAX_TOKENS: u64 = 600;
 

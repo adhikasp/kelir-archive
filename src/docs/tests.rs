@@ -39,7 +39,7 @@ fn parsed_verbs(src: &str) -> Vec<String> {
     names
 }
 
-/// `        "say" => {` (or `=> Ok(…`) on a line of its own: the arm's string.
+/// ` "say" => {` (or `=> Ok(…`) on a line of its own: the arm's string.
 fn arm_name(line: &str) -> Option<String> {
     // The arms of `parse`'s outer match sit at eight spaces; a nested match
     // (the `kind` of a `skills` verb) is deeper and is not a verb name.

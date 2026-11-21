@@ -729,7 +729,7 @@ impl Renderer {
         }
         let prefix_width = text_width(&prefix);
         if !code.language.trim().is_empty() {
-            // The label sits at the item's indent too, like the code under it (review N-label): a fence
+            // The label sits at the item's indent too, like the code under it: a fence
             // inside a list item is the item's, not the document's.
             self.rows.push(Row::plain(
                 format!("{bar}{indent}{}", code.language.trim()),
@@ -1065,7 +1065,7 @@ fn plain_table(table: &TableState, width: usize, glyphs: crate::theme::Glyphs) -
 
 fn plain_table_rows(table: &TableState, width: usize, glyphs: crate::theme::Glyphs) -> Vec<Row> {
     // The cells and the ` | ` between them must fit the pane, not the other way round: a fixed minimum
-    // cell width made a 3-column table one column too wide at width 8 and 5 (review N-table8).
+    // cell width made a 3-column table one column too wide at narrow widths.
     let separators = 3usize;
     let mut columns = table
         .body

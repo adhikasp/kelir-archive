@@ -368,7 +368,7 @@ fn is_reset_header(name: &str) -> bool {
 }
 
 /// HTTP-date (RFC 7231): IMF-fixdate `Sun, 06 Nov 1994 08:49:37 GMT`, and the
-/// obsolete asctime form `Sun Nov  6 08:49:37 1994`.
+/// obsolete asctime form `Sun Nov 6 08:49:37 1994`.
 fn http_date(text: &str) -> Option<SystemTime> {
     let text = text.trim();
     let parts: Vec<&str> = text.split_whitespace().collect();
@@ -382,7 +382,7 @@ fn http_date(text: &str) -> Option<SystemTime> {
         }
         (parts[1], parts[2], parts[3], parts[4])
     } else {
-        // asctime: "Sun Nov  6 08:49:37 1994"
+        // asctime: "Sun Nov 6 08:49:37 1994"
         if parts.len() < 5 {
             return None;
         }
@@ -615,7 +615,7 @@ mod tests {
     #[test]
     fn an_absolute_hint_is_measured_from_the_responses_own_date() {
         // 22:13:20 is `now()`; the response says it was written at 22:13:50 and the provider wants the caller
-        // back at 22:15:20, so the wait is 90 s whatever this machine's clock believes (N1).
+        // back at 22:15:20, so the wait is 90 s whatever this machine's clock believes.
         let headers = [
             ("Date", "Tue, 14 Nov 2023 22:13:50 GMT"),
             ("Retry-After", "Tue, 14 Nov 2023 22:15:20 GMT"),
@@ -650,7 +650,7 @@ mod tests {
             max_wait: None,
             max_attempts: None,
         };
-        // `Retry-After: 0` from a gateway that never stops saying it (S2).
+        // `Retry-After: 0` from a gateway that never stops saying it .
         assert_eq!(
             delay(&policy, 0, Some(Duration::ZERO), &mut Fixed(0)),
             HINT_FLOOR
@@ -694,7 +694,7 @@ mod tests {
         assert_eq!(
             header_hint(headers.into_iter(), now()),
             Some(Duration::from_secs(30)),
-            "the shortest window: the tight one is the one that fired (N2)"
+            "the shortest window: the tight one is the one that fired"
         );
         // A zero `Retry-After` beside a real window: the window is the answer.
         let zero_after = [("Retry-After", "0"), ("x-ratelimit-reset-requests", "2m")];

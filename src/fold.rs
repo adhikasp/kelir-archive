@@ -751,7 +751,7 @@ mod tests {
             .collect()
     }
 
-    /// B1: the summary and the pins render at `through_seq`, before the tail
+    /// the summary and the pins render at `through_seq`, before the tail
     /// that was kept verbatim, so the newest event is the last message.
     #[test]
     fn a_compaction_renders_before_the_tail_it_kept() {
@@ -788,7 +788,7 @@ mod tests {
         );
     }
 
-    /// B2: a later compaction whose range reaches over the earlier compaction's event supersedes
+    /// A later compaction whose range reaches over the earlier compaction's event supersedes
     /// it even when its `through_seq` is below that event's seq: one summary, every pin once.
     #[test]
     fn a_compaction_supersedes_one_whose_range_it_covers() {

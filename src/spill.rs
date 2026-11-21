@@ -592,7 +592,7 @@ mod tests {
         assert!(partial(&path).is_err());
     }
 
-    /// N1: the notice is for output that *was* cut.
+    /// the notice is for output that *was* cut.
     #[test]
     fn a_marker_in_the_middle_of_a_successful_output_is_not_truncation() {
         // A marker inside a long successful output is not evidence of truncation.

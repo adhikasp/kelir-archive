@@ -91,7 +91,7 @@ fn run_token() -> String {
 }
 
 /// Unix: after a gate run, nothing of it is left, even what left its process
-/// group, and a killed session cannot orphan it (F2, F3 of the).
+/// group, and a killed session cannot orphan it.
 #[cfg(unix)]
 pub mod reap {
     use super::RUN_ENV;
@@ -1986,9 +1986,9 @@ sleep 1
         );
     }
 
-    // ------------------------------------------------ fix: F1, F6, F2/F3
+    // ------------------------------------------------ process sweep
 
-    /// F1: under a POSIX shell on Windows the `/C` of `cmd /C` must survive MSYS.
+    /// under a POSIX shell on Windows the `/C` of `cmd /C` must survive MSYS.
     #[test]
     fn a_cmd_line_is_adapted_to_a_posix_shell_on_windows_only() {
         let line = script_command(Path::new("C:/g/turn_end.cmd"));
@@ -2060,7 +2060,7 @@ sleep 1
         assert!(reap::parse_marked_pids(ps, "KELIR_GATE_RUN=zzz").is_empty());
     }
 
-    /// F2/F3 (Linux): the sweep finds a process that left the group by its token.
+    /// Linux: the sweep finds a process that left the group by its token.
     #[cfg(target_os = "linux")]
     #[test]
     fn the_sweep_kills_a_setsid_process_that_carries_the_token() {

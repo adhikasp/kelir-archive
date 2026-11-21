@@ -924,7 +924,7 @@ impl App {
     }
 
     /// Prose is starting: the first block of the message gets one blank row above it (the echo is its own
-    /// block, review N-echo).
+    /// block).
     fn begin_prose(&mut self, has_text: bool) {
         if !has_text || !self.committed_any() {
             return;
@@ -1049,7 +1049,7 @@ impl App {
             }
             UiEvent::Paused { steps } => {
                 // A notice is prose: the call lines that ran before it are
-                // already committed, in event order (`B1`).
+                // already committed, in event order.
                 self.status.phase = Phase::Paused;
                 self.status.running = 0;
                 self.status.turn_steps = steps;
@@ -1064,7 +1064,7 @@ impl App {
             }
             UiEvent::Delta(text) => {
                 // Prose follows call lines: the first row of it gets one blank row above it, and the transcript's
-                // order is the order the events happened in (`B1`).
+                // order is the order the events happened in.
                 self.begin_prose(!text.trim().is_empty());
                 self.status.phase = Phase::Working;
                 self.activity.text(now, text.chars().count());
@@ -1158,7 +1158,7 @@ impl App {
                 ))]);
             }
             UiEvent::Info(text) => {
-                // A notice is prose: the call lines before it are already out, in event order (`B1`).
+                // A notice is prose: the call lines before it are already out, in event order.
                 let text = if text.contains("say stop") {
                     tui_wait_line(&text)
                 } else {
@@ -1172,7 +1172,7 @@ impl App {
                 status,
                 attempt,
             } => {
-                // 's wait, in both rows: the state row becomes `rate limited` with a live countdown (tui2's
+                // A provider wait, in both rows: the state row becomes `rate limited` with a live countdown,
                 // activity machine), and the facts row carries the whole line (main's status line).
                 let wait = until.saturating_duration_since(now);
                 if self.activity.kind == Kind::RateLimited {
@@ -2432,7 +2432,7 @@ mod tests {
         assert!(!status_text(&status).contains("cache"));
         assert!(!status_text(&status).contains('$'));
         assert!(!status_text(&status).contains("running"));
-        // `done` reads as `idle`, so the two rows cannot disagree (S5).
+        // `done` reads as `idle`, so the two rows cannot disagree .
         let done = Status {
             phase: Phase::Done,
             ..Status::default()
@@ -2779,7 +2779,7 @@ mod tests {
     fn markdown_is_rendered_in_the_live_area_and_committed_with_its_styles() {
         let mut app = app_of_width(60);
         app.apply(UiEvent::Delta("## Files\n\nsome **bold** text\n".into()));
-        // A closed block never waits for the message to end (S1): the heading is
+        // A closed block never waits for the message to end : the heading is
         // in the scrollback, and the block still streaming is the live area.
         let committed: Vec<String> = app.take_scroll().iter().map(line_text).collect();
         assert!(committed.iter().any(|row| row == "Files"), "{committed:?}");
@@ -2885,7 +2885,7 @@ mod tests {
         assert!(!rows.iter().any(|r| r.contains("3 calls")), "{rows:?}");
     }
 
-    /// The spacing rules hold across a *paint*, not only inside one buffer (`N-echo`, round 2): a real pane
+    /// The spacing rules hold across a *paint*, not only inside one buffer: a real pane
     /// drains the committed rows between two events, and the rules must not depend on whether a frame was
     #[test]
     fn the_spacing_rules_hold_when_every_event_is_painted() {
@@ -3488,7 +3488,7 @@ mod tests {
         assert!(texts.iter().any(|row| row.contains("stop")), "{texts:?}");
     }
 
-    /// 's wait feeds tui2's state row: a provider retry turns the row into `rate limited` with
+    /// A provider wait feeds the state row: a provider retry turns the row into `rate limited` with
     /// the countdown and the attempt, and the following step leaves it behind.
     #[test]
     fn a_retry_event_puts_the_countdown_in_the_state_row() {

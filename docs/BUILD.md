@@ -201,8 +201,8 @@ those suites are the ones that feel it. `.config/nextest.toml` caps them:
 
 | group | filter | cap | why |
 |---|---|---|---|
-| `pty` | `test(/^it::tui::/)` | 2 | the tests driving a real terminal |
-| `process-heavy` | `test(/^it::bg::/)` and the process-heavy gate/review modules | 2 | tests that kill a session and scan for surviving pids |
+| `pty` | `test(/^tui::/)` | 2 | the tests driving a real terminal |
+| `process-heavy` | `test(/^bg::/)` and the process-heavy gate/review modules | 2 | tests that kill a session and scan for surviving pids |
 
 Measured over repeated full runs at `-j 4`:
 

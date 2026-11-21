@@ -1,6 +1,6 @@
 # Rewrite test map (P0)
 
-Every integration test in `tests/` at `e5763ab` is listed below. The
+Every integration test in `tests/` at the last synced `origin/rewrite` is listed below. The
 migration is one source file per feature module in one test binary;
 no test was removed. Platform-specific cases stay in their original
 source files and are not deduplicated.
@@ -110,6 +110,7 @@ source files and are not deduplicated.
 | `e2e_m5::the_skills_verb_sends_the_whole_file_front_matter_included` | `it::sources::e2e_m5::the_skills_verb_sends_the_whole_file_front_matter_included` |
 | `e2e_m5::a_resume_keeps_watching_a_skill_the_verb_added` | `it::sources::e2e_m5::a_resume_keeps_watching_a_skill_the_verb_added` |
 | `e2e_m5::a_resume_after_a_compaction_says_the_source_the_summary_folded_away` | `it::sources::e2e_m5::a_resume_after_a_compaction_says_the_source_the_summary_folded_away` |
+| `e2e_m6::an_mcp_result_is_snapshotted_in_the_provider_request` | `it::mcp::e2e_m6::an_mcp_result_is_snapshotted_in_the_provider_request` |
 | `e2e_m6::ls_lists_servers_and_tools` | `it::mcp::e2e_m6::ls_lists_servers_and_tools` |
 | `e2e_m6::a_call_prints_text_json_files_and_the_envelope` | `it::mcp::e2e_m6::a_call_prints_text_json_files_and_the_envelope` |
 | `e2e_m6::exit_codes_follow_the_spec` | `it::mcp::e2e_m6::exit_codes_follow_the_spec` |
@@ -324,6 +325,7 @@ source files and are not deduplicated.
 | `e2e_tui::the_tui_banner_names_a_window_only_when_it_fell_back` | `it::tui::e2e_tui::the_tui_banner_names_a_window_only_when_it_fell_back` |
 | `e2e_tui::the_tui_banner_is_silent_about_the_providers_own_window` | `it::tui::e2e_tui::the_tui_banner_is_silent_about_the_providers_own_window` |
 | `e2e_tui::a_slow_list_is_applied_to_an_idle_tui_session` | `it::tui::e2e_tui::a_slow_list_is_applied_to_an_idle_tui_session` |
+| `e2e_tui::a_settled_long_answer_leaves_no_blank_gap_above_the_input` | `it::tui::e2e_tui::a_settled_long_answer_leaves_no_blank_gap_above_the_input` |
 | `e2e_tui::an_offline_start_says_the_window_it_fell_back_to` | `it::tui::e2e_tui::an_offline_start_says_the_window_it_fell_back_to` |
 | `e2e_tui::a_model_swap_announces_the_new_window` | `it::tui::e2e_tui::a_model_swap_announces_the_new_window` |
 | `e2e_tui::a_csi_u_shift_enter_adds_a_newline_instead_of_submitting` | `it::tui::e2e_tui::a_csi_u_shift_enter_adds_a_newline_instead_of_submitting` |
@@ -697,4 +699,4 @@ source files and are not deduplicated.
 | `steer12::the_prompt_doc_holds_the_before_table_and_its_command` | `it::hint::steer12::the_prompt_doc_holds_the_before_table_and_its_command` |
 | `steer7fix4::a_canary_in_any_argument_of_any_verb_is_never_logged_or_echoed` | `it::verbs::steer7fix4::a_canary_in_any_argument_of_any_verb_is_never_logged_or_echoed` |
 
-Total: 689 old integration tests, all mapped; 0 removed.
+Total: 691 old integration tests, all mapped; 0 removed.

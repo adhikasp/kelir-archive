@@ -1646,17 +1646,50 @@ fn snapshot_value(value: &mut serde_json::Value) {
     fn visit(value: &mut serde_json::Value) {
         match value {
             serde_json::Value::String(text) => {
-                // Temp paths look like /tmp/.tmpXXXXXX/<fixed suffix>; keep
-                // every fixed byte after the random component.
+                // Temp paths differ by OS: /tmp/.tmpXXXXXX on Linux,
+                // /var/folders/.../T/.tmpXXXXXX on macOS, a per-user
+                // AppData\Local\Temp\.tmpXXXXXX on Windows. The random
+                // component is always the `.tmp` directory name next to the
+                // fixed suffix; normalise that one component wherever it
+                // appears, using the process temp root as a hint.
+                let temp = std::env::temp_dir().to_string_lossy().into_owned();
+                let marker = ".tmp";
                 let mut cursor = 0usize;
-                while let Some(offset) = text[cursor..].find("/tmp/.tmp") {
-                    let start = cursor + offset + "/tmp/.tmp".len();
+                while let Some(offset) = text[cursor..].find(marker) {
+                    let start = cursor + offset;
+                    // Only a temp-generated directory, never user text that
+                    // happens to contain `.tmp`.
+                    let before = &text[..start];
+                    if !before.ends_with(&temp) && !before.ends_with("/") && !before.ends_with("\\")
+                    {
+                        cursor = start + marker.len();
+                        continue;
+                    }
+                    let after = start + marker.len();
+                    let end = text[after..]
+                        .find(['/', '\\'])
+                        .map(|n| after + n)
+                        .unwrap_or(text.len());
+                    let random = &text[after..end];
+                    if random.len() >= 4 && random.chars().all(|c| c.is_ascii_alphanumeric()) {
+                        text.replace_range(after..end, "XXXXXX");
+                        cursor = after + "XXXXXX".len();
+                    } else {
+                        cursor = after;
+                    }
+                }
+                // Generated child ids are `chd_` plus hex; normalise them the
+                // same way as session ids (they appear in tool results and
+                // wake messages).
+                let mut cursor = 0usize;
+                while let Some(offset) = text[cursor..].find("chd_") {
+                    let start = cursor + offset;
                     let end = text[start..]
-                        .find('/')
+                        .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
                         .map(|n| start + n)
                         .unwrap_or(text.len());
-                    text.replace_range(start..end, "XXXXXX");
-                    cursor = start + "XXXXXX".len();
+                    text.replace_range(start..end, "chd_<ID>");
+                    cursor = start + "chd_<ID>".len();
                 }
                 // Generated session ids are ses_ plus alphanumerics; keep any
                 // surrounding punctuation (quotes, separators) verbatim.

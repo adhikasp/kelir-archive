@@ -211,6 +211,7 @@ async fn a_child_of_a_child_finishes_and_the_result_is_the_bash_output() {
     let family = Family::new("");
     let out = family.run(&mock, "ROOT").await;
     assert_eq!(out.code, 0, "stderr: {}", out.stderr);
+    assert_requests_snapshot("child_wake", &mock.requests());
 
     let (root_id, root) = family.session_for("ROOT");
     let (a_id, a) = family.session_for("CHILD-A");

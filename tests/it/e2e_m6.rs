@@ -564,6 +564,32 @@ async fn a_crashed_server_is_exit_3_and_the_next_call_restarts_it() {
 }
 
 #[tokio::test]
+async fn an_mcp_result_is_snapshotted_in_the_provider_request() {
+    let files = Files::new();
+    let toml = server("");
+    let mock = Mock::start(vec![
+        Reply::Sse(sse(&tool_turn(
+            "call_m",
+            "bash",
+            &json!({"command": "\"$KELIR_BIN\" mcp demo echo text=snapshot-me"}),
+        ))),
+        Reply::Sse(sse(&text_turn("done", 0))),
+    ])
+    .await;
+    let config = files.mcp_toml(&toml);
+    let run = run_task(
+        &mock,
+        &["run", "--json", "use the server"],
+        &[("KELIR_MCP_CONFIG", config.as_str())],
+        None,
+        "",
+    )
+    .await;
+    assert_eq!(run.code, 0, "stderr: {}", run.stderr);
+    assert_requests_snapshot("mcp_result", &mock.requests());
+}
+
+#[tokio::test]
 async fn a_tool_error_in_a_session_is_exit_1_and_logged_as_error() {
     let files = Files::new();
     let run = session_run(

@@ -176,7 +176,7 @@ fn the_nextest_profile_matches_the_gate_rules() {
         "the TUI suite is assigned to that group"
     );
     assert!(
-        config.contains("test(/^it::tui::/)"),
+        config.contains("test(/^tui::/)"),
         "the TUI tests are assigned by feature"
     );
     // The process-heavy suites (they kill sessions and scan for surviving pids)
@@ -190,16 +190,40 @@ fn the_nextest_profile_matches_the_gate_rules() {
         .unwrap_or("");
     assert!(heavy.contains("max-threads = 2"), "{heavy}");
     for module in [
-        "it::bg::",
-        "it::tools::review_m4b::",
-        "it::tools::review_m4::",
-        "it::resume::m8fix::",
-        "it::resume::review_m8::",
-        "it::gates::",
+        "bg::",
+        "tools::review_m4b::",
+        "tools::review_m4::",
+        "resume::m8fix::",
+        "resume::review_m8::",
+        "gates::",
     ] {
         assert!(
             config.contains(&format!("test(/^{module}/)")),
             "{module} is in the process-heavy group"
+        );
+    }
+    // A filter that matches nothing silently removes the cap. Keep the
+    // group's filters tied to the one-binary layout (`tui::…`, `bg::…`,
+    // not `it::tui::…`): each prefixed source module must exist and hold
+    // tests, so nextest will see that prefix.
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    for (module, filter) in [
+        ("e2e_tui", "test(/^tui::/)"),
+        ("e2e_m4", "test(/^bg::/)"),
+        ("review_m4b", "test(/^tools::review_m4b::/)"),
+        ("review_m4", "test(/^tools::review_m4::/)"),
+        ("m8fix", "test(/^resume::m8fix::/)"),
+        ("review_m8", "test(/^resume::review_m8::/)"),
+        ("e2e_m8", "test(/^gates::/)"),
+    ] {
+        assert!(config.contains(filter), "{filter} is in a test group");
+        let source = root.join("tests/it").join(format!("{module}.rs"));
+        assert!(source.exists(), "{} exists", source.display());
+        let body = std::fs::read_to_string(&source).expect("read test source");
+        assert!(
+            body.contains("#[test]") || body.contains("#[tokio::test]"),
+            "{} has tests",
+            source.display()
         );
     }
 }

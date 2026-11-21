@@ -28,7 +28,7 @@ def main():
     lines = [
         "# Rewrite test map (P0)",
         "",
-        "Every integration test in `tests/` at `e5763ab` is listed below. The",
+        "Every integration test in `tests/` at the last synced `origin/rewrite` is listed below. The",
         "migration is one source file per feature module in one test binary;",
         "no test was removed. Platform-specific cases stay in their original",
         "source files and are not deduplicated.",
@@ -53,6 +53,22 @@ def main():
         lines.append(f"| `{old_file}::{name}` | `{new}` |")
         count += 1
     lines += ["", f"Total: {count} old integration tests, all mapped; 0 removed.", ""]
+    old_names = {
+        name
+        for _, name in (entry.split("::", 1) for entry in OLD.read_text().splitlines())
+        if name not in {"probe_always_fails", "probe_flaky_fails_first_attempt_only", "probe_leaks_a_child"}
+    }
+    it_names = set()
+    for source in IT.glob("*.rs"):
+        it_names.update(test_names(source.read_text()))
+    # The three probe tests live in the separate buildinfra_probe binary; they
+    # are mapped explicitly and are not part of the it binary's source set.
+    missing = it_names - old_names
+    extra = old_names - it_names
+    if missing or extra:
+        raise SystemExit(
+            f"inventory drift: missing {sorted(missing)}; stale {sorted(extra)}"
+        )
     out = ROOT / "docs/rewrite/test-map.md"
     out.parent.mkdir(exist_ok=True)
     out.write_text("\n".join(lines))

@@ -2,6 +2,82 @@
 //! action→verb enumeration, the non-TTY fallback, and a headless PTY drive of
 //! the real binary against the scripted mock.
 
+#![allow(
+    clippy::assert_is_empty,
+    clippy::assertions_on_constants,
+    clippy::assigning_clones,
+    clippy::bool_to_int_with_if,
+    clippy::case_sensitive_file_extension_comparisons,
+    clippy::cast_lossless,
+    clippy::cast_possible_truncation,
+    clippy::cast_possible_wrap,
+    clippy::cast_precision_loss,
+    clippy::cast_sign_loss,
+    clippy::default_trait_access,
+    clippy::derive_partial_eq_without_eq,
+    clippy::doc_markdown,
+    clippy::duration_suboptimal_units,
+    clippy::equatable_if_let,
+    clippy::explicit_iter_loop,
+    clippy::format_push_string,
+    clippy::future_not_send,
+    clippy::if_not_else,
+    clippy::ignored_unit_patterns,
+    clippy::implicit_clone,
+    clippy::implicit_hasher,
+    clippy::items_after_statements,
+    clippy::large_futures,
+    clippy::lint_groups_priority,
+    clippy::manual_assert,
+    clippy::manual_is_variant_and,
+    clippy::map_unwrap_or,
+    clippy::match_same_arms,
+    clippy::match_wildcard_for_single_variants,
+    clippy::missing_const_for_fn,
+    clippy::missing_errors_doc,
+    clippy::missing_panics_doc,
+    clippy::must_use_candidate,
+    clippy::naive_bytecount,
+    clippy::needless_collect,
+    clippy::needless_continue,
+    clippy::needless_pass_by_value,
+    clippy::needless_pass_by_ref_mut,
+    clippy::nonminimal_bool,
+    clippy::option_if_let_else,
+    clippy::option_option,
+    clippy::or_fun_call,
+    clippy::redundant_clone,
+    clippy::redundant_closure_for_method_calls,
+    clippy::ref_option,
+    clippy::return_self_not_must_use,
+    clippy::semicolon_if_nothing_returned,
+    clippy::similar_names,
+    clippy::single_char_pattern,
+    clippy::single_match_else,
+    clippy::single_option_map,
+    clippy::stable_sort_primitive,
+    clippy::struct_excessive_bools,
+    clippy::struct_field_names,
+    clippy::suboptimal_flops,
+    clippy::suspicious_operation_groupings,
+    clippy::too_long_first_doc_paragraph,
+    clippy::too_many_arguments,
+    clippy::too_many_lines,
+    clippy::trivially_copy_pass_by_ref,
+    clippy::unchecked_time_subtraction,
+    clippy::uninlined_format_args,
+    clippy::unnecessary_lazy_evaluations,
+    clippy::unnested_or_patterns,
+    clippy::unreadable_literal,
+    clippy::unused_async,
+    clippy::unused_async_trait_impl,
+    clippy::unused_peekable,
+    clippy::unused_self,
+    clippy::use_self,
+    clippy::useless_let_if_seq,
+    clippy::verbose_bit_mask,
+    clippy::wildcard_imports
+)]
 mod support;
 
 use std::io::{Read as _, Write as _};
@@ -678,7 +754,10 @@ struct PtyInput<'a> {
     message_echo: &'a str,
 }
 
-#[allow(clippy::too_many_arguments)] // test-only PTY driver; every knob is explicit
+#[expect(
+    clippy::too_many_arguments,
+    reason = "test-only PTY driver; every knob is explicit"
+)]
 fn drive_pty_in_idle_or_turn(
     cwd: std::path::PathBuf,
     config: std::path::PathBuf,
@@ -1520,12 +1599,18 @@ async fn a_panic_in_the_tui_restores_the_terminal() {
         .await
         .expect("the pty driver");
 
-    // The session treats a dead UI like `/quit`: it ends and exits cleanly
-    // instead of running on with nobody watching.
-    assert_eq!(
-        code, 0,
-        "a panic must not hang or crash the session: {screen:?}"
-    );
+    // The TUI panic hook restores the terminal before the panic is printed.
+    // `cfg!(debug_assertions)` distinguishes the test build (`panic =
+    // "unwind"`, session ends cleanly) from the release binary (`panic =
+    // "abort"`, non-zero exit). Both must leave the terminal usable (#23).
+    if cfg!(debug_assertions) {
+        assert_eq!(
+            code, 0,
+            "a panic must not hang or crash the session: {screen:?}"
+        );
+    } else {
+        assert_ne!(code, 0, "a release panic must abort: {screen:?}");
+    }
     let message = screen
         .find("KELIR_TEST_PANIC: injected panic")
         .unwrap_or_else(|| panic!("no panic message: {screen:?}"));

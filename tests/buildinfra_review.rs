@@ -213,7 +213,7 @@ fn a_waiter_does_not_steal_a_lock_that_was_just_created() {
 L='{base}/t.lock'; OUT='{base}/out.txt'; : > "$OUT"
 sleep 60 & LIVE=$!
 mkdir "$L"; printf 'pid %s\nstarted x\ncmd y\n' "$LIVE" > "$L/owner"
-KELIR_GATE_LOCK="$L" setsid bash '{gate_lock}' --timeout 40 -- echo WAITER-RAN > "$OUT" 2>&1 &
+KELIR_GATE_LOCK="$L" bash '{gate_lock}' --timeout 40 -- echo WAITER-RAN > "$OUT" 2>&1 &
 W=$!
 # Wait for the gate to announce that it is waiting, not for a clock: under load
 # the old fixed 30 s both wasted time and could still be too short. The message
@@ -228,7 +228,7 @@ rm -f "$L/owner"; touch "$L"
 # Give the waiter one full poll (the script naps 2 s between looks) plus slack.
 sleep 5                               # ... and has not written its owner file yet
 if grep -q WAITER-RAN "$OUT"; then echo STOLEN; else echo KEPT; fi
-kill "$LIVE" 2>/dev/null; kill -- -$W 2>/dev/null
+kill "$LIVE" 2>/dev/null; kill "$W" 2>/dev/null
 wait "$LIVE" 2>/dev/null; wait "$W" 2>/dev/null; true
 "#
     );

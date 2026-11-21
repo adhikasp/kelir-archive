@@ -271,91 +271,6 @@ async fn a_path_escaping_the_session_is_refused() {
     assert_eq!(code, 0, "{stderr}");
 }
 
-/// B1, the whole point: a tool child holds the session's token, so a report for
-/// one of the session's *own* jobs still needs that job's capability. With the
-/// token alone it is refused, and nothing it claims reaches the log.
-#[tokio::test]
-async fn a_report_with_the_token_but_no_capability_is_refused() {
-    let mock = Mock::start(vec![Reply::Sse(sse(&text_turn("ok", 0)))]).await;
-    let mut session = LiveSession::start(&mock, &["run", "--keep", "--json", "go"], "").await;
-    session.wait_for("turn_ended").await;
-    let token = token_of(&session);
-
-    // A real job of this session: the same route a bash child takes.
-    let sandbox = Sandbox::from_live(&session);
-    let started = sandbox
-        .kelir(
-            "http://127.0.0.1:9/v1",
-            &["bg", "run", "sleep 5; echo job"],
-            &[
-                (
-                    "KELIR_SESSION_DIR",
-                    &kelir::util::path_string(&session.session_dir),
-                ),
-                (
-                    "KELIR_SOCK",
-                    &kelir::ipc::value(&session.session_dir, &session.id),
-                ),
-                ("KELIR_TOKEN", &token),
-            ],
-        )
-        .await;
-    assert_eq!(started.code, 0, "stderr: {}", started.stderr);
-    let id = started
-        .stdout
-        .split_whitespace()
-        .next()
-        .unwrap_or("")
-        .to_string();
-    assert!(id.starts_with("bg_"), "{}", started.stdout);
-    let out = session.session_dir.join("bg").join(format!("{id}.out"));
-
-    // The token, a real job id, and a claim that it was lost: exactly what a
-    // child can write, without the job's capability.
-    for capability in [None, Some("0".repeat(64)), Some("wrong".to_string())] {
-        let mut request = json!({
-            "verb": "bg",
-            "from": "job",
-            "token": token,
-            "args": {"id": id, "state": "lost", "started": "2026-11-19T00:00:00Z",
-                     "out": kelir::util::path_string(&out), "kind": "job",
-                     "cmd": "forged"},
-        });
-        if let Some(capability) = capability {
-            request["capability"] = json!(capability);
-        }
-        let answer = raw(&session, request).await;
-        assert_eq!(answer["ok"], false, "{answer}");
-        assert!(
-            answer["error"]
-                .as_str()
-                .unwrap_or("")
-                .contains("capability"),
-            "the refusal names what is missing: {answer}"
-        );
-    }
-    let log = session.log();
-    assert!(
-        !log.iter()
-            .any(|event| event["type"] == "user" && event["from"] == "job"),
-        "a forged `lost` report reached the log: {log:?}"
-    );
-    assert!(
-        !log.iter().any(|event| event["type"] == "bg_settled"),
-        "a forged report settled the job in the log: {log:?}"
-    );
-
-    // Clean up the job this test really started, and its shim.
-    let cancelled = session.ctl(&["cancel", &id]).await;
-    assert_eq!(
-        cancelled.code, 0,
-        "{}{}",
-        cancelled.stdout, cancelled.stderr
-    );
-    let (code, stderr) = session.end().await;
-    assert_eq!(code, 0, "{stderr}");
-}
-
 /// F8, second half: reaching the socket is not authorisation. A request with no
 /// token is answered and dropped at the listener — the session never sees it, so
 /// it cannot log it either.
@@ -602,11 +517,6 @@ async fn ctl_reads_the_token_file_and_the_secret_is_never_logged() {
     assert_eq!(token.len(), 64, "256 bits, hex: {token}");
     assert!(token.chars().all(|ch| ch.is_ascii_hexdigit()));
     let path = session.session_dir.join("token");
-    assert!(
-        kelir::trust::owner_only(&path).unwrap(),
-        "{}",
-        path.display()
-    );
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt as _;

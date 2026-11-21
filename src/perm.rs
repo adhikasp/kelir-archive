@@ -26,12 +26,11 @@ pub fn restrict_file_to_owner(_path: &std::path::Path) -> Result<(), String> {
 #[cfg(windows)]
 mod win {
     use std::ffi::c_void;
-    use std::os::windows::io::AsRawHandle as _;
 
     use interprocess::os::windows::security_descriptor::{
         AsSecurityDescriptorExt as _, BorrowedSecurityDescriptor, SecurityDescriptor,
     };
-    use windows_sys::Win32::Foundation::{ERROR_SUCCESS, LocalFree};
+    use windows_sys::Win32::Foundation::{CloseHandle, ERROR_SUCCESS, HANDLE, LocalFree};
     use windows_sys::Win32::Security::Authorization::{
         ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW,
         SE_FILE_OBJECT, SetNamedSecurityInfoW,

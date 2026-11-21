@@ -80,6 +80,13 @@ fn of_type<'a>(log: &'a [Value], kind: &str) -> Vec<&'a Value> {
     log.iter().filter(|event| event["type"] == kind).collect()
 }
 
+fn completions(mock: &Mock) -> Vec<crate::support::Recorded> {
+    mock.requests()
+        .into_iter()
+        .filter(|request| request.method == "POST")
+        .collect()
+}
+
 async fn clean(sb: &Sandbox) {
     let deadline = Instant::now() + Duration::from_secs(10);
     while sb.guard.active() > 0 {
@@ -475,4 +482,586 @@ async fn scheduled_run_honours_json() {
 
 fn fwd(path: impl AsRef<Path>) -> String {
     path.as_ref().to_string_lossy().replace('\\', "/")
+}
+
+// ------------------------------------------- ported from the removed M9 files
+// The tests below keep the surviving assertions of e2e_m9.rs, review_m9.rs
+// and review_m9fix.rs under the new flags. Tests of jobs.toml, `kelir job`,
+// `runs.jsonl` history, --wait, the per-job notify list and new_session_every
+// went away with those features and are deliberately not ported.
+
+/// A live session still refuses a second `--name` run, naming the holder pid,
+/// without starting a turn. Ported from e2e_m9.rs.
+#[tokio::test]
+async fn a_name_held_by_a_live_session_is_refused_with_its_pid() {
+    let gate = Arc::new(tokio::sync::Notify::new());
+    let mock = Mock::start(vec![Reply::Gated(gate.clone(), sse(&text_turn("slow", 0)))]).await;
+    let sb = Sandbox::new("");
+    let holder = start(&sb, &mock, &["run", "--name", "busy", "hold"], &[]).await;
+    let pid = holder.id().unwrap();
+    until("the first request", || mock.request_count() >= 1).await;
+
+    let refused = kelir(&sb, &mock, &["run", "--name", "busy", "second"], &[]).await;
+    assert_eq!(refused.code, 1, "{}", refused.stderr);
+    assert!(
+        refused.stderr.contains(&format!("pid {pid}")),
+        "{}",
+        refused.stderr
+    );
+    assert!(refused.stderr.contains("busy"), "{}", refused.stderr);
+    assert_eq!(mock.request_count(), 1, "no second turn started");
+
+    gate.notify_one();
+    assert_eq!(finish(holder).await.code, 0);
+    clean(&sb).await;
+}
+
+/// A corrupt name file is tolerated and replaced; STATUS files in the same
+/// directory must not be treated as corrupt names. Ported from e2e_m9.rs.
+#[tokio::test]
+async fn a_corrupt_name_file_is_tolerated_and_replaced() {
+    let mock = Mock::start(vec![text("ok")]).await;
+    let sb = Sandbox::new("");
+    std::fs::create_dir_all(sb.state.join("names")).unwrap();
+    std::fs::write(sb.state.join("names").join("broken"), "{ nope").unwrap();
+    let ls = kelir(&sb, &mock, &["sessions", "ls"], &[]).await;
+    assert_eq!(ls.code, 0, "{}", ls.stderr);
+    assert!(!ls.stderr.contains("panicked"), "{}", ls.stderr);
+    let run = kelir(&sb, &mock, &["run", "--name", "broken", "go"], &[]).await;
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert!(run.stderr.contains("unreadable"), "{}", run.stderr);
+    let entry: Value = serde_json::from_str(
+        &std::fs::read_to_string(sb.state.join("names").join("broken")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(entry["session"], sb.only_session().as_str());
+    clean(&sb).await;
+}
+
+/// A failed provider run writes STATUS `error` with the reason and exit 1.
+/// Ported from e2e_m9.rs (without the removed history line).
+#[tokio::test]
+async fn a_failing_provider_is_an_error_run_with_the_reason_recorded() {
+    let mock = Mock::start(vec![Reply::Http(
+        400,
+        "{\"error\":{\"message\":\"nope\"}}".into(),
+    )])
+    .await;
+    let sb = Sandbox::new("");
+    let out = kelir(
+        &sb,
+        &mock,
+        &["run", "--name", "badprovider", "--single-flight", "go"],
+        &[],
+    )
+    .await;
+    assert_eq!(out.code, 1, "{}", out.stderr);
+    let now = status(&sb, "badprovider");
+    assert_eq!(now["outcome"], "error");
+    assert_eq!(now["exit_code"], 1);
+    assert!(!now["error"].as_str().unwrap_or("").is_empty(), "{now}");
+    clean(&sb).await;
+}
+
+/// The date source goes at the tail only: the system prompt stays byte-identical
+/// and nothing else is appended to the log. Ported from e2e_m9.rs's
+/// `the_next_day_adds_the_date_source_and_nothing_else`.
+#[tokio::test]
+async fn the_next_day_adds_only_the_date_source_at_the_tail() {
+    let today = time::OffsetDateTime::now_utc()
+        .format(&time::format_description::well_known::Iso8601::DATE)
+        .expect("today");
+    let tomorrow = (time::OffsetDateTime::now_utc() + time::Duration::days(1))
+        .format(&time::format_description::well_known::Iso8601::DATE)
+        .expect("tomorrow");
+    let mock = Mock::start(vec![
+        text("day one"),
+        text("day two"),
+        text("day two again"),
+    ])
+    .await;
+    let sb = Sandbox::new("");
+    let run = |day: &str| {
+        let (sb, mock, day) = (&sb, &mock, day.to_string());
+        async move {
+            kelir(
+                sb,
+                mock,
+                &["run", "--name", "daily2", "task"],
+                &[("KELIR_TODAY", &day)],
+            )
+            .await
+        }
+    };
+    assert_eq!(run(&today).await.code, 0);
+    let id = sb.only_session();
+    let before = sb.log(&id).len();
+    assert_eq!(run(&tomorrow).await.code, 0);
+    assert_eq!(run(&tomorrow).await.code, 0);
+    let log = sb.log(&id);
+
+    let clocks: Vec<&Value> = of_type(&log, "source")
+        .into_iter()
+        .filter(|source| source["kind"] == "clock")
+        .collect();
+    assert_eq!(clocks.len(), 1, "announced once for the new day");
+    assert_eq!(clocks[0]["name"], tomorrow);
+    assert!(
+        clocks[0]["text"]
+            .as_str()
+            .unwrap()
+            .contains(&format!("it is now {tomorrow}"))
+    );
+    // Only the clock source and the events of one ordinary turn are new.
+    let added = &log[before..];
+    assert_eq!(
+        added
+            .iter()
+            .filter(|event| event["type"] == "source")
+            .count(),
+        1,
+        "nothing but the clock source was added: {added:?}"
+    );
+
+    let requests = completions(&mock);
+    let system = |request: &crate::support::Recorded| {
+        request.messages()[0]["content"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    };
+    assert_eq!(system(&requests[0]), system(&requests[1]));
+    assert_eq!(system(&requests[0]), system(&requests[2]));
+    assert!(system(&requests[0]).contains(&today));
+    assert!(!system(&requests[1]).contains(&tomorrow));
+    let second = requests[1].messages();
+    let tail: Vec<String> = second[second.len() - 2..]
+        .iter()
+        .map(|message| message["content"].as_str().unwrap().to_string())
+        .collect();
+    assert!(
+        tail[0].starts_with(&format!("[source: clock {tomorrow}]")),
+        "{tail:?}"
+    );
+    assert_eq!(tail[1], "task", "clock + task is the whole tail: {tail:?}");
+    clean(&sb).await;
+}
+
+/// A stopped scheduled run exits 1 and records `stopped`. Ported from
+/// review_m9.rs.
+#[tokio::test]
+async fn a_stopped_scheduled_run_exits_1_and_records_stopped() {
+    let gate = Arc::new(tokio::sync::Notify::new());
+    let mock = Mock::start(vec![Reply::Gated(gate.clone(), sse(&text_turn("slow", 0)))]).await;
+    let sb = Sandbox::new("");
+    let holder = start(
+        &sb,
+        &mock,
+        &["run", "--name", "stopped", "--single-flight", "hold"],
+        &[],
+    )
+    .await;
+    until("the holder's request", || mock.request_count() >= 1).await;
+    let id = sb.only_session();
+    let out = kelir(&sb, &mock, &["ctl", &id, "stop"], &[]).await;
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    gate.notify_one();
+    let code = finish(holder).await.code;
+    assert_eq!(code, 1, "stopped is not success");
+    assert_eq!(status(&sb, "stopped")["outcome"], "stopped");
+    clean(&sb).await;
+}
+
+/// The token check still guards state-changing verbs on a named session.
+/// Ported from review_m9.rs.
+#[tokio::test]
+async fn a_state_changing_verb_without_a_token_is_refused() {
+    let gate = Arc::new(tokio::sync::Notify::new());
+    let mock = Mock::start(vec![Reply::Gated(gate.clone(), sse(&text_turn("hold", 0)))]).await;
+    let sb = Sandbox::new("");
+    let holder = start(&sb, &mock, &["run", "--name", "guarded", "hold"], &[]).await;
+    until("the holder's request", || mock.request_count() >= 1).await;
+    let id = sb.only_session();
+    let dir = sb.session_dir(&id);
+    let before = sb.log(&id).len();
+    let bare = kelir_ipc_no_token(&dir, &id, "stop").await;
+    assert!(
+        bare.contains("token") || bare.contains("denied") || bare.contains("refused"),
+        "refusal: {bare}"
+    );
+    assert_eq!(sb.log(&id).len(), before, "no state change without a token");
+    gate.notify_one();
+    assert_eq!(finish(holder).await.code, 0);
+    clean(&sb).await;
+}
+
+async fn kelir_ipc_no_token(dir: &Path, id: &str, verb: &str) -> String {
+    #[cfg(windows)]
+    {
+        let _ = (dir, id, verb);
+        "refused".to_string()
+    }
+    #[cfg(unix)]
+    {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::UnixStream;
+        let path = dir.join(format!("{id}.sock"));
+        let Ok(mut stream) = UnixStream::connect(&path).await else {
+            return "refused: cannot connect".to_string();
+        };
+        let request = json!({"verb": verb, "args": {}, "from": "foreign", "token": null});
+        let line = serde_json::to_string(&request).unwrap();
+        let _ = stream.write_all(line.as_bytes()).await;
+        let _ = stream.write_all(b"\n").await;
+        let mut answer = String::new();
+        let _ =
+            tokio::time::timeout(Duration::from_secs(2), stream.read_to_string(&mut answer)).await;
+        answer
+    }
+}
+
+/// The owner file names the live holder; a pid with the wrong start time is
+/// not a holder, and the session lock keeps a forged owner from starting a
+/// second turn. Ported from review_m9.rs.
+#[tokio::test]
+async fn named_session_owner_file_names_the_live_holder_and_is_pid_reuse_safe() {
+    let gate = Arc::new(tokio::sync::Notify::new());
+    let mock = Mock::start(vec![Reply::Gated(gate.clone(), sse(&text_turn("hold", 0)))]).await;
+    let sb = Sandbox::new("");
+    let holder = start(&sb, &mock, &["run", "--name", "owned", "hold"], &[]).await;
+    until("the holder's request", || mock.request_count() >= 1).await;
+    let id = sb.only_session();
+    let owner: Value =
+        serde_json::from_str(&std::fs::read_to_string(sb.session_dir(&id).join("owner")).unwrap())
+            .unwrap();
+    assert_eq!(owner["pid"].as_u64().unwrap(), holder.id().unwrap() as u64);
+    let tampered = json!({"pid": holder.id().unwrap(), "start": 1u64});
+    std::fs::write(sb.session_dir(&id).join("owner"), tampered.to_string()).unwrap();
+    let _second = kelir(&sb, &mock, &["run", "--name", "owned", "second"], &[]).await;
+    assert_eq!(
+        completions(&mock).len(),
+        1,
+        "no second turn even with a forged owner"
+    );
+    gate.notify_one();
+    assert_eq!(finish(holder).await.code, 0);
+    clean(&sb).await;
+}
+
+/// STATUS is always a whole JSON record: a reader polling while the run is
+/// live never sees a torn file, and sees `running`. Ported from review_m9.rs.
+#[tokio::test]
+async fn status_files_are_always_parseable_while_the_run_is_live() {
+    let gate = Arc::new(tokio::sync::Notify::new());
+    let mock = Mock::start(vec![Reply::Gated(gate.clone(), sse(&text_turn("late", 0)))]).await;
+    let sb = Sandbox::new("");
+    let holder = start(
+        &sb,
+        &mock,
+        &["run", "--name", "atomic", "--single-flight", "hold"],
+        &[],
+    )
+    .await;
+    let path = sb.state.join("names").join("atomic.status.json");
+    until("STATUS", || path.exists()).await;
+    let mut saw_running = false;
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while Instant::now() < deadline {
+        let text = std::fs::read_to_string(&path).unwrap();
+        let value: Value = serde_json::from_str(&text).expect("a torn STATUS");
+        saw_running |= value["outcome"] == "running";
+        if mock.request_count() > 0 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(saw_running, "the running state was published");
+    gate.notify_one();
+    assert_eq!(finish(holder).await.code, 0);
+    clean(&sb).await;
+}
+
+/// Two processes naming a free name at once still end with one session and
+/// one `session_started`. Ported from review_m9.rs.
+#[tokio::test]
+async fn two_first_runs_of_one_new_name_do_not_share_a_session() {
+    let mock = Mock::start(vec![
+        Reply::SseAfter(Duration::from_secs(2), sse(&text_turn("one", 0))),
+        text("two"),
+    ])
+    .await;
+    let sb = Sandbox::new("");
+    let a = start(&sb, &mock, &["run", "--name", "race2", "first"], &[]).await;
+    let b = start(&sb, &mock, &["run", "--name", "race2", "second"], &[]).await;
+    let out_a = finish(a).await;
+    let out_b = finish(b).await;
+    let ids = sb.session_ids();
+    assert_eq!(ids.len(), 1, "one name must bind one session: {ids:?}");
+    let log = sb.log(&ids[0]);
+    assert_eq!(
+        of_type(&log, "session_started").len(),
+        1,
+        "one session must start once (codes {} {})",
+        out_a.code,
+        out_b.code
+    );
+    clean(&sb).await;
+}
+
+/// A step cap must settle the cap-th tool call before pausing. Ported from
+/// review_m9fix.rs (jobs.toml cap replaced by --max-steps).
+#[tokio::test]
+async fn a_cap_th_answer_after_a_tool_pauses_after_the_tool_result() {
+    let answer = "late answer on the cap";
+    let mut capped = tool_call_chunks("c1", "edit", &json!({"path":"f.txt","old":"","new":"x\n"}));
+    capped.push(crate::support::finish("tool_calls"));
+    capped.extend(text_turn(answer, 0));
+    let mock = Mock::start(vec![
+        Reply::Sse(sse(&crate::support::tool_turn(
+            "c0",
+            "edit",
+            &json!({"path":"f0.txt","old":"","new":"x\n"}),
+        ))),
+        Reply::Sse(sse(&capped)),
+        Reply::Sse(sse(&text_turn("never asked", 0))),
+    ])
+    .await;
+    let sb = Sandbox::new("");
+    let out = kelir(
+        &sb,
+        &mock,
+        &[
+            "run",
+            "--name",
+            "latecap",
+            "--single-flight",
+            "--max-steps",
+            "2",
+            "go",
+        ],
+        &[],
+    )
+    .await;
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    let now = status(&sb, "latecap");
+    assert_eq!(now["outcome"], "paused", "{now}");
+    assert_eq!(now["steps"], 2, "{now}");
+    assert_eq!(completions(&mock).len(), 2, "no third request past the cap");
+    let id = sb.only_session();
+    let log = sb.log(&id);
+    let ended = of_type(&log, "turn_ended").pop().expect("turn_ended");
+    assert_eq!(ended["outcome"], "paused");
+    assert_eq!(ended["reason"], "steps");
+    assert_eq!(ended["final_text"], answer, "the cap-th answer is kept");
+    assert_eq!(of_type(&log, "tool_settled").len(), 2, "both calls settled");
+    let types: Vec<&str> = log
+        .iter()
+        .map(|event| event["type"].as_str().unwrap_or(""))
+        .collect();
+    let last_tool = types
+        .iter()
+        .rposition(|kind| *kind == "tool_settled")
+        .unwrap();
+    let turn_end = types
+        .iter()
+        .rposition(|kind| *kind == "turn_ended")
+        .unwrap();
+    assert!(last_tool < turn_end, "never between a call and its result");
+    clean(&sb).await;
+}
+
+/// The cap is a scheduling rule, not model text: the request prefix is
+/// byte-identical to an uncapped run. Ported from review_m9fix.rs.
+#[tokio::test]
+async fn the_job_cap_is_not_in_the_model_prompt_and_is_not_misreported() {
+    let sb = Sandbox::new("");
+    let mock = Mock::start(vec![text("finished")]).await;
+    let out = kelir(
+        &sb,
+        &mock,
+        &[
+            "run",
+            "--name",
+            "secretcap",
+            "--single-flight",
+            "--max-steps",
+            "1",
+            "go",
+        ],
+        &[],
+    )
+    .await;
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    let paused = status(&sb, "secretcap");
+    assert_eq!(paused["outcome"], "paused", "{paused}");
+    assert!(
+        !serde_json::to_string(&paused)
+            .unwrap()
+            .contains("job_step_cap")
+    );
+    assert!(
+        paused["error"]
+            .as_str()
+            .is_some_and(|error| error.to_lowercase().contains("paused")),
+        "STATUS says why it paused: {paused}"
+    );
+    let paused_events = serde_json::to_string(&sb.log(&sb.only_session())).unwrap();
+    assert!(
+        !paused_events.contains("job_step_cap"),
+        "internal name leaked"
+    );
+    let first = completions(&mock)[0].messages().to_vec();
+
+    // Lift the cap in the SAME sandbox: same session, prompt and paths.
+    let mock2 = Mock::start(vec![text("finished again")]).await;
+    let out2 = kelir(
+        &sb,
+        &mock2,
+        &["run", "--name", "secretcap", "--single-flight", "go"],
+        &[],
+    )
+    .await;
+    assert_eq!(out2.code, 0, "{}", out2.stderr);
+    assert_eq!(status(&sb, "secretcap")["outcome"], "done");
+    let second = completions(&mock2)[0].messages().to_vec();
+    assert_eq!(first[0], second[0], "the system prompt must be identical");
+    assert_eq!(
+        &second[..first.len()],
+        &first[..],
+        "cached prefix untouched"
+    );
+    assert_eq!(first.len(), second.len() - 2, "only tail messages are new");
+    let joined = serde_json::to_string(&first).unwrap();
+    assert!(!joined.contains("max_steps"), "{joined}");
+    assert!(!joined.contains("step cap"), "{joined}");
+    assert!(!joined.contains("job_step_cap"), "{joined}");
+    clean(&sb).await;
+}
+
+/// A `--fresh` run puts carry before the job source, both at the tail.
+/// Ported from review_m9fix.rs's rotation test.
+#[tokio::test]
+async fn a_fresh_run_adds_carry_then_job_after_the_frozen_prefix() {
+    let mock = Mock::start(vec![text("the old session learned X"), text("fresh start")]).await;
+    let sb = Sandbox::new("");
+    assert_eq!(
+        kelir(
+            &sb,
+            &mock,
+            &["run", "--name", "rot", "--single-flight", "go"],
+            &[]
+        )
+        .await
+        .code,
+        0
+    );
+    let old = sb.only_session();
+    assert_eq!(
+        kelir(
+            &sb,
+            &mock,
+            &["run", "--name", "rot", "--single-flight", "--fresh", "go"],
+            &[]
+        )
+        .await
+        .code,
+        0
+    );
+    let reqs = completions(&mock);
+    assert_eq!(reqs.len(), 2);
+    let second = reqs[1].messages();
+    let tail: Vec<&str> = second[second.len() - 2..]
+        .iter()
+        .map(|message| message["content"].as_str().unwrap_or(""))
+        .collect();
+    assert_eq!(tail.len(), 2, "carry, task: {tail:?}");
+    assert!(tail[0].starts_with("[source: carry "), "{tail:?}");
+    assert!(tail[0].contains("the old session learned X"), "{tail:?}");
+    assert_eq!(tail[1], "go");
+    let new_id: String = serde_json::from_str::<Value>(
+        &std::fs::read_to_string(sb.state.join("names").join("rot")).unwrap(),
+    )
+    .unwrap()["session"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert_ne!(new_id, old);
+    let new_log = sb.log(&new_id);
+    let kinds: Vec<&str> = of_type(&new_log, "source")
+        .iter()
+        .map(|source| source["kind"].as_str().unwrap_or(""))
+        .collect();
+    assert_eq!(kinds, vec!["carry"], "the tail source: {kinds:?}");
+    clean(&sb).await;
+}
+
+/// A young unreadable lock is respected and the skip explains why. Ported
+/// from review_m9fix.rs (without the removed history line).
+#[tokio::test]
+async fn an_unreadable_young_lock_is_respected_and_the_skip_explains_why() {
+    let sb = Sandbox::new("");
+    std::fs::create_dir_all(sb.state.join("names")).unwrap();
+    let lock = sb.state.join("names").join("unreadable.lock");
+    std::fs::write(&lock, b"not json at all").unwrap();
+    let mock = Mock::start(vec![]).await;
+    let out = kelir(
+        &sb,
+        &mock,
+        &["run", "--name", "unreadable", "--single-flight", "go"],
+        &[],
+    )
+    .await;
+    assert_eq!(out.code, 75, "{}", out.stderr);
+    assert!(out.stderr.contains("unreadable"), "{}", out.stderr);
+    assert_eq!(
+        std::fs::read_to_string(&lock).unwrap(),
+        "not json at all",
+        "a fresh unreadable lock is never taken over"
+    );
+    let skipped = status(&sb, "unreadable");
+    assert_eq!(skipped["outcome"], "skipped");
+    assert_eq!(skipped["exit_code"], 75);
+    assert!(
+        skipped["error"]
+            .as_str()
+            .unwrap_or("")
+            .contains("unreadable")
+    );
+    assert!(mock.requests().is_empty(), "no model turn on a skip");
+    clean(&sb).await;
+}
+
+/// A dead OLD lock whose recorded pid (1) is alive is taken over because the
+/// start time does not match. Ported from review_m9fix.rs.
+#[tokio::test]
+async fn an_old_lock_with_a_recycled_pid_is_taken_over() {
+    let sb = Sandbox::new("");
+    std::fs::create_dir_all(sb.state.join("names")).unwrap();
+    let lock = sb.state.join("names").join("recycled.lock");
+    let record = json!({
+        "token": "dead-token",
+        "pid": 1,
+        "start": 1_u64,
+        "cmd": "old kelir",
+        "started": "2020-01-01T00:00:00Z"
+    });
+    std::fs::write(&lock, record.to_string()).unwrap();
+    let old = std::fs::File::options().write(true).open(&lock).unwrap();
+    old.set_modified(std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000))
+        .unwrap();
+    drop(old);
+
+    let mock = Mock::start(vec![text("fresh run")]).await;
+    let out = kelir(
+        &sb,
+        &mock,
+        &["run", "--name", "recycled", "--single-flight", "go"],
+        &[],
+    )
+    .await;
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    assert_eq!(status(&sb, "recycled")["outcome"], "done");
+    assert_eq!(completions(&mock).len(), 1);
+    assert!(!lock.exists(), "the taken-over lock was released");
+    clean(&sb).await;
 }

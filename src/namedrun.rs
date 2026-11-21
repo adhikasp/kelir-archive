@@ -38,7 +38,7 @@ pub fn parse_duration(text: &str) -> Result<Duration, String> {
     let count: u64 = digits
         .parse()
         .map_err(|_| format!("`{text}` is not a duration (try 90s, 30m, 12h, 7d)"))?;
-    let seconds = match unit.trim() {
+    let seconds = match unit.trim().to_ascii_lowercase().as_str() {
         "" | "s" => 1,
         "m" => 60,
         "h" => 3600,
@@ -589,6 +589,11 @@ mod tests {
             Duration::from_secs(1_209_600)
         );
         assert_eq!(parse_duration(" 5m ").unwrap(), Duration::from_secs(300));
+        assert_eq!(parse_duration("30M").unwrap(), Duration::from_secs(1800));
+        assert_eq!(
+            parse_duration("2W").unwrap(),
+            Duration::from_secs(1_209_600)
+        );
         for bad in [
             "",
             "m",

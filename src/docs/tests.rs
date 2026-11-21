@@ -692,11 +692,10 @@ fn the_embedded_reference_fits_its_size_budget() {
             entry.body.len()
         );
     }
-    // 128 KB: room for the reference to grow, small enough that it is a
-    // rounding error next to the binary's budget.
-    // M10 adds the channel topic and five config keys; 140 KB is still a
-    // rounding error next to the binary's 20 MB budget (measured: ~135 KB).
-    assert!(body <= 140 * 1024, "the reference is {body} bytes");
+    // 144 KB: the M10/M11 topics and the session-title docs landed at
+    // 143500 bytes; 140 KB was already too tight for main. Still a rounding
+    // error next to the binary's 20 MB budget.
+    assert!(body <= 144 * 1024, "the reference is {body} bytes");
 }
 
 // ---------------------------------------------------------- the builtin skill

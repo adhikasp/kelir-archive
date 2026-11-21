@@ -1,9 +1,8 @@
 //! Assemble a Chat Completions stream into one assistant turn.
-//!
-//! Deltas arrive as text, reasoning and tool-call fragments spread across
-//! chunks; tool calls are keyed by their `index` and concatenated. The final
-//! usage-only chunk (sent because `stream_options.include_usage` is on) is
-//! captured here, including the cache fields.
+//! Deltas arrive as text, reasoning and tool-call fragments spread across chunks; tool calls are
+//! keyed by their `index` and concatenated.
+//! The final usage-only chunk (sent because `stream_options.include_usage` is on) is captured
+//! here, including the cache fields.
 
 use serde_json::Value;
 
@@ -20,7 +19,6 @@ pub struct Usage {
     pub allowance: Option<Value>,
 }
 
-/// Text that arrived in the stream, for a UI that renders it live.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Delta {
     Text(String),
@@ -148,7 +146,6 @@ impl Assembler {
         }
     }
 
-    /// The assembled tool calls, in the order the model emitted them.
     pub fn tool_calls(&self) -> Vec<ToolCall> {
         let mut calls = self.calls.clone();
         calls.sort_by_key(|c| c.index);

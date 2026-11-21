@@ -24,7 +24,9 @@ kelir sessions forget <name>
 ```
 
 - A name is `[a-z0-9._-]{1,64}`, starts with a letter or digit, has no trailing
-  dot, and is not a Windows device name.
+  dot, and is not a Windows device name. It may not end in `.status.json` or
+  `.lock`: those suffixes belong to the scheduled run's STATUS and lock files
+  in the same directory.
 - `names/<name>` in the state dir holds `{"session", "created", "updated"}`.
   It is published create-or-fail, so two processes cannot both bind one name.
   An unreadable name file reads as free and is replaced by the next run.
@@ -48,6 +50,10 @@ kelir sessions forget <name>
 | `--task-file PATH` | read the task from a file instead of the positional words (or stdin) |
 | `--fresh` | rebind the name to a new session; the previous session's last summary or answer is added as a `carry` source |
 | `--max-steps N` | cap the turn at N steps |
+
+`--json` works on a scheduled run too: the event log streams as NDJSON and
+ends with a `result` event. The plain final-answer line is suppressed in that
+mode; STATUS still records the answer from the log.
 
 `--fresh` is for a schedule that wants a weekly or monthly session; the old
 log stays available. `--timeout` requires `--single-flight`. Durations are

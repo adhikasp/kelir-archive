@@ -380,6 +380,99 @@ async fn every_resumed_session_announces_the_new_date() {
     clean(&sb).await;
 }
 
+/// STATUS and lock files share `names/` with bindings but are not names: they
+/// must not warn in `sessions ls` or be usable as a `--name` that clobbers them.
+#[tokio::test]
+async fn status_and_lock_files_are_not_name_bindings() {
+    let mock = Mock::start(vec![text("real answer")]).await;
+    let sb = Sandbox::new("");
+    let run = kelir(
+        &sb,
+        &mock,
+        &["run", "--name", "victim", "--single-flight", "real run"],
+        &[],
+    )
+    .await;
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let before = std::fs::read_to_string(sb.state.join("names").join("victim.status.json"))
+        .expect("STATUS was written");
+    let before: Value = serde_json::from_str(&before).unwrap();
+    assert_eq!(before["outcome"], "done");
+
+    let ls = kelir(&sb, &mock, &["sessions", "ls", "--json"], &[]).await;
+    assert_eq!(ls.code, 0, "{}", ls.stderr);
+    assert!(
+        !ls.stderr.contains("status.json"),
+        "STATUS files must not be parsed as names: {}",
+        ls.stderr
+    );
+    let rows: Vec<Value> = serde_json::from_str(ls.stdout.trim()).unwrap();
+    assert_eq!(rows.len(), 1, "no phantom name rows: {rows:?}");
+    assert_eq!(rows[0]["name"], "victim");
+
+    // A name that spells a STATUS file is refused; the record is untouched.
+    let collision = kelir(
+        &sb,
+        &mock,
+        &["run", "--name", "victim.status.json", "collision"],
+        &[],
+    )
+    .await;
+    assert_eq!(collision.code, 1, "{}", collision.stderr);
+    assert!(collision.stderr.contains("reserved"));
+    let after: Value = serde_json::from_str(
+        &std::fs::read_to_string(sb.state.join("names").join("victim.status.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(after, before, "STATUS must not be clobbered by a name");
+    clean(&sb).await;
+}
+
+/// `--json` on a scheduled run streams the event log as NDJSON and ends with
+/// the result event, like `run --name X --json` without scheduling flags.
+#[tokio::test]
+async fn scheduled_run_honours_json() {
+    let mock = Mock::start(vec![text("json answer")]).await;
+    let sb = Sandbox::new("");
+    let run = kelir(
+        &sb,
+        &mock,
+        &[
+            "run",
+            "--name",
+            "jsonsf",
+            "--single-flight",
+            "--json",
+            "task",
+        ],
+        &[],
+    )
+    .await;
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let events: Vec<Value> = run
+        .stdout
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| {
+            serde_json::from_str(line).unwrap_or_else(|error| {
+                panic!("stdout is not NDJSON ({error}): {}\n{}", line, run.stdout)
+            })
+        })
+        .collect();
+    assert!(
+        events
+            .iter()
+            .any(|event| event["type"] == "session_started")
+    );
+    assert!(events.last().is_some_and(|event| event["type"] == "result"));
+    assert!(
+        !run.stdout.contains("json answer\n"),
+        "no plain answer line"
+    );
+    assert_eq!(status(&sb, "jsonsf")["answer"], "json answer");
+    clean(&sb).await;
+}
+
 fn fwd(path: impl AsRef<Path>) -> String {
     path.as_ref().to_string_lossy().replace('\\', "/")
 }

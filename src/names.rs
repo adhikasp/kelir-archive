@@ -13,9 +13,19 @@ use crate::atomic::{Published, publish_new, write_atomic};
 pub const MAX_LEN: usize = 64;
 pub const OWNER_FILE: &str = "owner";
 
+/// Files in `names/` that belong to a scheduled run, not to a name binding.
+/// Keeping them out of `validate()` stops a name from clobbering a STATUS record
+/// (and a STATUS record from being listed as a phantom name).
+fn is_run_file(name: &str) -> bool {
+    name.ends_with(".status.json") || name.ends_with(".lock")
+}
+
 /// `[a-z0-9._-]{1,64}`, and nothing that would be a different file on another platform: it starts with
 /// a letter or digit, does not end in a dot (Windows drops it), and is not a device name.
 pub fn validate(name: &str) -> Result<(), String> {
+    if is_run_file(name) {
+        return Err(format!("`{name}` is reserved for scheduled-run files"));
+    }
     if name.is_empty() || name.len() > MAX_LEN {
         return Err(format!(
             "a name is 1 to {MAX_LEN} characters of a-z, 0-9, `.`, `_` and `-` (got {} characters)",
@@ -205,7 +215,7 @@ pub fn list() -> Vec<Listed> {
         .flatten()
         .flatten()
         .filter_map(|item| item.file_name().into_string().ok())
-        .filter(|name| !name.starts_with('.') && validate(name).is_ok())
+        .filter(|name| !name.starts_with('.') && !is_run_file(name) && validate(name).is_ok())
         .map(|name| {
             let entry = match std::fs::read_to_string(path_of(&name)) {
                 Ok(text) => parse(&text),
@@ -558,6 +568,8 @@ mod tests {
             "nul.txt",
             "com1",
             "lpt9",
+            "nightly.status.json",
+            "nightly.lock",
             &"x".repeat(65),
         ] {
             assert!(validate(bad).is_err(), "{bad:?} should be refused");

@@ -428,9 +428,9 @@ pub async fn run(args: RunArgs) -> u8 {
     let code = crate::session::run_with_options(
         crate::session::RunRequest {
             common: args.common,
-            json: false,
+            json: args.json,
             keep: false,
-            ask: true,
+            ask: !args.json,
             task: vec![task],
         },
         options,

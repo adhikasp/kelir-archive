@@ -894,51 +894,43 @@ mod tests {
     /// N3: only one process can hold a session's log, and releasing the guard
     /// releases the lock. Repeated, because a one-shot pass proves nothing.
     ///
-    /// The contending descriptors are opened *before* the first lock is taken,
-    /// because BSD/macOS `flock` locks are per file and a descriptor opened
-    /// after the first lock would share it; Linux locks are per descriptor.
-    /// Opening both up front keeps the same assertion meaningful on both: two
-    /// independently acquired handles to the same lock file cannot both hold
-    /// it at once.
+    /// The contender is a separate process: on BSD/macOS `flock` locks are on
+    /// the *file*, so a second descriptor opened in this process shares the
+    /// lock and closing any descriptor drops it for everyone. A second `kelir`
+    /// process is the real contract, and it behaves the same on Linux.
     #[cfg(unix)]
     #[test]
     fn only_one_holder_can_lock_a_session() {
-        use std::os::unix::io::AsRawFd as _;
-
         let dir = temp_dir("lock");
-        let path = dir.join(super::LOCK_FILE);
         for round in 0..5 {
-            let open = || {
-                std::fs::OpenOptions::new()
-                    .create(true)
-                    .write(true)
-                    .truncate(false)
-                    .open(&path)
-                    .unwrap()
-            };
-            let first_file = open();
-            let second_file = open();
-            let third_file = open();
             let first = lock(&dir).unwrap_or_else(|error| panic!("round {round}: {error}"));
-            let try_lock = |file: &std::fs::File| unsafe {
-                libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB)
-            };
-            assert!(
-                try_lock(&second_file) != 0,
-                "round {round}: a second holder got in"
-            );
-            assert!(
-                try_lock(&third_file) != 0,
-                "round {round}: a third holder got in"
-            );
+            let status = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", "ipc::tests::lock_probe", "--nocapture"])
+                .env("KELIR_IPC_LOCK_PROBE", &dir)
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status()
+                .unwrap();
+            assert!(!status.success(), "round {round}: a second process got in");
             drop(first);
             assert!(
                 lock(&dir).is_ok(),
                 "round {round}: the lock outlived its guard"
             );
-            drop((first_file, second_file, third_file));
         }
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Helper for `only_one_holder_can_lock_a_session`: succeed only if the
+    /// lock is free. A normal test run has no test hook and exits immediately.
+    #[cfg(unix)]
+    #[test]
+    fn lock_probe() {
+        let Some(dir) = crate::envs::var("KELIR_IPC_LOCK_PROBE") else {
+            return;
+        };
+        let lock = lock(std::path::Path::new(&dir)).expect("probe acquired the lock");
+        drop(lock);
     }
 
     /// The race the connect-then-bind check cannot win: two lockers start

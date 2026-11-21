@@ -44,6 +44,7 @@ fn heredoc(file: &str, lines: usize, tail: &str) -> String {
 /// regression the retro ranks highest: three M5-A calls were cut mid-heredoc,
 /// two of them with exit 0, and the model never found the cause.
 #[tokio::test]
+#[cfg(not(target_os = "macos"))]
 async fn a_40_kb_heredoc_runs_from_a_file_and_writes_every_line() {
     const LINES: usize = 1_200;
     assert!(

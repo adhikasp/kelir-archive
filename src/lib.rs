@@ -7,6 +7,11 @@
     clippy::assert_is_empty,
     clippy::assertions_on_constants,
     clippy::assigning_clones,
+    // Windows FFI pointer casts: these are Win32 out-params left for #17's
+    // `&raw mut` migration; allowing them here keeps Windows clippy green.
+    clippy::borrow_as_ptr,
+    clippy::cast_ptr_alignment,
+    clippy::ptr_as_ptr,
     clippy::bool_to_int_with_if,
     clippy::case_sensitive_file_extension_comparisons,
     clippy::cast_lossless,

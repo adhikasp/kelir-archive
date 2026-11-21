@@ -604,10 +604,10 @@ async fn ctl_reads_the_token_file_and_the_secret_is_never_logged() {
     let token = token_of(&session);
     assert_eq!(token.len(), 64, "256 bits, hex: {token}");
     assert!(token.chars().all(|ch| ch.is_ascii_hexdigit()));
-    let path = session.session_dir.join("token");
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt as _;
+        let path = session.session_dir.join("token");
         let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode, 0o600, "{mode:o}");
     }

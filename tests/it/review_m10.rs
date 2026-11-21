@@ -14,7 +14,6 @@ use kelir::channel::{
 use kelir::mcp::config::ServerConfig;
 use serde_json::{Value, json};
 
-mod support;
 use support::*;
 
 fn temp(name: &str) -> PathBuf {

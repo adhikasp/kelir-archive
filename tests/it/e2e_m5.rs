@@ -72,6 +72,7 @@ async fn session_started_carries_the_real_sources_and_the_system_has_them() {
     .await;
     assert_eq!(run.code, 0, "stderr: {}", run.stderr);
 
+    assert_requests_snapshot("source_arrives_mid_session", &mock.requests());
     let started = run.one_event("session_started");
     let sources = started["sources"].as_array().expect("sources[]");
     // The base prompt, the instruction file and both skills: all recorded,

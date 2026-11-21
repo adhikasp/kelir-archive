@@ -373,6 +373,7 @@ async fn the_request_prefix_stays_byte_stable_across_a_hint() {
     live.wait_for("turn_ended").await;
     let requests = mock.requests();
     assert_eq!(requests.len(), 4, "{}", live.stderr());
+    assert_requests_snapshot("hint", &requests);
     let (step1, step2) = (&requests[1], &requests[3]);
     assert_eq!(system_of(step1), system_of(step2));
     let first = step1.messages().to_vec();

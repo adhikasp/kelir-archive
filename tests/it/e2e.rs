@@ -16,6 +16,7 @@ async fn plain_answer_streams_events_and_usage() {
     let run = run_task(&mock, &["run", "--json", "say hi"], &[], None, "").await;
     assert_eq!(run.code, 0, "stderr: {}", run.stderr);
 
+    assert_requests_snapshot("plain_turn", &mock.requests());
     let types = run.event_types();
     assert_eq!(
         &types[..3],
@@ -150,6 +151,7 @@ async fn one_bash_call_then_answer() {
     assert_eq!(run.events_of("assistant").len(), 2);
 
     let requests = mock.requests();
+    assert_requests_snapshot("parallel_tools", &requests);
     assert_eq!(requests.len(), 2);
     assert_eq!(
         requests[1].roles(),

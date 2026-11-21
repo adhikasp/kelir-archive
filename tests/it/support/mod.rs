@@ -1632,3 +1632,89 @@ async fn drain(mut stderr: tokio::process::ChildStderr, buffer: Arc<Mutex<String
         .unwrap()
         .push_str(&String::from_utf8_lossy(&text));
 }
+
+/// Request snapshots: refactor guards, not a compatibility promise.
+///
+/// Each guarded test calls `assert_requests_snapshot` with a stable name. The
+/// first run writes `tests/it/snapshots/<name>.jsonl`; a later run compares the
+/// exact request bodies (one JSON value per line) and fails with a diff.
+/// `UPDATE_SNAPSHOTS=1` deliberately regenerates them (format-changing PRs do
+/// that and say so in their description).
+fn snapshot_value(value: &mut serde_json::Value) {
+    // Volatile: temp dirs and generated ids. Everything else (system text,
+    // tool schemas, message order, cache markers) is compared byte for byte.
+    fn visit(value: &mut serde_json::Value) {
+        match value {
+            serde_json::Value::String(text) => {
+                // Temp paths look like /tmp/.tmpXXXXXX/<fixed suffix>; keep
+                // every fixed byte after the random component.
+                let mut cursor = 0usize;
+                while let Some(offset) = text[cursor..].find("/tmp/.tmp") {
+                    let start = cursor + offset + "/tmp/.tmp".len();
+                    let end = text[start..]
+                        .find('/')
+                        .map(|n| start + n)
+                        .unwrap_or(text.len());
+                    text.replace_range(start..end, "XXXXXX");
+                    cursor = start + "XXXXXX".len();
+                }
+                // Generated session ids are ses_ plus alphanumerics; keep any
+                // surrounding punctuation (quotes, separators) verbatim.
+                let mut cursor = 0usize;
+                while let Some(offset) = text[cursor..].find("ses_") {
+                    let start = cursor + offset;
+                    let end = text[start..]
+                        .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+                        .map(|n| start + n)
+                        .unwrap_or(text.len());
+                    text.replace_range(start..end, "ses_<ID>");
+                    cursor = start + "ses_<ID>".len();
+                }
+            }
+            serde_json::Value::Array(items) => items.iter_mut().for_each(visit),
+            serde_json::Value::Object(map) => map.values_mut().for_each(visit),
+            _ => {}
+        }
+    }
+    visit(value);
+}
+
+pub fn assert_requests_snapshot(name: &str, requests: &[Recorded]) {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/it/snapshots")
+        .join(format!("{name}.jsonl"));
+    let actual = requests
+        .iter()
+        .map(|request| {
+            let mut body = request.body.clone();
+            snapshot_value(&mut body);
+            serde_json::to_string(&body).expect("serialize request")
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    if std::env::var_os("UPDATE_SNAPSHOTS").is_some() {
+        std::fs::create_dir_all(path.parent().expect("snapshot directory")).expect("snapshot dir");
+        std::fs::write(&path, format!("{actual}\n")).expect("write snapshot");
+        return;
+    }
+    let expected = std::fs::read_to_string(&path).unwrap_or_else(|_| {
+        panic!(
+            "missing snapshot {} (run UPDATE_SNAPSHOTS=1)",
+            path.display()
+        )
+    });
+    if expected.trim_end() != actual.trim_end() {
+        let mut message = format!("request snapshot changed: {}\n", path.display());
+        for (index, (old, new)) in expected.lines().zip(actual.lines()).enumerate() {
+            if old != new {
+                message.push_str(&format!("request {}:\n  - {old}\n  + {new}\n", index + 1));
+            }
+        }
+        let expected_lines = expected.lines().count();
+        let actual_lines = actual.lines().count();
+        if expected_lines != actual_lines {
+            message.push_str(&format!("line count: {expected_lines} -> {actual_lines}\n"));
+        }
+        panic!("{message}");
+    }
+}

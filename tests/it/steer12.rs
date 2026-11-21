@@ -17,8 +17,6 @@
 use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
 
-mod support;
-
 fn repo() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
 }

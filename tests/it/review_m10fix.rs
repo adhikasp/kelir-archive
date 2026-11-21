@@ -15,7 +15,6 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
-mod support;
 use support::*;
 
 fn shells() -> usize {

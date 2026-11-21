@@ -224,6 +224,7 @@ async fn crash_point(point: &str) {
 
     if point == "mid_stream" {
         // Nothing from the half-streamed response was committed.
+        assert_requests_snapshot("resume_after_crash", &mock.requests());
         let assistants = events_of(&log, "assistant");
         assert_eq!(assistants.len(), 1, "{point}: {assistants:?}");
         assert_eq!(content(assistants[0]), "the whole answer");
@@ -582,6 +583,7 @@ async fn the_compact_tool_is_queued_and_applies_at_the_next_step() {
     );
 
     let requests = mock.requests();
+    assert_requests_snapshot("compaction", &requests);
     assert_eq!(requests.len(), 3);
     assert!(requests[1].body.get("tools").is_none());
     assert!(

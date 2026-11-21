@@ -281,7 +281,6 @@ fn no_row_is_hidden_while_a_later_block_streams() {
 
 // ------------------------------------------------------------ kelir view
 
-mod support;
 use support::*;
 
 /// One bash call runs `kelir view` on a spread of awkward inputs; none panics,

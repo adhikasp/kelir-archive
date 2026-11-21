@@ -504,6 +504,94 @@ async fn ctl_cancel_kills_an_owned_job_and_the_log_records_it() {
     assert_eq!(code, 0, "{stderr}");
 }
 
+/// The 43-message incident in one test: a token holder replays a settled report
+/// 50 times. The job id is owned and already settled, so every report passes the
+/// ownership check, but only the first one reaches the model — settle-once is
+/// what bounds the wake-up, not a signature or a per-job secret.
+#[tokio::test]
+async fn a_settled_report_replayed_fifty_times_wakes_the_model_once() {
+    let mock = Mock::start(vec![
+        Reply::Sse(sse(&text_turn("ok", 0))),
+        Reply::Sse(sse(&text_turn("woke", 0))),
+    ])
+    .await;
+    let mut session = LiveSession::start(&mock, &["run", "--keep", "--json", "go"], "").await;
+    session.wait_for("turn_ended").await;
+    let token = token_of(&session);
+    let sandbox = Sandbox::from_live(&session);
+    let started = sandbox
+        .kelir(
+            "http://127.0.0.1:9/v1",
+            &["bg", "run", "sleep 20"],
+            &[
+                (
+                    "KELIR_SESSION_DIR",
+                    &kelir::util::path_string(&session.session_dir),
+                ),
+                (
+                    "KELIR_SOCK",
+                    &kelir::ipc::value(&session.session_dir, &session.id),
+                ),
+                ("KELIR_TOKEN", token.as_str()),
+            ],
+        )
+        .await;
+    assert_eq!(started.code, 0, "stderr: {}", started.stderr);
+    let id = started
+        .stdout
+        .split_whitespace()
+        .next()
+        .unwrap()
+        .to_string();
+    assert!(id.starts_with("bg_"), "{}", started.stdout);
+
+    let cancelled = session.ctl(&["cancel", &id]).await;
+    assert_eq!(
+        cancelled.code, 0,
+        "{}{}",
+        cancelled.stdout, cancelled.stderr
+    );
+    session.wait_for("bg_settled").await;
+
+    let out = session.session_dir.join("bg").join(format!("{id}.out"));
+    for _ in 0..50 {
+        let answer = raw(
+            &session,
+            json!({
+                "verb": "bg", "from": "job", "token": token,
+                "args": {
+                    "id": id, "state": "exited", "exit_code": 0,
+                    "started": "2026-11-19T00:00:00Z",
+                    "finished": "2026-11-19T00:00:01Z",
+                    "out": kelir::util::path_string(&out), "kind": "job",
+                    "cmd": "REPLAYED",
+                },
+            }),
+        )
+        .await;
+        assert_eq!(answer["ok"], true, "{answer}");
+    }
+    let log = session.log();
+    let settles = log
+        .iter()
+        .filter(|event| event["type"] == "bg_settled" && event["bg_id"] == id.as_str())
+        .count();
+    let wakes = log
+        .iter()
+        .filter(|event| event["type"] == "user" && event["from"] == "job")
+        .count();
+    assert_eq!(
+        settles, 1,
+        "the replay settled the job more than once: {log:?}"
+    );
+    assert_eq!(
+        wakes, 1,
+        "the replay woke the model more than once: {log:?}"
+    );
+    let (code, stderr) = session.end().await;
+    assert_eq!(code, 0, "{stderr}");
+}
+
 /// `kelir ctl` from a human's terminal keeps working: it reads the token from
 /// the session's own directory, and that file exists, is not world-readable, and
 /// is the only place the secret lives — never the log, never stdout, never an

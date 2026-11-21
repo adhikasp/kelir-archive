@@ -1,6 +1,6 @@
 //! M6 review: adversarial cases against `kelir mcp` (reviewer-owned).
 //!
-//! Server: `tests/support/mcp_evil.py` (modes chosen by `MCP_EVIL`) and the
+//! Server: `tests/it/support/mcp_evil.py` (modes chosen by `MCP_EVIL`) and the
 //! shipped `mcp_server.py`. Every case drives the real binary.
 
 // Test crates target behaviour, not pedantic style (#23).
@@ -13,8 +13,11 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 use support::*;
 
-const EVIL: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/support/mcp_evil.py");
-const GOOD: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/support/mcp_server.py");
+const EVIL: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/it/support/mcp_evil.py");
+const GOOD: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/tests/it/support/mcp_server.py"
+);
 
 fn python() -> &'static str {
     if cfg!(windows) { "python" } else { "python3" }

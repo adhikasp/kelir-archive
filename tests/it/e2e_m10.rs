@@ -15,7 +15,7 @@ use tokio::io::AsyncWriteExt;
 
 const SCRIPT: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/tests/support/channel_server.py"
+    "/tests/it/support/channel_server.py"
 );
 
 fn python() -> &'static str {

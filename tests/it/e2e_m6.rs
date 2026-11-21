@@ -1,6 +1,6 @@
 //! M6 end-to-end: `kelir mcp` against a real stdio MCP server.
 //!
-//! The server is `tests/support/mcp_server.py` (echo, fail, slow, big, image,
+//! The server is `tests/it/support/mcp_server.py` (echo, fail, slow, big, image,
 //! structured, pid, crash). One-shot cases run the real binary outside a
 //! session; session cases drive a mock-provider session whose bash call runs
 //! `kelir mcp …` through the broker.
@@ -15,7 +15,10 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 use support::*;
 
-const SCRIPT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/support/mcp_server.py");
+const SCRIPT: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/tests/it/support/mcp_server.py"
+);
 
 fn python() -> &'static str {
     if cfg!(windows) { "python" } else { "python3" }
@@ -794,7 +797,7 @@ async fn call_reaches_a_tool_named_like_a_keyword() {
     let toml = format!(
         "[servers.evil]\ncommand = '{}'\nargs = ['{}']\n",
         python(),
-        concat!(env!("CARGO_MANIFEST_DIR"), "/tests/support/mcp_evil.py")
+        concat!(env!("CARGO_MANIFEST_DIR"), "/tests/it/support/mcp_evil.py")
     );
     let out = one_shot(&files, &toml, &["evil", "call", "ls"], &[]).await;
     assert_eq!(out.code, 0, "{}", out.stderr);

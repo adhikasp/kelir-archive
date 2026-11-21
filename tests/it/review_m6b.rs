@@ -1,6 +1,6 @@
 //! M6 round-2 review (m6b): adversarial cases against the broker token, the
 //! "secrets are never printed" guarantee, and the "no orphan servers" rule.
-//! Reviewer-owned. Server: `tests/support/m6b_server.py`.
+//! Reviewer-owned. Server: `tests/it/support/m6b_server.py`.
 //!
 //! Tests carrying `#[ignore = "m6b-Fn"]` prove a finding of
 //! `docs/reviews/m6b-review.md`; run them with `--run-ignored all`.
@@ -15,7 +15,10 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 use support::*;
 
-const SERVER: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/support/m6b_server.py");
+const SERVER: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/tests/it/support/m6b_server.py"
+);
 
 fn python() -> &'static str {
     if cfg!(windows) { "python" } else { "python3" }

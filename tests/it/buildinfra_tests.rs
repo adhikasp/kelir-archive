@@ -175,7 +175,10 @@ fn the_nextest_profile_matches_the_gate_rules() {
         config.contains("test-group = 'pty'"),
         "the TUI suite is assigned to that group"
     );
-    assert!(config.contains("binary(e2e_tui)"), "by its binary name");
+    assert!(
+        config.contains("test(/^it::tui::/)"),
+        "the TUI tests are assigned by feature"
+    );
     // The process-heavy suites (they kill sessions and scan for surviving pids)
     // get the same treatment, at the measured cap.
     let heavy = config
@@ -186,10 +189,17 @@ fn the_nextest_profile_matches_the_gate_rules() {
         .next()
         .unwrap_or("");
     assert!(heavy.contains("max-threads = 2"), "{heavy}");
-    for suite in ["e2e_m4", "review_m4b", "review_m4"] {
+    for module in [
+        "it::bg::",
+        "it::tools::review_m4b::",
+        "it::tools::review_m4::",
+        "it::resume::m8fix::",
+        "it::resume::review_m8::",
+        "it::gates::",
+    ] {
         assert!(
-            config.contains(&format!("binary({suite})")),
-            "{suite} is in the process-heavy group"
+            config.contains(&format!("test(/^{module}/)")),
+            "{module} is in the process-heavy group"
         );
     }
 }

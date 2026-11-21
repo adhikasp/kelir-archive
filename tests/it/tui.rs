@@ -1,7 +1,5 @@
 //! Integration tests filed by feature: `tui`.
 
-use crate::support;
-
 #[path = "e2e_tui.rs"]
 mod e2e_tui;
 

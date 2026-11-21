@@ -12,8 +12,11 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 use support::*;
 
-const REV: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/support/rev_gate.py");
-const PROBE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/support/gate_probe.py");
+const REV: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/it/support/rev_gate.py");
+const PROBE: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/tests/it/support/gate_probe.py"
+);
 
 fn python() -> &'static str {
     if cfg!(windows) { "python" } else { "python3" }

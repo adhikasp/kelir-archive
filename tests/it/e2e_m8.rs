@@ -1,6 +1,6 @@
 //! M8 end-to-end: gates against the real binary and a scripted mock provider.
 //!
-//! The gate is `tests/support/gate_probe.py` (records what it was given, then
+//! The gate is `tests/it/support/gate_probe.py` (records what it was given, then
 //! does what `plan.json` says) or one of the shipped examples. Every run goes
 //! through the `Sandbox` Drop-guard, so a gate that leaves a process behind
 //! fails the test that started it.
@@ -15,7 +15,10 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 use support::*;
 
-const PROBE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/support/gate_probe.py");
+const PROBE: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/tests/it/support/gate_probe.py"
+);
 const EXAMPLES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/examples/gates");
 
 fn python() -> &'static str {
@@ -894,7 +897,10 @@ fn git_sync_dry_run_changes_nothing() {
 
 #[tokio::test]
 async fn mcp_calls_are_gated_as_mcp_server_dot_tool() {
-    let mcp_script = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/support/mcp_server.py");
+    let mcp_script = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/it/support/mcp_server.py"
+    );
     let files = tempfile::tempdir().unwrap();
     let mcp_toml = files.path().join("mcp.toml");
     std::fs::write(
@@ -1011,7 +1017,10 @@ async fn a_session_without_a_console_runs_its_gates() {
 /// so a missing guard shows up as a counter, not a fork bomb.
 #[tokio::test]
 async fn a_gate_that_starts_kelir_does_not_start_gates_again() {
-    let reenter = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/support/gate_reenter.py");
+    let reenter = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/it/support/gate_reenter.py"
+    );
     let dir = tempfile::tempdir().unwrap();
     let mock = Mock::start(vec![
         Reply::Sse(sse(&text_turn("inner done", 0))),

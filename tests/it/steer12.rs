@@ -3,7 +3,7 @@
 //! Two claims are testable here and nowhere else. First, `scripts/metrics/
 //! trajectory.py` reads a session log and prints the numbers the brief argues
 //! from, so the BEFORE/AFTER tables in `docs/PROMPT.md` can be re-derived by
-//! anyone: the fixture under `tests/fixtures/steer12/` pins the arithmetic.
+//! anyone: the fixture under `tests/it/fixtures/steer12/` pins the arithmetic.
 //! Second, the base prompt is the head of every request's frozen prefix, so the
 //! batching and notes-file rules it carries stay pinned by
 //! `src/sources.rs`; these tests check the shipped bytes and that the doc that
@@ -95,8 +95,8 @@ fn stderr_of(output: &Output) -> String {
 fn the_metrics_script_reproduces_the_fixtures_known_numbers() {
     let Some(output) = run_script(&[
         "--self-test",
-        "tests/fixtures/steer12/events.jsonl",
-        "tests/fixtures/steer12/expected.json",
+        "tests/it/fixtures/steer12/events.jsonl",
+        "tests/it/fixtures/steer12/expected.json",
     ]) else {
         eprintln!("no python3/python 3.9+ here: skipping the metrics self-test");
         return;
@@ -119,7 +119,7 @@ fn the_metrics_script_reproduces_the_fixtures_known_numbers() {
 /// output, so a reader can check a BEFORE/AFTER table against a command.
 #[test]
 fn the_metrics_script_prints_the_deltas_the_brief_argues_from() {
-    let Some(output) = run_script(&["tests/fixtures/steer12/events.jsonl", "--commits", "0"])
+    let Some(output) = run_script(&["tests/it/fixtures/steer12/events.jsonl", "--commits", "0"])
     else {
         eprintln!("no python3/python 3.9+ here: skipping the metrics table");
         return;
@@ -143,7 +143,7 @@ fn the_metrics_script_prints_the_deltas_the_brief_argues_from() {
 #[test]
 fn a_quoted_pipe_inside_grep_is_still_one_read_call() {
     let Some(output) = run_script(&[
-        "tests/fixtures/steer12/events.jsonl",
+        "tests/it/fixtures/steer12/events.jsonl",
         "--commits",
         "0",
         "--json",
@@ -194,7 +194,7 @@ fn the_base_prompt_carries_the_batching_and_the_notes_file() {
     );
     assert_eq!(
         prompt,
-        read("tests/fixtures/prompt.md.snapshot"),
+        read("tests/it/fixtures/prompt.md.snapshot"),
         "the byte snapshot and src/prompt.md disagree"
     );
 }

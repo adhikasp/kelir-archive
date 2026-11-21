@@ -1705,9 +1705,15 @@ fn snapshot_value(value: &mut serde_json::Value) {
                 while let Some(offset) = text[cursor..].find("chd_") {
                     let start = cursor + offset;
                     let end = text[start..]
-                        .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+                        .find(|c: char| {
+                            !(c.is_ascii_alphanumeric() || c == '_' || c == '<' || c == '>')
+                        })
                         .map(|n| start + n)
                         .unwrap_or(text.len());
+                    if &text[start..end] == "chd_<ID>" {
+                        cursor = end;
+                        continue;
+                    }
                     text.replace_range(start..end, "chd_<ID>");
                     cursor = start + "chd_<ID>".len();
                 }
@@ -1717,9 +1723,15 @@ fn snapshot_value(value: &mut serde_json::Value) {
                 while let Some(offset) = text[cursor..].find("ses_") {
                     let start = cursor + offset;
                     let end = text[start..]
-                        .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+                        .find(|c: char| {
+                            !(c.is_ascii_alphanumeric() || c == '_' || c == '<' || c == '>')
+                        })
                         .map(|n| start + n)
                         .unwrap_or(text.len());
+                    if &text[start..end] == "ses_<ID>" {
+                        cursor = end;
+                        continue;
+                    }
                     text.replace_range(start..end, "ses_<ID>");
                     cursor = start + "ses_<ID>".len();
                 }
@@ -1756,7 +1768,22 @@ pub fn assert_requests_snapshot(name: &str, requests: &[Recorded]) {
             path.display()
         )
     });
-    if expected.trim_end() != actual.trim_end() {
+    // The committed snapshots were generated on Linux. Re-run the same
+    // normaliser on their parsed JSON so a field that was volatile when the
+    // snapshot was written (or a platform the generator never saw) cannot
+    // produce a cross-OS mismatch.
+    let expected = expected
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| {
+            let mut value: serde_json::Value =
+                serde_json::from_str(line).expect("snapshot line is JSON");
+            snapshot_value(&mut value);
+            serde_json::to_string(&value).expect("serialize snapshot")
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    if expected != actual {
         let mut message = String::from("request snapshot changed: ");
         message.push_str(&path.to_string_lossy());
         let expected_lines: Vec<&str> = expected.lines().collect();

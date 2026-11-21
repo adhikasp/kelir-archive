@@ -1716,7 +1716,7 @@ impl Session {
     pub(super) fn record_plan_sources(&mut self, resumed: bool) -> Result<(), String> {
         let mut sources: Vec<EventBody> = Vec::new();
         if resumed
-            && self.kids.link.is_none()
+            && self.kids.root.is_none()
             && let Some(clock) = crate::namedrun::clock_source_from(
                 &self.events,
                 &today(),

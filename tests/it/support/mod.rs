@@ -1743,33 +1743,33 @@ pub fn assert_requests_snapshot(name: &str, requests: &[Recorded]) {
         )
     });
     if expected.trim_end() != actual.trim_end() {
-        let mut message = format!("request snapshot changed: {}\n", path.display());
-        for (index, (old, new)) in expected.lines().zip(actual.lines()).enumerate() {
+        let mut message = String::from("request snapshot changed: ");
+        message.push_str(&path.to_string_lossy());
+        let expected_lines: Vec<&str> = expected.lines().collect();
+        let actual_lines: Vec<&str> = actual.lines().collect();
+        for (index, (old, new)) in expected_lines.iter().zip(actual_lines.iter()).enumerate() {
             if old != new {
-                // A byte-level diff that survives CI log truncation: print
-                // only the first differing 120-byte window, not the whole
-                // request (which is tens of KB of tool schemas).
-                let bytes = old.as_bytes();
-                let other = new.as_bytes();
-                let at = (0..bytes.len().min(other.len()))
-                    .find(|&i| bytes[i] != other[i])
-                    .unwrap_or(bytes.len().min(other.len()));
+                let at = (0..old.len().min(new.len()))
+                    .find(|&i| old.as_bytes()[i] != new.as_bytes()[i])
+                    .unwrap_or(old.len().min(new.len()));
                 let from = at.saturating_sub(40);
-                let to_old = (at + 80).min(bytes.len());
-                let to_new = (at + 80).min(other.len());
                 message.push_str(&format!(
-                    "request {} (first difference at byte {}):\n  - {}\n  + {}\n",
+                    " request{}@{}:[-{}|{}]{}",
                     index + 1,
                     at,
-                    String::from_utf8_lossy(&bytes[from..to_old]),
-                    String::from_utf8_lossy(&other[from..to_new])
+                    &old[from..(at + 80).min(old.len())],
+                    &new[from..(at + 80).min(new.len())],
+                    if old.len() != new.len() { " LEN" } else { "" }
                 ));
+                break;
             }
         }
-        let expected_lines = expected.lines().count();
-        let actual_lines = actual.lines().count();
-        if expected_lines != actual_lines {
-            message.push_str(&format!("line count: {expected_lines} -> {actual_lines}\n"));
+        if expected_lines.len() != actual_lines.len() {
+            message.push_str(&format!(
+                " line-count {}->{}",
+                expected_lines.len(),
+                actual_lines.len()
+            ));
         }
         panic!("{message}");
     }

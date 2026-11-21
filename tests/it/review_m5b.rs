@@ -296,7 +296,7 @@ async fn a_slow_scorer_costs_about_two_seconds_and_no_hint() {
     let notes: Vec<_> = run
         .events_of("error")
         .into_iter()
-        .filter(|e| e["where"] == "source")
+        .filter(|e| e["where"] == "gate")
         .collect();
     assert_eq!(notes.len(), 1, "{notes:?}");
 }

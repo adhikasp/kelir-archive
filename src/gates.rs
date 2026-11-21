@@ -1361,7 +1361,7 @@ impl Runner {
                             .push(message.to_string());
                     };
                     let ctx_with_notes = ctx.map(|ctx| crate::gates::GateCtx { note, ..*ctx });
-                    let answer = match ctx_with_notes.as_ref() {
+                    match ctx_with_notes.as_ref() {
                         Some(ctx) => {
                             tokio::time::timeout(self.timeout, gate.run(&input, ctx)).await
                         }
@@ -1373,8 +1373,7 @@ impl Runner {
                             chain.runs.push(run);
                             continue;
                         }
-                    };
-                    answer
+                    }
                 };
                 drop(slot);
                 match answer {

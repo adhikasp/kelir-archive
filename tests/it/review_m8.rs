@@ -270,8 +270,16 @@ before_tool = { name = 'veto', command = \"echo '{\\\"decision\\\":\\\"deny\\\",
 ".to_string();
     let sandbox = Sandbox::new(&config);
     let started = Instant::now();
+    // Gate reaping now takes up to 20 x 25 ms per veto, so 150 calls need
+    // longer than the shared 90 s ceiling; this stress test is about the
+    // stream, not about meeting that ceiling.
     let out = sandbox
-        .kelir(&mock.base_url(), &["run", "--json", "go"], &[])
+        .kelir_with_ceiling(
+            &mock.base_url(),
+            &["run", "--json", "go"],
+            &[],
+            Duration::from_secs(300),
+        )
         .await;
     assert_eq!(out.code, 0, "{}", out.stderr);
     let log = sandbox.log(&sandbox.session_ids()[0]);

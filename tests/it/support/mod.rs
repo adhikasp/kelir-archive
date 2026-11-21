@@ -1396,6 +1396,18 @@ impl Sandbox {
 
     /// Run the real binary against `base_url`, capturing stdout and stderr.
     pub async fn kelir(&self, base_url: &str, args: &[&str], env: &[(&str, &str)]) -> Output {
+        self.kelir_with_ceiling(base_url, args, env, CEILING).await
+    }
+
+    /// The same as [`Self::kelir`] with an explicit ceiling, for stress tests
+    /// whose work legitimately outgrows the shared 90 s one.
+    pub async fn kelir_with_ceiling(
+        &self,
+        base_url: &str,
+        args: &[&str],
+        env: &[(&str, &str)],
+        ceiling: Duration,
+    ) -> Output {
         let mut command = live_command(&self.cwd, &self.config, &self.state, base_url);
         command
             .args(args)
@@ -1405,7 +1417,7 @@ impl Sandbox {
             command.env(key, value);
         }
         let child = self.guard.spawn(&mut command).await.expect("run kelir");
-        let output = tokio::time::timeout(CEILING, child.wait_with_output())
+        let output = tokio::time::timeout(ceiling, child.wait_with_output())
             .await
             .expect("kelir did not finish within the ceiling")
             .expect("run kelir");

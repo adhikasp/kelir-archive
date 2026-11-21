@@ -70,8 +70,12 @@ impl Assembler {
             self.done = true;
             return Ok(());
         }
-        let value: Value = serde_json::from_str(data)
-            .map_err(|_| format!("invalid JSON in stream chunk: {}", truncate(data, 200)))?;
+        let value: Value = serde_json::from_str(data).map_err(|_| {
+            format!(
+                "invalid JSON in stream chunk: {}",
+                crate::util::truncate_chars(data, 200)
+            )
+        })?;
         self.feed_json(&value);
         Ok(())
     }
@@ -233,10 +237,6 @@ pub(crate) fn parse_usage(usage: &Value) -> Usage {
         cost,
         allowance: usage.get("allowance").filter(|v| !v.is_null()).cloned(),
     }
-}
-
-fn truncate(text: &str, max: usize) -> String {
-    crate::util::truncate_chars(text, max)
 }
 
 #[cfg(test)]

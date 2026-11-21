@@ -1,4 +1,4 @@
-//! Small helpers shared across modules.
+//! Small helpers shared across modules. Deduped text and process helpers.
 
 /// FNV-1a, 64 bit, rendered as 16 lowercase hex characters.
 ///
@@ -18,13 +18,43 @@ pub fn truncate_chars(text: &str, max: usize) -> String {
     if text.len() <= max {
         return text.to_string();
     }
-    let mut end = max;
-    while end > 0 && !text.is_char_boundary(end) {
-        end -= 1;
-    }
+    let end = text.floor_char_boundary(max);
     let mut out = text[..end].to_string();
     out.push('…');
     out
+}
+
+/// Cut to at most `max` bytes on a char boundary, and say whether it was cut.
+pub fn truncate_bytes_boundary(text: &str, max: usize) -> (&str, bool) {
+    if text.len() <= max {
+        return (text, false);
+    }
+    let end = text.floor_char_boundary(max);
+    (&text[..end], true)
+}
+
+/// First line of `text`, trimmed.
+pub fn first_line(text: &str) -> &str {
+    text.lines().next().unwrap_or("").trim()
+}
+
+/// Fold whitespace into single spaces and cut to `max` bytes.
+pub fn one_line(text: &str, max: usize) -> String {
+    truncate_chars(&text.split_whitespace().collect::<Vec<_>>().join(" "), max)
+}
+
+/// Fold newlines into a visible marker and cut to `max` bytes.
+pub fn one_line_visible(text: &str, max: usize) -> String {
+    truncate_chars(&text.replace('\n', " ↵ "), max)
+}
+
+/// Fold all control characters into spaces, then whitespace, for a safe label.
+pub fn one_line_clean(text: &str, max: usize) -> String {
+    let flat: String = text
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
+    one_line(&flat, max)
 }
 
 /// Replace every occurrence of a secret with `[redacted]`.
@@ -52,14 +82,7 @@ pub fn path_string(path: &std::path::Path) -> String {
 
 /// `text` cut to at most `max` bytes, on a character boundary.
 pub fn truncate_bytes(text: &str, max: usize) -> String {
-    if text.len() <= max {
-        return text.to_string();
-    }
-    let mut end = max;
-    while end > 0 && !text.is_char_boundary(end) {
-        end -= 1;
-    }
-    text[..end].to_string()
+    truncate_bytes_boundary(text, max).0.to_string()
 }
 
 /// A path we can actually spawn as the current kelir binary.

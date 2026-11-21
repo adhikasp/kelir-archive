@@ -584,7 +584,10 @@ impl Session {
             delivery: "next".into(),
             attachments: Vec::new(),
         })?;
-        self.emit(UiEvent::Info(format!("» {}", one_line(&text))));
+        self.emit(UiEvent::Info(format!(
+            "» {}",
+            crate::util::one_line_visible(&text, 200)
+        )));
         self.sync();
         Ok(true)
     }

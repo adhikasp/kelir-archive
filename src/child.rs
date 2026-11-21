@@ -477,28 +477,15 @@ pub fn process_alive(pid: u32, started_ms: Option<u64>) -> bool {
     if pid == 0 {
         return false;
     }
-    #[cfg(windows)]
-    {
-        match crate::proc::win::OwnerWatch::open(pid) {
-            Some(watch) if !watch.gone() => {}
-            _ => return false,
-        }
+    if !crate::proc::alive(pid) {
+        return false;
     }
-    #[cfg(unix)]
+    #[cfg(target_os = "linux")]
+    if let Ok(stat) = std::fs::read_to_string(format!("/proc/{pid}/stat"))
+        && let Some(after) = stat.rsplit_once(')').map(|(_, rest)| rest)
+        && after.trim_start().starts_with('Z')
     {
-        // SAFETY: signal 0 only checks that the process exists.
-        let exists = unsafe { libc::kill(pid as libc::pid_t, 0) } == 0
-            || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM);
-        if !exists {
-            return false;
-        }
-        #[cfg(target_os = "linux")]
-        if let Ok(stat) = std::fs::read_to_string(format!("/proc/{pid}/stat"))
-            && let Some(after) = stat.rsplit_once(')').map(|(_, rest)| rest)
-            && after.trim_start().starts_with('Z')
-        {
-            return false;
-        }
+        return false;
     }
     match (started_ms, start_ms(pid)) {
         (Some(was), Some(now)) => was.abs_diff(now) <= 2_000,
@@ -817,7 +804,7 @@ pub struct ChildNote {
 /// The answer to a `kelir run --child` / `kelir brief` call, as the session
 /// sends it and the CLI prints it.
 pub fn answer(child_id: &str, session: &str, outcome: &str, exit_code: i32, result: &str) -> Value {
-    let (text, truncated) = truncate_bytes(result, RESULT_LIMIT);
+    let (text, truncated) = crate::util::truncate_bytes_boundary(result, RESULT_LIMIT);
     json!({
         "child_id": child_id,
         "session": session,
@@ -829,22 +816,11 @@ pub fn answer(child_id: &str, session: &str, outcome: &str, exit_code: i32, resu
 }
 
 /// `text` cut to at most `max` bytes on a character boundary.
-fn truncate_bytes(text: &str, max: usize) -> (&str, bool) {
-    if text.len() <= max {
-        return (text, false);
-    }
-    let mut end = max;
-    while end > 0 && !text.is_char_boundary(end) {
-        end -= 1;
-    }
-    (&text[..end], true)
-}
-
 /// `text` for a request line to the root, which reads at most 64 KB of one: cut
 /// on a character boundary with a marker. The root's registry keeps this much;
 /// the parent's own log keeps the whole text.
 pub fn clip(text: &str, max: usize) -> String {
-    let (kept, cut) = truncate_bytes(text, max);
+    let (kept, cut) = crate::util::truncate_bytes_boundary(text, max);
     if cut {
         format!("{kept} … [cut]")
     } else {
@@ -869,11 +845,6 @@ pub fn succeeded(outcome: &str) -> bool {
 }
 
 /// A short, one-line form of a task for `ls` and the events' readers.
-pub fn one_line(text: &str, max: usize) -> String {
-    let flat: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    crate::util::truncate_chars(&flat, max)
-}
-
 /// The directory of a child's session.
 pub fn session_dir(session: &str) -> PathBuf {
     crate::paths::session_dir(session)

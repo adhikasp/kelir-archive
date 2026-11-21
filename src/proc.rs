@@ -34,6 +34,39 @@ use std::sync::{Arc, Mutex};
 
 use tokio::process::Command;
 
+/// Is `pid` still a process? Pid 0 is never a process we own: on Unix it means
+/// the caller's whole process group, so asking must not answer "alive" for it.
+pub fn alive(pid: u32) -> bool {
+    if pid == 0 {
+        return false;
+    }
+    #[cfg(unix)]
+    {
+        // SAFETY: signal 0 only checks that the process exists.
+        unsafe { libc::kill(pid as libc::pid_t, 0) == 0 }
+    }
+    #[cfg(windows)]
+    {
+        match win::OwnerWatch::open(pid) {
+            Some(watch) => !watch.gone(),
+            None => false,
+        }
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        false
+    }
+}
+
+/// A start time as the status file writes it: RFC 3339, or `None` where the
+/// platform cannot say (macOS) — in which case nothing is signalled on the
+/// strength of a pid.
+pub fn start_time_text(pid: u32) -> Option<String> {
+    time::OffsetDateTime::from(start_time(pid)?)
+        .format(&time::format_description::well_known::Rfc3339)
+        .ok()
+}
+
 #[derive(Debug, Clone)]
 pub struct ProcessGroup {
     state: Arc<GroupState>,

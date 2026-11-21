@@ -315,7 +315,7 @@ pub fn node_from(id: &str, events: &[LogEvent], alive: bool) -> Option<Node> {
         model,
         cost: (tally.by_provider + tally.by_table > 0).then_some(tally.cost),
         hit_ratio,
-        task: child::one_line(&task, 80),
+        task: crate::util::one_line(&task, 80),
         children: Vec::new(),
     })
 }

@@ -313,7 +313,7 @@ fn identity(pid: Option<u32>, recorded: Option<&str>) -> ShimIdentity {
     };
     // Liveness first: a killed process keeps its creation time until the
     // kernel object is reaped, so a start time alone would call it alive.
-    if !process_alive(pid) {
+    if !crate::proc::alive(pid) {
         return ShimIdentity::Different;
     }
     // Alive, but its start time is not ours to read (macOS).
@@ -334,13 +334,6 @@ fn identity(pid: Option<u32>, recorded: Option<&str>) -> ShimIdentity {
 /// A start time as the status file writes it: RFC 3339, or `None` where the
 /// platform cannot say (macOS) — in which case nothing is ever signalled on the
 /// strength of a pid.
-fn start_time_text(pid: u32) -> Option<String> {
-    let at = crate::proc::start_time(pid)?;
-    time::OffsetDateTime::from(at)
-        .format(&time::format_description::well_known::Rfc3339)
-        .ok()
-}
-
 /// Is a call due to be promoted? `after` zero disables promotion; the caller
 /// passes the elapsed time, so the timer is testable without a clock.
 pub fn promotion_due(after: Duration, elapsed: Duration) -> bool {
@@ -1072,7 +1065,7 @@ pub async fn shim_main(args: BgShimArgs) -> u8 {
     // reader in another process compares that exact value with what the OS says
     // about the pid before it signals anything, which is what makes a recycled
     // pid impossible to mistake for the shim (M4 review round 2, G1).
-    status.shim_started = start_time_text(std::process::id());
+    status.shim_started = crate::proc::start_time_text(std::process::id());
 
     // The Job Object: for a call the session created it and the shim only
     // opens it (so the tree is in the call's job before the command runs);
@@ -1266,7 +1259,7 @@ pub async fn shim_main(args: BgShimArgs) -> u8 {
     // that the pid it walks a lost job's tree from is the command, not its
     // recycled pid (M4 review round 2, G2). It is read while the command is
     // still suspended on Windows, which the kernel answers like any other.
-    status.pid_started = start_time_text(pid);
+    status.pid_started = crate::proc::start_time_text(pid);
     if let Err(error) = status.write_with(&status_path(&dir, &args.id), key) {
         eprintln!("kelir bg-shim: cannot write the status file: {error}");
     }
@@ -2013,7 +2006,7 @@ async fn cancel_at(dir: &Path, id: &str, key: Option<&str>, out: &mut dyn Cancel
     }
     let deadline = std::time::Instant::now() + CANCEL_WAIT;
     while let Some(shim) = status.shim {
-        if !process_alive(shim) || std::time::Instant::now() >= deadline {
+        if !crate::proc::alive(shim) || std::time::Instant::now() >= deadline {
             break;
         }
         tokio::time::sleep(POLL).await;
@@ -2125,7 +2118,7 @@ fn stop_lost(status: &Status, out: &mut dyn CancelOut) -> u8 {
     };
     // A live process with the shim's pid that is not the shim is a recycled
     // pid: its group is somebody else's.
-    if process_alive(shim) && shim_identity(status) != ShimIdentity::Same {
+    if crate::proc::alive(shim) && shim_identity(status) != ShimIdentity::Same {
         out.fail(format!(
             "{} is lost and pid {shim} now belongs to another process; nothing was signalled",
             status.id
@@ -2223,30 +2216,6 @@ fn stop_lost(status: &Status, out: &mut dyn CancelOut) -> u8 {
         status.id
     ));
     1
-}
-
-#[cfg(unix)]
-fn process_alive(pid: u32) -> bool {
-    // `kill(0, …)` signals the caller's own process group, so pid 0 is not a
-    // process here: no status names the shim as 0, and asking must not answer
-    // "alive" for "my own group".
-    if pid == 0 {
-        return false;
-    }
-    unsafe { libc::kill(pid as libc::pid_t, 0) == 0 }
-}
-
-#[cfg(windows)]
-fn process_alive(pid: u32) -> bool {
-    match crate::proc::win::OwnerWatch::open(pid) {
-        Some(watch) => !watch.gone(),
-        None => false,
-    }
-}
-
-#[cfg(not(any(unix, windows)))]
-fn process_alive(_pid: u32) -> bool {
-    false
 }
 
 /// The `bg_started`/`bg_settled` payloads for the log, from a status file.
@@ -2582,10 +2551,10 @@ mod tests {
     #[test]
     fn a_status_is_matched_with_its_own_process_not_just_its_pid() {
         let me = std::process::id();
-        let mine = start_time_text(me);
+        let mine = crate::proc::start_time_text(me);
         // Where the platform cannot report a start time (macOS) identity falls
         // back to liveness: `NoPlatform`, never `Same`.
-        let recorded = if start_time_text(me).is_some() {
+        let recorded = if crate::proc::start_time_text(me).is_some() {
             ShimIdentity::Same
         } else {
             ShimIdentity::NoPlatform
@@ -2649,7 +2618,7 @@ mod tests {
         let me = std::process::id();
         let mut status = sample();
         status.pid = Some(me);
-        status.pid_started = start_time_text(me);
+        status.pid_started = crate::proc::start_time_text(me);
         // macOS cannot report a process start time, so a live pid is only
         // `NoPlatform` there; Windows and Linux still have to prove `Same`.
         let recorded = if crate::proc::start_time(me).is_some() {

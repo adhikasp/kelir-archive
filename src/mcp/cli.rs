@@ -290,10 +290,6 @@ fn emit(text: &str, to_stderr: bool) {
     }
 }
 
-fn first_line(text: &str) -> &str {
-    text.lines().next().unwrap_or("").trim()
-}
-
 /// `kelir mcp …`. Returns the process exit code.
 pub async fn run(words: Vec<String>) -> u8 {
     let command = match args::parse(&words) {
@@ -367,7 +363,7 @@ async fn execute(backend: &mut Backend, command: Command) -> Result<i32, Fail> {
                     "{:width$}  {:state_width$}  {tools}{channel}  {}",
                     text(entry, "name"),
                     text(entry, "state"),
-                    first_line(&text(entry, "description")),
+                    crate::util::first_line(&text(entry, "description")),
                 );
                 emit(line.trim_end(), false);
             }
@@ -388,7 +384,7 @@ async fn execute(backend: &mut Backend, command: Command) -> Result<i32, Fail> {
                         let description = tool
                             .get("description")
                             .and_then(Value::as_str)
-                            .map(first_line)
+                            .map(crate::util::first_line)
                             .unwrap_or("");
                         if detail == Detail::Name || description.is_empty() {
                             emit(name, false);

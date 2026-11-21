@@ -418,14 +418,17 @@ pub fn call_head(name: &str, input: &Value) -> String {
     }
     match name {
         "bash" => match input.get("command").and_then(Value::as_str) {
-            Some(command) => format!("$ {}", one_line(command)),
+            Some(command) => format!("$ {}", crate::util::one_line_visible(command, 60)),
             None => "$ bash".to_string(),
         },
         "edit" => match input.get("path").and_then(Value::as_str) {
             Some(path) => format!("edit {path}"),
             None => "edit".to_string(),
         },
-        other => format!("{other} {}", one_line(&input.to_string())),
+        other => format!(
+            "{other} {}",
+            crate::util::one_line_visible(&input.to_string(), 60)
+        ),
     }
 }
 
@@ -445,10 +448,6 @@ fn plural(count: u32, noun: &str) -> String {
     } else {
         format!("{noun}s")
     }
-}
-
-fn one_line(text: &str) -> String {
-    crate::util::truncate_chars(&text.replace('\n', " ↵ "), 60)
 }
 
 /// The session's one-line label for a running call, which the state row shows:
@@ -1371,7 +1370,8 @@ impl App {
                 // Same rule: what settled before the failure is already out,
                 // so the notice reads after the last tool line.
                 self.status.phase = Phase::Error;
-                self.activity.failed(now, &one_line(&text));
+                self.activity
+                    .failed(now, &crate::util::one_line_visible(&text, 60));
                 self.push_text(&format!("kelir: {text}"));
             }
             UiEvent::Reply(response) => {
@@ -1392,7 +1392,7 @@ impl App {
                         .error
                         .unwrap_or_else(|| "the session refused the verb".into());
                     self.push_text(&format!("kelir: {message}"));
-                    self.note = one_line(&message);
+                    self.note = crate::util::one_line_visible(&message, 60);
                 }
             }
             UiEvent::TurnEnded {
@@ -1545,7 +1545,7 @@ impl App {
         match attachments::save(&dir, seq, path, &mut self.seen_images) {
             Ok(saved) => Some(saved),
             Err(message) => {
-                self.note = one_line(&message);
+                self.note = crate::util::one_line_visible(&message, 60);
                 None
             }
         }

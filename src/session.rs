@@ -3289,7 +3289,10 @@ impl Session {
                     // A message from anywhere but this UI gets echoed, so a
                     // steering `ctl say` is visible in the pane it steers.
                     if pending.from != "tui" {
-                        self.emit(UiEvent::Info(format!("› {}", one_line(&text))));
+                        self.emit(UiEvent::Info(format!(
+                            "› {}",
+                            crate::util::one_line_visible(&text, 200)
+                        )));
                     }
                     // The text carries the pointers; the list carries the paths
                     // they name, so a reader (and a later tool) can see which
@@ -3855,7 +3858,10 @@ impl Session {
             delivery: "next".into(),
             attachments: Vec::new(),
         })?;
-        self.emit(UiEvent::Info(format!("» {}", one_line(&text))));
+        self.emit(UiEvent::Info(format!(
+            "» {}",
+            crate::util::one_line_visible(&text, 200)
+        )));
         self.sync();
         Ok(true)
     }
@@ -4339,7 +4345,10 @@ impl Session {
             };
             message.text = text;
             if message.from != "tui" {
-                self.emit(UiEvent::Info(format!("› {}", one_line(&message.text))));
+                self.emit(UiEvent::Info(format!(
+                    "› {}",
+                    crate::util::one_line_visible(&message.text, 200)
+                )));
             }
             // A message deferred to the end of a turn (`/later`) is the same
             // message: the list of the images its text points at goes with it
@@ -6452,10 +6461,6 @@ fn last_result_line(result: &str) -> Option<String> {
 }
 
 /// One line for the UI: newlines folded, length bounded.
-fn one_line(text: &str) -> String {
-    crate::util::truncate_chars(&text.replace('\n', " ↵ "), 200)
-}
-
 fn new_session_id() -> String {
     format!("ses_{}", ulid::Ulid::generate().to_string().to_lowercase())
 }

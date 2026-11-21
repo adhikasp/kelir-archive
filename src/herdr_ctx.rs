@@ -88,7 +88,7 @@ pub fn probe_with(id: Option<&str>, run: &Runner<'_>) -> Probe {
                 line: None,
                 note: Some(format!(
                     "herdr: `hc get` failed ({}); no herdr line",
-                    one_line(&why, 160)
+                    crate::util::one_line_clean(&why, 160)
                 )),
             };
         }
@@ -107,7 +107,7 @@ pub fn probe_with(id: Option<&str>, run: &Runner<'_>) -> Probe {
             base,
             Some(format!(
                 "herdr: `hc ls` failed ({}); no activity counts",
-                one_line(&why, 160)
+                crate::util::one_line_clean(&why, 160)
             )),
         ),
     };
@@ -294,16 +294,7 @@ fn space_prefix(where_label: &str) -> Option<&str> {
 /// is written by another process, and a newline in it would be a way to put
 /// instructions into the frozen system prompt.
 fn clean(text: &str) -> String {
-    one_line(text, MAX_LABEL).replace('"', "'")
-}
-
-fn one_line(text: &str, max: usize) -> String {
-    let flat: String = text
-        .chars()
-        .map(|c| if c.is_control() { ' ' } else { c })
-        .collect();
-    let flat = flat.split_whitespace().collect::<Vec<_>>().join(" ");
-    crate::util::truncate_chars(&flat, max)
+    crate::util::one_line_clean(text, MAX_LABEL).replace('"', "'")
 }
 
 #[cfg(test)]

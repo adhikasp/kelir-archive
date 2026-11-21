@@ -812,7 +812,7 @@ impl Renderer {
         }
         let room = self.layout.width.saturating_sub(prefix_width);
         for line in lines {
-            let clipped = clip(&line, room.max(1), self.theme_glyphs.ellipsis());
+            let clipped = clip_columns(&line, room.max(1), self.theme_glyphs.ellipsis());
             self.rows
                 .push(Row::plain(format!("{prefix}{clipped}"), Tone::Dim));
         }
@@ -851,7 +851,7 @@ pub fn wrap_runs(first: &[Run], cont: &[Run], runs: &[Run], width: usize) -> Vec
             runs: cont.to_vec(),
         };
         row.runs.push(Run::new(
-            clip(&text, room, '…'),
+            clip_columns(&text, room, '…'),
             runs.first().map(|run| run.tone).unwrap_or(Tone::Prose),
         ));
         return vec![row];
@@ -967,7 +967,7 @@ fn trim_end(row: &mut Row) {
 
 /// Clip `text` to `width` columns with `marker` at the end when something was
 /// cut.
-pub fn clip(text: &str, width: usize, marker: char) -> String {
+pub fn clip_columns(text: &str, width: usize, marker: char) -> String {
     if text_width(text) <= width {
         return text.to_string();
     }
@@ -1098,7 +1098,7 @@ fn table_row(
             text.push_str(&run.text);
         }
         text = text.replace('\n', " ");
-        let clipped = clip(&text, *width, glyphs.ellipsis());
+        let clipped = clip_columns(&text, *width, glyphs.ellipsis());
         let pad = width.saturating_sub(text_width(&clipped));
         let cell_tone = tone
             .or_else(|| cell.first().map(|run| run.tone))
@@ -1129,7 +1129,7 @@ fn plain_table(table: &TableState, width: usize, glyphs: crate::theme::Glyphs) -
             }
             let text = text.trim_end().replace('\n', " ");
             rows.push(Row::plain(
-                clip(&text, width, glyphs.ellipsis()),
+                clip_columns(&text, width, glyphs.ellipsis()),
                 Tone::Prose,
             ));
         }
@@ -1188,7 +1188,7 @@ fn plain_row(cells: &[Vec<Run>], each: usize, strong: bool, glyphs: crate::theme
         } else {
             cell.first().map(|run| run.tone).unwrap_or(Tone::Prose)
         };
-        runs.push(Run::new(clip(&text, each, glyphs.ellipsis()), tone));
+        runs.push(Run::new(clip_columns(&text, each, glyphs.ellipsis()), tone));
     }
     Row { runs }
 }

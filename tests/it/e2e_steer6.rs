@@ -24,6 +24,7 @@ fn of_type<'a>(log: &'a [Value], event_type: &str) -> Vec<&'a Value> {
 /// A heredoc far past the 8,191-character Windows cut: it writes the file
 /// itself and prints the count, so "the file has N lines" is the shell's own
 /// statement about what it ran, not kelir's about what it sent.
+#[cfg(not(target_os = "macos"))]
 fn big_heredoc(lines: usize) -> String {
     heredoc("big.txt", lines, "past the 8 KB cut")
 }

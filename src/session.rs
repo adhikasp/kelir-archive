@@ -5309,8 +5309,8 @@ impl Session {
                 input: call.args.clone(),
             });
             let dir = format!("{}-{}-{}", started.seq, step, index + 1);
-            // The job registry: a call's output dir name is the id its `bg` reports carry, so the session
-            // registers it — with a capability minted here and handed to that call's shim only — before the call
+            // The job registry: a call's output dir name is the id its `bg` reports carry, so the
+            // session registers it before the shim starts.
             let _ = self.trust.issue_call(&dir, &call.id);
             plan.push((dir, call.clone()));
         }

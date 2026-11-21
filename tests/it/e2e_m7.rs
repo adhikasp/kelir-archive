@@ -982,7 +982,7 @@ fn command_line_of(pid: u32) -> String {
 }
 
 #[tokio::test]
-async fn registry_operations_need_a_live_child_session_and_no_secret_travels() {
+async fn registry_operations_need_a_child_session_in_the_tree_and_no_secret_travels() {
     let gate = Arc::new(tokio::sync::Notify::new());
     let held_gate = gate.clone();
     let mock = Mock::start_routed(vec![], move |request| {
@@ -1012,7 +1012,7 @@ async fn registry_operations_need_a_live_child_session_and_no_secret_travels() {
         .unwrap();
 
     // 1. The token reaches every same-user caller, so the root checks the caller's session id:
-    //    a guessed id is not a live descendant, and a registry operation naming one is refused.
+    //    a guessed id is not in the tree, and a registry operation naming one is refused.
     let child_id = sleeper["child_id"].as_str().unwrap().to_string();
     for (op, extra) in [
         ("admit", json!({"task": "forged", "kind": "child"})),

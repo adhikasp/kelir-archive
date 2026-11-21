@@ -227,7 +227,7 @@ Per provider (OpenRouter's caching page read 2026-11-18):
 | shell (`shell` in config) | `bash -c` (falls back to `$SHELL`); a command over 6 KB runs from a file | Git for Windows `bash.exe`; `agshell` or `pwsh` by config. Every command runs from a file (switch kept: `/C`, `-File`) — see DEVIATIONS |
 | process tree | own process group (`setsid`), `killpg` on stop | Job Object per call (kill-on-close), `CREATE_NEW_PROCESS_GROUP` |
 | session socket | Unix socket | named pipe (both via the `interprocess` crate) |
-| socket permissions | `0600`, re-read at start | owner-only DACL, re-read from the handle at start |
+| socket permissions | created `0600` | created with an owner-only DACL (no read-back) |
 | detached bg job | `setsid`, outside the session's group | `DETACHED_PROCESS`, outside the session's Job Object |
 
 No shell reimplementation. **A call running past 10 minutes is promoted to the background, not
@@ -388,9 +388,10 @@ the session. Completion while the session runs appends `bg_settled` and admits a
 next boundary so the agent wakes; while it does not, see *Process model*.
 
 A job's shim inherits `KELIR_SOCK` and `KELIR_TOKEN` from the session that started it (its
-command line carries neither) and receives its signing key over a pipe, never in an environment
-variable. A report with the token but not the job's capability, a status file the shim did not
-sign, and a `cancel` for an id this session did not create are all refused (see *Who may drive a
+command line carries neither). Its status file is plain JSON written atomically (tmp + rename);
+there are no signatures, capabilities or sequence numbers. A `bg` report or a `cancel` naming a
+job this session did not start is refused, and a settled job accepts only its first report:
+later ones write no second event and wake the model no second time (see *Who may drive a
 session*).
 
 ## Jobs: named sessions, single-flight, STATUS

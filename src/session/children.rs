@@ -344,8 +344,8 @@ impl Session {
     }
 
     /// An operation a descendant sent over this (root) session's socket: the token got it here,
-    /// and the caller's own session id says what it may touch. Only a live descendant of this
-    /// root is allowed; same-user processes are trusted by design.
+    /// and the caller's own session id says what it may touch. Only a descendant (live or settled)
+    /// of this root is allowed; same-user processes are trusted by design.
     fn child_remote(&mut self, op: &str, args: &Value) -> Response {
         if !self.kids.is_root() {
             return Response::error("child: only the root session keeps the registry");

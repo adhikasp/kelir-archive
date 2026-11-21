@@ -31,9 +31,12 @@ pub const ACK_BUDGET: u32 = 16;
 
 // ------------------------------------------------------------------ the token
 
-/// A fresh token: 64 lowercase hex characters from the OS's randomness.
+/// A fresh token: 64 lowercase hex characters from the OS's randomness, or empty
+/// when the OS has no entropy (the caller then refuses to start).
 pub fn new_token() -> String {
-    hex(&random_bytes::<TOKEN_BYTES>())
+    random_bytes::<TOKEN_BYTES>()
+        .map(|bytes| hex(&bytes))
+        .unwrap_or_default()
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -46,21 +49,36 @@ fn hex(bytes: &[u8]) -> String {
     out
 }
 
-/// OS randomness, or zeroes only when the platform has no source (the caller then refuses to
-/// start: no token ever falls back to a predictable value).
-fn random_bytes<const N: usize>() -> [u8; N] {
+/// OS randomness. `SystemRng::fill_bytes` panics when the OS has no entropy; catch it so the
+/// callers' emptiness checks can refuse to start or mint rather than abort the session. An empty
+/// result is never used as a token or an id (no predictable fallback).
+fn random_bytes<const N: usize>() -> Option<[u8; N]> {
+    use std::panic::{AssertUnwindSafe, catch_unwind};
     use std::random::{Rng as _, SystemRng};
-    let mut bytes = [0u8; N];
-    SystemRng.fill_bytes(&mut bytes);
-    bytes
+    catch_unwind(AssertUnwindSafe(|| {
+        let mut bytes = [0u8; N];
+        SystemRng.fill_bytes(&mut bytes);
+        bytes
+    }))
+    .ok()
 }
 
-/// Random hex of `bytes` bytes, used for job and child ids.
+/// Random hex of `bytes` bytes, used for job and child ids. Empty when the OS has no entropy.
 pub fn random_hex(bytes: usize) -> String {
+    random_bytes_vec(bytes)
+        .map(|buf| hex(&buf))
+        .unwrap_or_default()
+}
+
+fn random_bytes_vec(len: usize) -> Option<Vec<u8>> {
+    use std::panic::{AssertUnwindSafe, catch_unwind};
     use std::random::{Rng as _, SystemRng};
-    let mut buf = vec![0u8; bytes];
-    SystemRng.fill_bytes(&mut buf);
-    hex(&buf)
+    catch_unwind(AssertUnwindSafe(|| {
+        let mut buf = vec![0u8; len];
+        SystemRng.fill_bytes(&mut buf);
+        buf
+    }))
+    .ok()
 }
 
 /// Compare two secrets without telling a caller how far it got. Length is not a secret (every

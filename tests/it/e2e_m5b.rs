@@ -261,7 +261,9 @@ fn scorer_reply(names: &[&str]) -> Reply {
     )
 }
 
-const HINT: &str = "[hint]\nmodel = \"scorer/model\"\n";
+const HINT: &str = "[gates.hint]\nbuiltin = 'hint'\nmodel = 'scorer/model'\n";
+const HINT_TIMEOUT: &str =
+    "[gates.hint]\nbuiltin = 'hint'\nmodel = 'scorer/model'\ntimeout_ms = 400\n";
 
 #[tokio::test]
 async fn the_hint_is_off_unless_configured() {
@@ -282,7 +284,11 @@ async fn the_hint_is_off_unless_configured() {
     )
     .await;
     assert_eq!(run.code, 0, "{}", run.stderr);
-    assert_eq!(mock.request_count(), 1, "no scoring call without [hint]");
+    assert_eq!(
+        mock.request_count(),
+        1,
+        "no scoring call without a hint gate"
+    );
     assert!(run.events_of("source").is_empty());
 }
 
@@ -408,7 +414,7 @@ async fn a_scorer_that_fails_leaves_no_hint_and_does_not_stop_the_turn() {
             ],
             &[],
             None,
-            "[hint]\nmodel = \"scorer/model\"\ntimeout_ms = 400\n",
+            HINT_TIMEOUT,
         )
         .await;
         assert_eq!(run.code, 0, "{}", run.stderr);
@@ -439,10 +445,7 @@ async fn an_unreachable_scorer_endpoint_fails_open() {
         ],
         &[],
         None,
-        "[hint]
-model = \"scorer/model\"
-endpoint = \"http://127.0.0.1:1/v1\"
-",
+        "[gates.hint]\nbuiltin = 'hint'\nmodel = 'scorer/model'\nendpoint = 'http://127.0.0.1:1/v1'\n",
     )
     .await;
     assert_eq!(run.code, 0, "{}", run.stderr);

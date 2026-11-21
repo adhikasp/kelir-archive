@@ -320,6 +320,9 @@ pub struct Summary {
     pub cache_hit_ratio: Option<f64>,
     pub pid: Option<u32>,
     pub parent: Option<String>,
+    /// Outcome of the last single-flight run bound to this name.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub outcome: Option<String>,
 }
 
 /// Summarise one session from its log, or `None` when it has none.
@@ -374,6 +377,11 @@ pub fn summarize(id: &str, names: &std::collections::HashMap<String, String>) ->
         cache_hit_ratio: (tally.prompt > 0).then(|| tally.cached as f64 / tally.prompt as f64),
         pid,
         parent,
+        outcome: names
+            .iter()
+            .find(|(session, _)| session.as_str() == id)
+            .and_then(|(_, name)| crate::namedrun::read_status(name).ok().flatten())
+            .map(|status| status.outcome),
     })
 }
 
@@ -423,7 +431,7 @@ pub fn sessions_ls(args: &crate::cli::SessionsLsArgs) -> u8 {
                 {
                     dangling.push(Summary {
                         session: entry.session,
-                        name: Some(row.name),
+                        name: Some(row.name.clone()),
                         state: "new".into(),
                         model: String::new(),
                         started: entry.created.clone(),
@@ -433,6 +441,10 @@ pub fn sessions_ls(args: &crate::cli::SessionsLsArgs) -> u8 {
                         cache_hit_ratio: None,
                         pid: None,
                         parent: None,
+                        outcome: crate::namedrun::read_status(&row.name)
+                            .ok()
+                            .flatten()
+                            .map(|status| status.outcome),
                     });
                 }
             }
@@ -453,19 +465,20 @@ pub fn sessions_ls(args: &crate::cli::SessionsLsArgs) -> u8 {
         return 0;
     }
     println!(
-        "{:<20} {:<30} {:<9} {:<20} {:>9} {:>6}",
-        "NAME", "SESSION", "STATE", "LAST ACTIVITY", "TOKENS", "CACHE"
+        "{:<20} {:<30} {:<9} {:<20} {:>9} {:>6} {:<9}",
+        "NAME", "SESSION", "STATE", "LAST ACTIVITY", "TOKENS", "CACHE", "OUTCOME"
     );
     for row in &rows {
         println!(
-            "{:<20} {:<30} {:<9} {:<20} {:>9} {:>6}",
+            "{:<20} {:<30} {:<9} {:<20} {:>9} {:>6} {:<9}",
             row.name.as_deref().unwrap_or("-"),
             row.session,
             row.state,
             row.last_activity.chars().take(19).collect::<String>(),
             row.tokens,
             row.cache_hit_ratio
-                .map_or("-".to_string(), |ratio| format!("{:.0}%", ratio * 100.0))
+                .map_or("-".to_string(), |ratio| format!("{:.0}%", ratio * 100.0)),
+            row.outcome.as_deref().unwrap_or("-")
         );
     }
     0

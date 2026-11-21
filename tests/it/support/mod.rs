@@ -1648,11 +1648,9 @@ fn snapshot_value(value: &mut serde_json::Value) {
             serde_json::Value::String(text) => {
                 // Temp paths differ by OS: /tmp/.tmpXXXXXX on Linux,
                 // /var/folders/.../T/.tmpXXXXXX on macOS, a per-user
-                // AppData\Local\Temp\.tmpXXXXXX on Windows. Normalise the
-                // whole root plus random component to a single `<TEMP>`
-                // token so one committed snapshot works on all three. The
-                // random component is always `.tmp` + alphanumerics; keep
-                // user text that merely mentions `.tmp` untouched.
+                // AppData\Local\Temp\.tmpXXXXXX on Windows. Replace the
+                // whole OS-specific root + random component with one token,
+                // preserving any `cwd: ` or `- ` prefix on the same line.
                 let mut cursor = 0usize;
                 while let Some(offset) = text[cursor..].find(".tmp") {
                     let start = cursor + offset;
@@ -1666,22 +1664,38 @@ fn snapshot_value(value: &mut serde_json::Value) {
                         cursor = after;
                         continue;
                     }
-                    // The whole OS-specific prefix ends at the nearest
-                    // newline, quote, or ` - ` list marker before `.tmp`.
                     let before = &text[..start];
-                    let nl = before.rfind('\n').map(|n| n + 1);
-                    let quote = before.rfind('"').map(|n| n + 1);
-                    let marker = before.rfind("- ").map(|n| n + 2);
-                    let prefix = [nl, quote, marker].into_iter().flatten().max().unwrap_or(0);
+                    let line_start = before.rfind('\n').map(|n| n + 1).unwrap_or(0);
+                    let line = &text[line_start..start];
+                    let prefix = if let Some(pos) = line.find("cwd: ") {
+                        line_start + pos + "cwd: ".len()
+                    } else if let Some(pos) = line.rfind("- ") {
+                        line_start + pos + 2
+                    } else if let Some(pos) = line.find(": ") {
+                        line_start + pos + 2
+                    } else {
+                        line_start
+                    };
                     text.replace_range(prefix..end, "<TEMP>");
                     cursor = prefix + "<TEMP>".len();
                 }
-                // `os: linux` / `os: windows` / `os: macos` is a platform
-                // fact, not a request-format change: normalise it away.
+                // Platform facts and today's date are not request-format
+                // changes: normalise them away so one snapshot works on all
+                // three CI legs and on any calendar day.
                 for os in ["linux", "windows", "macos", "darwin"] {
                     let needle = format!("os: {os}");
                     while let Some(offset) = text.find(&needle) {
                         text.replace_range(offset..offset + needle.len(), "os: <OS>");
+                    }
+                }
+                if let Some(pos) = text.find("date: ") {
+                    let start = pos + "date: ".len();
+                    let end = text[start..]
+                        .find('\n')
+                        .map(|n| start + n)
+                        .unwrap_or(text.len());
+                    if end - start == 10 {
+                        text.replace_range(start..end, "<DATE>");
                     }
                 }
                 // Generated child ids are `chd_` plus hex; normalise them the
@@ -1805,6 +1819,14 @@ mod snapshot_normalisation_tests {
         for (input, expected) in cases {
             assert_eq!(normalise(input), expected, "input: {input}");
         }
+        assert_eq!(
+            normalise("cwd: C:/Users/RUNNER~1/AppData/Local/Temp/.tmpQwEr45/work"),
+            "cwd: <TEMP>/work"
+        );
+        assert_eq!(
+            normalise("os: linux\ndate: 2026-11-21"),
+            "os: <OS>\ndate: <DATE>"
+        );
     }
 
     #[test]

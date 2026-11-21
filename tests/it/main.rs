@@ -3,6 +3,9 @@
 //! Every migrated source keeps its old file name as a nested module, so
 //! `docs/rewrite/test-map.md` maps each old test to its new path exactly.
 
+// Test crates target behaviour, not pedantic style (#23).
+#![allow(clippy::pedantic, clippy::nursery)]
+
 #[path = "support/mod.rs"]
 mod support;
 

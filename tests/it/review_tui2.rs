@@ -281,7 +281,7 @@ fn no_row_is_hidden_while_a_later_block_streams() {
 
 // ------------------------------------------------------------ kelir view
 
-use support::*;
+use crate::support::*;
 
 /// One bash call runs `kelir view` on a spread of awkward inputs; none panics,
 /// each answers with a clear line, and only usable images become `source`s.

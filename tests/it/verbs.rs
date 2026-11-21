@@ -1,7 +1,5 @@
 //! Integration tests filed by feature: `verbs`.
 
-use crate::support;
-
 #[path = "e2e_verbs.rs"]
 mod e2e_verbs;
 

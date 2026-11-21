@@ -1,7 +1,5 @@
 //! Integration tests filed by feature: `hint`.
 
-use crate::support;
-
 #[path = "e2e_m5b.rs"]
 mod e2e_m5b;
 

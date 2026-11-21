@@ -63,7 +63,7 @@ age_link_hours() {{
     );
     let mut cmd = Command::new(bash());
     cmd.args(["-c", &script]);
-    support::scrub_std(&mut cmd);
+    crate::support::scrub_std(&mut cmd);
     cmd.stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());

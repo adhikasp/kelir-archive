@@ -9,10 +9,9 @@
 
 // Test crates target behaviour, not pedantic style (#23).
 #![allow(clippy::pedantic, clippy::nursery)]
-mod support;
 
+use crate::support::*;
 use serde_json::{Value, json};
-use support::*;
 
 fn edit_step(index: usize) -> Vec<Value> {
     tool_turn(

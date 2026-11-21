@@ -1,7 +1,5 @@
 //! Integration tests filed by feature: `channel`.
 
-use crate::support;
-
 #[path = "e2e_m10.rs"]
 mod e2e_m10;
 

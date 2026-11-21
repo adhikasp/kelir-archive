@@ -1,7 +1,5 @@
 //! Integration tests filed by feature: `platform`.
 
-use crate::support;
-
 #[path = "e2e_steer7.rs"]
 mod e2e_steer7;
 

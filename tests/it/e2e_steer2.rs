@@ -9,12 +9,11 @@
 
 // Test crates target behaviour, not pedantic style (#23).
 #![allow(clippy::pedantic, clippy::nursery)]
-mod support;
 
 use std::path::{Path, PathBuf};
 
+use crate::support::*;
 use serde_json::Value;
-use support::*;
 
 /// A key that would be easy to spot if it leaked anywhere.
 const SECRET: &str = "oc_go_store_6f2a9c";

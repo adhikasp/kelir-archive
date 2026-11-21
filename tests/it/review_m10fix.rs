@@ -15,7 +15,7 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
-use support::*;
+use crate::support::*;
 
 fn shells() -> usize {
     #[cfg(windows)]

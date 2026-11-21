@@ -7,10 +7,9 @@
 
 // Test crates target behaviour, not pedantic style (#23).
 #![allow(clippy::pedantic, clippy::nursery)]
-mod support;
 
+use crate::support::*;
 use serde_json::Value;
-use support::*;
 
 /// A minimal PNG (signature + IHDR for 1280x720), enough for the pointer and
 /// the mime type.
@@ -24,7 +23,7 @@ fn png() -> Vec<u8> {
     bytes
 }
 
-fn messages_of(request: &support::Recorded) -> Vec<Value> {
+fn messages_of(request: &crate::support::Recorded) -> Vec<Value> {
     request.messages().to_vec()
 }
 
@@ -55,7 +54,7 @@ async fn kelir_view_queues_an_image_at_the_tail_and_keeps_the_prefix_byte_identi
     session.wait_for("turn_ended").await;
 
     let requests = mock.requests();
-    let chat: Vec<&support::Recorded> = requests
+    let chat: Vec<&crate::support::Recorded> = requests
         .iter()
         .filter(|r| r.path.ends_with("/chat/completions"))
         .collect();

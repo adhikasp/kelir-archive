@@ -6,7 +6,6 @@
 
 // Test crates target behaviour, not pedantic style (#23).
 #![allow(clippy::pedantic, clippy::nursery)]
-mod support;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -14,8 +13,8 @@ use std::process::Stdio;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
+use crate::support::*;
 use serde_json::json;
-use support::*;
 
 /// Hard cap on live reviewer children at any one time.
 static LIVE: AtomicU32 = AtomicU32::new(0);
@@ -94,7 +93,7 @@ async fn attach_in(
     let config = state.parent().unwrap().join("config.toml");
     let guard = TreeGuard::new("review-m11-attach");
     let mut command = tokio::process::Command::new(env!("CARGO_BIN_EXE_kelir"));
-    support::scrub_session_env(&mut command);
+    crate::support::scrub_session_env(&mut command);
     command
         .args(["attach"])
         .arg(session)
@@ -310,7 +309,7 @@ async fn r4_a_viewer_disconnect_never_stops_the_session() {
     // dropping it after a short while must leave the session's log intact.
     let guard = TreeGuard::new("review-m11-follow");
     let mut command = tokio::process::Command::new(env!("CARGO_BIN_EXE_kelir"));
-    support::scrub_session_env(&mut command);
+    crate::support::scrub_session_env(&mut command);
     command
         .args(["attach", &session, "--plain", "--follow"])
         .current_dir(&cwd)

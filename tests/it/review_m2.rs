@@ -8,13 +8,12 @@
 
 // Test crates target behaviour, not pedantic style (#23).
 #![allow(clippy::pedantic, clippy::nursery)]
-mod support;
 
 use std::io::{Read as _, Write as _};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use support::{Mock, Reply, sse, text_turn};
+use crate::support::{Mock, Reply, sse, text_turn};
 
 const TURNS: usize = 40;
 
@@ -61,7 +60,7 @@ fn drive(
         })
         .expect("open a pty");
     let mut command = portable_pty::CommandBuilder::new(env!("CARGO_BIN_EXE_kelir"));
-    support::scrub_pty(&mut command);
+    crate::support::scrub_pty(&mut command);
     command.cwd(&cwd);
     command.env("KELIR_STATE_DIR", &state);
     command.env("KELIR_HOME", state.join("home"));
@@ -115,7 +114,7 @@ fn drive(
         out.write_all(bytes).unwrap();
         out.flush().unwrap();
     };
-    assert!(has("kelir", support::CEILING), "the TUI never drew");
+    assert!(has("kelir", crate::support::CEILING), "the TUI never drew");
     std::thread::sleep(Duration::from_millis(300));
     for i in 0..turns {
         if resize && i == 1 {
@@ -136,14 +135,14 @@ fn drive(
         send(b"\r");
         // The answer is the unique token ANS<i>; the done record follows it.
         assert!(
-            has(&format!("ANS{i}"), support::CEILING),
+            has(&format!("ANS{i}"), crate::support::CEILING),
             "turn {i} never answered"
         );
     }
     send(b"/quit");
     std::thread::sleep(Duration::from_millis(100));
     send(b"\r");
-    let deadline = Instant::now() + support::CEILING;
+    let deadline = Instant::now() + crate::support::CEILING;
     let mut code = None;
     while Instant::now() < deadline {
         if let Ok(Some(status)) = child.try_wait() {

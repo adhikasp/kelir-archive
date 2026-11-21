@@ -1,7 +1,5 @@
 //! Integration tests filed by feature: `jobs`.
 
-use crate::support;
-
 #[path = "e2e_m9.rs"]
 mod e2e_m9;
 

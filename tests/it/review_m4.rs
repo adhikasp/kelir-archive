@@ -6,13 +6,12 @@
 
 // Test crates target behaviour, not pedantic style (#23).
 #![allow(clippy::pedantic, clippy::nursery)]
-mod support;
 
 use std::path::Path;
 use std::time::{Duration, Instant};
 
+use crate::support::*;
 use serde_json::{Value, json};
-use support::*;
 
 const NO_PROVIDER: &str = "http://127.0.0.1:9/v1";
 
@@ -361,7 +360,7 @@ async fn r7_a_job_writing_a_lot_of_output() {
     let mut follow = tokio::process::Command::new(env!("CARGO_BIN_EXE_kelir"));
     // Never the session that runs the suite: the helper removes every
     // `KELIR_*` (M5-A fixes N2), before this test's own environment goes on.
-    support::scrub_tokio(&mut follow);
+    crate::support::scrub_tokio(&mut follow);
     follow
         .args(["bg", "out", &id, "--follow"])
         .env("KELIR_STATE_DIR", &sandbox.state)

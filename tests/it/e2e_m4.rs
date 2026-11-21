@@ -11,13 +11,12 @@
 
 // Test crates target behaviour, not pedantic style (#23).
 #![allow(clippy::pedantic, clippy::nursery)]
-mod support;
 
 use std::path::Path;
 use std::time::{Duration, Instant};
 
+use crate::support::*;
 use serde_json::{Value, json};
-use support::*;
 
 /// Is `pid` still a running process?
 fn pid_alive(pid: u32) -> bool {
@@ -611,7 +610,7 @@ async fn a_bg_run_inside_a_call_outlives_a_killed_session() {
     // point `bg` at that session's jobs and its `KELIR_SOCK` would report a
     // test's job into it (kelir dogfoods itself). The helper removes every
     // `KELIR_*`, before this test's own environment goes on.
-    support::scrub_std(&mut cancel);
+    crate::support::scrub_std(&mut cancel);
     cancel
         .args(["bg", "cancel", &id])
         .env("KELIR_STATE_DIR", &live.state)

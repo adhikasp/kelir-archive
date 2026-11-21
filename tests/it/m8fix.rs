@@ -5,11 +5,10 @@
 
 // Test crates target behaviour, not pedantic style (#23).
 #![allow(clippy::pedantic, clippy::nursery)]
-mod support;
 
 use std::path::Path;
 
-use support::*;
+use crate::support::*;
 
 fn python() -> &'static str {
     if cfg!(windows) { "python" } else { "python3" }

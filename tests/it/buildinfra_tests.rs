@@ -37,7 +37,7 @@ fn bash() -> String {
 fn bash_command(script: &str) -> Command {
     let mut command = Command::new(bash());
     command.arg(repo().join("scripts").join(script));
-    support::scrub_std(&mut command);
+    crate::support::scrub_std(&mut command);
     command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -756,7 +756,7 @@ fn the_linux_gate_runs_with_core_dumps_off() {
     std::fs::write(&script, format!("{head}\n")).expect("write the prologue");
     let mut command = Command::new(bash());
     command.arg(script);
-    support::scrub_std(&mut command);
+    crate::support::scrub_std(&mut command);
     command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())

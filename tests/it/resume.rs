@@ -1,7 +1,5 @@
 //! Integration tests filed by feature: `resume`.
 
-use crate::support;
-
 #[path = "e2e_m3.rs"]
 mod e2e_m3;
 

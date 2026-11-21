@@ -9,10 +9,9 @@
 
 // Test crates target behaviour, not pedantic style (#23).
 #![allow(clippy::pedantic, clippy::nursery)]
-mod support;
 
+use crate::support::*;
 use serde_json::{Value, json};
-use support::*;
 
 fn forging_command(secret_file: &str) -> String {
     // Runs inside call 2. Call 1's dir is the oldest entry of commands/ (its shim is done, so

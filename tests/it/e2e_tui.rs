@@ -4,12 +4,12 @@
 
 // Test crates target behaviour, not pedantic style (#23).
 #![allow(clippy::pedantic, clippy::nursery)]
-mod support;
 
 use std::io::{Read as _, Write as _};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use crate::support::{Mock, Reply, run_task, sse, text_turn, tool_turn};
 use kelir::commands::{self, Action, Parsed};
 use kelir::tui::{self, App, Phase, UiEvent, VIEWPORT_HEIGHT};
 use kelir::verbs;
@@ -17,7 +17,6 @@ use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use ratatui::layout::Rect;
 use serde_json::json;
-use support::{Mock, Reply, run_task, sse, text_turn, tool_turn};
 
 // ----------------------------------------------------------------- snapshots
 
@@ -707,7 +706,7 @@ fn drive_pty_in_idle_or_turn(
     // The pty inherits this process's environment: a kelir session's own
     // `KELIR_SOCK`, a `TERM_PROGRAM=herdr-*` or a stray test hook would change
     // what the run under test is. Before the env below, never after.
-    support::scrub_pty(&mut command);
+    crate::support::scrub_pty(&mut command);
     command.cwd(&cwd);
     command.env("KELIR_CONFIG", &config);
     command.env("KELIR_CONFIG_DIR", state.join("no-config"));
@@ -774,7 +773,7 @@ fn drive_pty_in_idle_or_turn(
         out.flush().unwrap();
     };
     let mut typed = false;
-    if wait_for(&screen, "kelir", support::CEILING) {
+    if wait_for(&screen, "kelir", crate::support::CEILING) {
         // A moment for raw mode; then anything the test types first, the
         // message, and Enter.
         // A bracketed paste is only delivered as a paste once the app has
@@ -790,7 +789,7 @@ fn drive_pty_in_idle_or_turn(
                 // logged it. Typing the message before that races the stop
                 // against the turn it must not stop (the old 200 ms sleep).
                 assert!(
-                    wait_for_session_log(&state, "\"name\":\"stop\"", support::CEILING),
+                    wait_for_session_log(&state, "\"name\":\"stop\"", crate::support::CEILING),
                     "the Ctrl-C never reached the session: {:?}",
                     text(&screen)
                 );
@@ -817,7 +816,7 @@ fn drive_pty_in_idle_or_turn(
     assert!(typed, "the TUI never drew: {:?}", text(&screen));
     for needle in &expect {
         assert!(
-            wait_for(&screen, needle, support::CEILING),
+            wait_for(&screen, needle, crate::support::CEILING),
             "{needle:?} never reached the terminal: {:?}",
             text(&screen)
         );
@@ -826,7 +825,7 @@ fn drive_pty_in_idle_or_turn(
     let _ = wait_for(&screen, "/quit", Duration::from_secs(5));
     send(b"\r");
 
-    let deadline = Instant::now() + support::CEILING;
+    let deadline = Instant::now() + crate::support::CEILING;
     let code = loop {
         match child.try_wait() {
             Ok(Some(status)) => break status.exit_code() as u64,
@@ -1120,7 +1119,7 @@ fn drive_and_count_idle_bytes(
         out.flush().unwrap();
     };
     assert!(
-        wait_for(&screen, "kelir", support::CEILING),
+        wait_for(&screen, "kelir", crate::support::CEILING),
         "the TUI never drew"
     );
     std::thread::sleep(Duration::from_millis(200));
@@ -1128,14 +1127,14 @@ fn drive_and_count_idle_bytes(
     std::thread::sleep(Duration::from_millis(100));
     send(b"\r");
     assert!(
-        wait_for(&screen, "DONE", support::CEILING),
+        wait_for(&screen, "DONE", crate::support::CEILING),
         "the answer never arrived: {:?}",
         text(&screen)
     );
     // Wait for the state row to say idle again (the turn is over and the
     // spinner is gone).
     assert!(
-        wait_for(&screen, "idle", support::CEILING),
+        wait_for(&screen, "idle", crate::support::CEILING),
         "the TUI never went idle: {:?}",
         text(&screen)
     );
@@ -1146,7 +1145,7 @@ fn drive_and_count_idle_bytes(
     send(b"/quit");
     std::thread::sleep(Duration::from_millis(100));
     send(b"\r");
-    let deadline = Instant::now() + support::CEILING;
+    let deadline = Instant::now() + crate::support::CEILING;
     let code = loop {
         match child.try_wait() {
             Ok(Some(status)) => break status.exit_code() as u64,
@@ -1574,7 +1573,7 @@ fn panic_in_a_pty(
     // The pty inherits this process's environment: a kelir session's own
     // `KELIR_SOCK`, a `TERM_PROGRAM=herdr-*` or a stray test hook would change
     // what the run under test is. Before the env below, never after.
-    support::scrub_pty(&mut command);
+    crate::support::scrub_pty(&mut command);
     command.cwd(&cwd);
     command.env("KELIR_CONFIG", &config);
     command.env("KELIR_CONFIG_DIR", state.join("no-config"));
@@ -1616,7 +1615,7 @@ fn panic_in_a_pty(
             }
         }
     });
-    let deadline = Instant::now() + support::CEILING;
+    let deadline = Instant::now() + crate::support::CEILING;
     let code = loop {
         match child.try_wait() {
             Ok(Some(status)) => break status.exit_code() as u64,
@@ -1742,7 +1741,7 @@ async fn the_tui_reports_a_pause_to_herdr_as_blocked() {
 async fn the_tui_banner_names_a_window_only_when_it_fell_back() {
     let mock = Mock::start_with_models(
         vec![Reply::Sse(sse(&text_turn("PARROT", 0)))],
-        support::ModelsAnswer::http(503, "later"),
+        crate::support::ModelsAnswer::http(503, "later"),
     )
     .await;
     let temp = tempfile::tempdir().unwrap();
@@ -1824,7 +1823,7 @@ async fn the_tui_banner_is_silent_about_the_providers_own_window() {
 async fn a_slow_list_is_applied_to_an_idle_tui_session() {
     let mock = Mock::start_with_models(
         Vec::new(),
-        support::ModelsAnswer::http(503, "later").slow(Duration::from_millis(1500)),
+        crate::support::ModelsAnswer::http(503, "later").slow(Duration::from_millis(1500)),
     )
     .await;
     let temp = tempfile::tempdir().unwrap();

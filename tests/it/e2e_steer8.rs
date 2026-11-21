@@ -6,12 +6,11 @@
 
 // Test crates target behaviour, not pedantic style (#23).
 #![allow(clippy::pedantic, clippy::nursery)]
-mod support;
 
 use std::sync::Arc;
 
+use crate::support::*;
 use serde_json::{Value, json};
-use support::*;
 
 /// A text turn whose usage carries no `cost` (the Go provider's habit).
 fn costless_turn(text: &str, prompt: u64, cached: u64) -> Vec<Value> {

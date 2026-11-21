@@ -5,12 +5,11 @@
 
 // Test crates target behaviour, not pedantic style (#23).
 #![allow(clippy::pedantic, clippy::nursery)]
-mod support;
 
 use std::time::{Duration, Instant};
 
+use crate::support::*;
 use serde_json::{Value, json};
-use support::*;
 
 /// F1: two parallel `sleep`s must overlap in wall-clock time. The existing
 /// ordering test cannot tell concurrent from sequential execution.

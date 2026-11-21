@@ -7,11 +7,10 @@
 
 // Test crates target behaviour, not pedantic style (#23).
 #![allow(clippy::pedantic, clippy::nursery)]
-mod support;
 
+use crate::support::*;
 use kelir::tools_view::CallLine;
 use serde_json::json;
-use support::*;
 
 const COMMAND: &str = "printf 'audit ok\\n'";
 const DESC: &str = "run the lighthouse audit";

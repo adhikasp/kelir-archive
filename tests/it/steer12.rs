@@ -76,7 +76,7 @@ fn run_script(arguments: &[&str]) -> Option<Output> {
         .arg(repo().join("scripts").join("metrics").join("trajectory.py"))
         .args(arguments)
         .current_dir(repo());
-    support::scrub_std(&mut command);
+    crate::support::scrub_std(&mut command);
     quiet(&mut command);
     Some(command.output().expect("the metrics script runs"))
 }

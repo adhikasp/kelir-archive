@@ -10,12 +10,11 @@
 
 // Test crates target behaviour, not pedantic style (#23).
 #![allow(clippy::pedantic, clippy::nursery)]
-mod support;
 
 use std::path::PathBuf;
 
+use crate::support::*;
 use serde_json::Value;
-use support::*;
 
 /// The cache file for a provider on a base URL, as the session names it: the
 /// endpoint id, not the provider name (STEER-1 review S1).

@@ -5,11 +5,10 @@
 
 // Test crates target behaviour, not pedantic style (#23).
 #![allow(clippy::pedantic, clippy::nursery)]
-mod support;
 
+use crate::support::*;
 use kelir::tools_view::{DESCRIPTION_MAX, description};
 use serde_json::json;
-use support::*;
 
 const SIMPLE: &str = "printf 'hello\\n'";
 

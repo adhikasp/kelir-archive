@@ -4,12 +4,11 @@
 
 // Test crates target behaviour, not pedantic style (#23).
 #![allow(clippy::pedantic, clippy::nursery)]
-mod support;
 
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use support::*;
+use crate::support::*;
 
 const SECRET: &str = "oc_go_review_9d41ab";
 

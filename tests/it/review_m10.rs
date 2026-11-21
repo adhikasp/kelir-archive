@@ -14,7 +14,7 @@ use kelir::channel::{
 use kelir::mcp::config::ServerConfig;
 use serde_json::{Value, json};
 
-use support::*;
+use crate::support::*;
 
 fn temp(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!(

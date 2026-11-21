@@ -11,10 +11,9 @@
 
 // Test crates target behaviour, not pedantic style (#23).
 #![allow(clippy::pedantic, clippy::nursery)]
-mod support;
 
+use crate::support::*;
 use serde_json::{Value, json};
-use support::*;
 
 fn of_type<'a>(log: &'a [Value], event_type: &str) -> Vec<&'a Value> {
     log.iter()

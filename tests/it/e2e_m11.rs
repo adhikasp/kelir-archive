@@ -4,14 +4,13 @@
 
 // Test crates target behaviour, not pedantic style (#23).
 #![allow(clippy::pedantic, clippy::nursery)]
-mod support;
 
 use std::path::Path;
 use std::process::Stdio;
 use std::time::{Duration, Instant};
 
+use crate::support::*;
 use serde_json::Value;
-use support::*;
 
 /// Run `kelir attach` against a finished session's directories. The child is
 /// adopted by a fresh TreeGuard: a panicking test cannot leak the viewer.
@@ -24,7 +23,7 @@ async fn attach(run: &Run, base_url: &str, args: &[&str]) -> (i32, String, Strin
     let config = state.parent().unwrap().join("config.toml");
     let guard = TreeGuard::new("m11-attach");
     let mut command = tokio::process::Command::new(env!("CARGO_BIN_EXE_kelir"));
-    support::scrub_session_env(&mut command);
+    crate::support::scrub_session_env(&mut command);
     command
         .args(["attach"])
         .args(args)
@@ -133,7 +132,7 @@ async fn attach_to_an_unknown_session_fails_cleanly() {
     std::fs::write(&config, test_config("")).unwrap();
     let guard = TreeGuard::new("m11-attach-missing");
     let mut command = tokio::process::Command::new(env!("CARGO_BIN_EXE_kelir"));
-    support::scrub_session_env(&mut command);
+    crate::support::scrub_session_env(&mut command);
     command
         .args(["attach", "no-such-session-xyz"])
         .current_dir(&cwd)

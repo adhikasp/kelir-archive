@@ -1,7 +1,5 @@
 //! Integration tests filed by feature: `loop_`.
 
-use crate::support;
-
 #[path = "e2e.rs"]
 mod e2e;
 

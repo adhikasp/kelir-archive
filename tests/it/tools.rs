@@ -1,7 +1,5 @@
 //! Integration tests filed by feature: `tools`.
 
-use crate::support;
-
 #[path = "e2e_bashdesc.rs"]
 mod e2e_bashdesc;
 

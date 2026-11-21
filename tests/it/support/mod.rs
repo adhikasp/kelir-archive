@@ -1746,7 +1746,24 @@ pub fn assert_requests_snapshot(name: &str, requests: &[Recorded]) {
         let mut message = format!("request snapshot changed: {}\n", path.display());
         for (index, (old, new)) in expected.lines().zip(actual.lines()).enumerate() {
             if old != new {
-                message.push_str(&format!("request {}:\n  - {old}\n  + {new}\n", index + 1));
+                // A byte-level diff that survives CI log truncation: print
+                // only the first differing 120-byte window, not the whole
+                // request (which is tens of KB of tool schemas).
+                let bytes = old.as_bytes();
+                let other = new.as_bytes();
+                let at = (0..bytes.len().min(other.len()))
+                    .find(|&i| bytes[i] != other[i])
+                    .unwrap_or(bytes.len().min(other.len()));
+                let from = at.saturating_sub(40);
+                let to_old = (at + 80).min(bytes.len());
+                let to_new = (at + 80).min(other.len());
+                message.push_str(&format!(
+                    "request {} (first difference at byte {}):\n  - {}\n  + {}\n",
+                    index + 1,
+                    at,
+                    String::from_utf8_lossy(&bytes[from..to_old]),
+                    String::from_utf8_lossy(&other[from..to_new])
+                ));
             }
         }
         let expected_lines = expected.lines().count();
@@ -1788,6 +1805,13 @@ mod snapshot_normalisation_tests {
         for (input, expected) in cases {
             assert_eq!(normalise(input), expected, "input: {input}");
         }
+    }
+
+    #[test]
+    fn windows_and_linux_prompts_normalise_to_the_same_snapshot() {
+        let linux = "- Skills are **pull**: read a `SKILL.md`. Directories:   - /tmp/.tmpAbCd12/state/home/.claude/skills\n  - /tmp/.tmpAbCd12/work/.claude/skills\n/tmp/.tmpAbCd12/work\nos: linux";
+        let windows = "- Skills are **pull**: read a `SKILL.md`. Directories:   - C:/Users/RUNNER~1/AppData/Local/Temp/.tmpQwEr45/state/home/.claude/skills\n  - C:/Users/RUNNER~1/AppData/Local/Temp/.tmpQwEr45/work/.claude/skills\nC:/Users/RUNNER~1/AppData/Local/Temp/.tmpQwEr45/work\nos: windows";
+        assert_eq!(normalise(linux), normalise(windows));
     }
 
     #[test]

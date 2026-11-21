@@ -124,6 +124,7 @@ impl StdGroup {
     }
 
     pub fn kill(&self) {
+        #[cfg(unix)]
         let pid = self.pid.load(std::sync::atomic::Ordering::SeqCst);
         #[cfg(unix)]
         {

@@ -200,7 +200,6 @@ pub fn command(spec: &Spec) -> Result<(Command, ProcessGroup), String> {
     command.stdout(Stdio::piped()).stderr(Stdio::piped());
     #[cfg(windows)]
     if spec.no_window {
-        use std::os::windows::process::CommandExt as _;
         // A console-less parent's child would otherwise get its own visible console.
         command.creation_flags(crate::proc::win::CREATE_NO_WINDOW);
     }

@@ -412,8 +412,10 @@ pub struct Usage {
     pub completion_tokens: u64,
     pub cached_tokens: u64,
     pub cache_write_tokens: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub allowance: Option<Value>,
     /// `compact` for a summarising request, otherwise absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kind: Option<String>,
 }
 
@@ -423,15 +425,20 @@ pub struct CallInfo {
     /// bash tool name, MCP server/tool, background command, child task.
     pub name: String,
     pub input: Payload,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pid: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dir: Option<String>,
     pub server: Option<String>,
     pub tool: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent_call_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub call_id: Option<String>,
     pub cmd: Option<Payload>,
     pub out_path: Option<String>,
     pub session: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent: Option<String>,
     pub depth: Option<u32>,
     pub task: Option<Payload>,
@@ -541,6 +548,7 @@ pub struct CallSettle {
     pub id: String,
     pub kind: String,
     pub outcome: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub exit_code: Option<i32>,
     pub bytes: Option<u64>,
     pub lines: Option<u64>,
@@ -606,6 +614,7 @@ pub enum EventBody {
         id: String,
         /// `1`: a log written by any other format is refused.
         format: u8,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         parent: Option<String>,
         depth: u32,
         cwd: String,
@@ -614,10 +623,14 @@ pub enum EventBody {
         provider: String,
         model: String,
         system: SystemInfo,
+        #[serde(default)]
         sources: Vec<SourceInfo>,
+        #[serde(default)]
         tools: Vec<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         reasoning_effort: Option<String>,
         /// Where the key came from, never the key itself.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         key_origin: Option<String>,
     },
     User {
@@ -625,12 +638,15 @@ pub enum EventBody {
         #[serde(rename = "from")]
         from: String,
         delivery: String,
+        #[serde(default)]
         attachments: Vec<Value>,
     },
     Source {
         kind: String,
         name: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         text: Option<Payload>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         path: Option<String>,
     },
     StepStarted {
@@ -642,8 +658,11 @@ pub enum EventBody {
     Assistant {
         step: u32,
         text: Payload,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         reasoning: Option<Payload>,
+        #[serde(default)]
         tool_calls: Vec<LoggedToolCall>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         finish_reason: Option<String>,
         /// Usage from the final stream chunk of this step, when reported.
         usage: Option<Usage>,
@@ -653,26 +672,31 @@ pub enum EventBody {
     StepUsage(Usage),
     Verb {
         name: String,
+        #[serde(default)]
         args: Payload,
         #[serde(rename = "from")]
         from: String,
         boundary: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         error: Option<String>,
     },
     CallStarted(CallStart),
     CallSettled(CallSettle),
     TurnEnded {
         outcome: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         reason: Option<String>,
         final_text: Payload,
     },
     Compacted {
         through_seq: u64,
         summary: Payload,
+        #[serde(default)]
         pinned_seqs: Vec<u64>,
         by: String,
         tokens_before: u64,
         tokens_after: u64,
+        #[serde(default)]
         cache_restart: bool,
     },
     Error {
@@ -680,8 +704,11 @@ pub enum EventBody {
         location: String,
         message: String,
         retryable: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         status: Option<u16>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         attempt: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         retry_in_ms: Option<u64>,
     },
     SessionEnded {
@@ -701,6 +728,7 @@ pub enum EventBody {
         ms: u64,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         rewritten: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         error: Option<String>,
     },
 }

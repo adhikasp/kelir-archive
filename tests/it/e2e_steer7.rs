@@ -108,7 +108,7 @@ async fn a_foreign_job_report_is_refused_and_recorded() {
     let verbs = verb_events(&session);
     let refused = verbs
         .iter()
-        .find(|event| event["info"]["name"] == "bg")
+        .find(|event| event["name"] == "bg")
         .unwrap_or_else(|| panic!("no bg verb event: {verbs:?}"));
     assert_eq!(refused["boundary"], "rejected", "{refused}");
     assert_eq!(refused["from"], "job", "{refused}");
@@ -154,7 +154,7 @@ async fn a_foreign_cancel_is_refused() {
     }
     let refused: Vec<Value> = verb_events(&session)
         .into_iter()
-        .filter(|event| event["info"]["name"] == "cancel")
+        .filter(|event| event["name"] == "cancel")
         .collect();
     assert_eq!(refused.len(), 3, "{refused:?}");
     assert!(refused.iter().all(|event| event["boundary"] == "rejected"));
@@ -199,7 +199,7 @@ async fn a_bg_spawn_outside_the_sessions_bg_dir_is_refused() {
     assert!(!other.join("bg_1.status").exists());
     let refused = verb_events(&session)
         .into_iter()
-        .find(|event| event["info"]["name"] == "bg-spawn")
+        .find(|event| event["name"] == "bg-spawn")
         .unwrap_or_else(|| panic!("the refusal was not logged: {:?}", session.log()));
     assert_eq!(refused["boundary"], "rejected", "{refused}");
     let (code, stderr) = session.end().await;

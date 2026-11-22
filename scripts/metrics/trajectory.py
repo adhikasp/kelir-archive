@@ -7,8 +7,8 @@
 
 Why: "fewer, bigger tool steps" is a claim about wall time, and the log already
 holds every number needed to test it — every model call (`step_started` to
-`assistant`), every tool call (`tool_started` to `tool_settled`), every token
-count (`usage`) and every command (`tool_started.input`). Metrics that are not
+`assistant`), every tool call (`call_started` to `call_settled`), every token
+count (`assistant.usage` / `step_usage`) and every command (`call_started.info.input`). Metrics that are not
 printed from this file are opinions (STEER-12).
 
 usage:
@@ -434,13 +434,19 @@ class Session:
         for event in self.of_type("step_started"):
             steps.setdefault(event.get("step"), parse_ts(event.get("ts")))
         assistants = self.of_type("assistant")
-        # Token counts ride on `assistant`; a bare `step_usage` is a request
-        # with no assistant answer (compaction or gate scoring).
+        # Usage rides on `assistant`; a `step_usage` is the usage of the
+        # preceding step's request (it has no `step` of its own in v1).
         usage = {
             event.get("step"): event.get("usage")
             for event in assistants
             if isinstance(event.get("usage"), dict)
         }
+        current = None
+        for event in self.events:
+            if event.get("type") == "step_started":
+                current = event.get("step")
+            elif event.get("type") == "step_usage" and not event.get("kind"):
+                usage.setdefault(current, event)
 
         model_seconds = 0.0
         steps_with_response = set()

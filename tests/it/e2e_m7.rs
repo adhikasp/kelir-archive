@@ -1027,7 +1027,7 @@ async fn registry_operations_need_a_child_session_in_the_tree_and_no_secret_trav
 
     // 1. The token reaches every same-user caller, so the root checks the caller's session id:
     //    a guessed id is not in the tree, and a registry operation naming one is refused.
-    let child_id = sleeper["id"].as_str().unwrap().to_string();
+    let child_id = sleeper["child_id"].as_str().unwrap().to_string();
     for (op, extra) in [
         ("admit", json!({"task": "forged", "kind": "child"})),
         ("up", json!({"child_id": child_id, "pid": 4242})),
@@ -1083,7 +1083,7 @@ async fn registry_operations_need_a_child_session_in_the_tree_and_no_secret_trav
     let list = child_list(&root).await;
     let still = list
         .iter()
-        .find(|kid| kid["id"] == child_id.as_str())
+        .find(|kid| kid["child_id"] == child_id.as_str())
         .unwrap();
     assert_eq!(still["state"], "running");
     assert_eq!(still["pid"], sleeper["pid"]);

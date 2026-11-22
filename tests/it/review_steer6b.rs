@@ -523,6 +523,19 @@ async fn n1_marker_in_ordinary_output_is_quiet_and_a_real_cut_is_not() {
         result_of(&run, "q")
     );
     eprintln!(
+        "mac-diag: SHELL={:?} exit={:?} result={:?} out={:?}",
+        std::env::var("SHELL").ok(),
+        settled(&run, "cut")["exit_code"].as_i64(),
+        result_of(&run, "cut"),
+        std::fs::read_to_string(
+            settled(&run, "cut")["out_path"]
+                .as_str()
+                .map(std::path::PathBuf::from)
+                .unwrap_or_default()
+        )
+        .unwrap_or_default(),
+    );
+    eprintln!(
         "marker at the end, exit 0 -> notice: {}",
         result_of(&run, "t").contains(notice)
     );

@@ -31,6 +31,32 @@ const EVENT_TOPICS: &[&str] = &[
     "attach",
 ];
 
+/// The `note.kind` values a producer writes. A value in this list must be
+/// described in `events.md`; a value the docs describe must be written here.
+const NOTE_KINDS: &[(&str, &str)] = &[
+    ("prompt_tokens", include_str!("../usage.rs")),
+    ("notify", include_str!("../core/session/report.rs")),
+];
+
+#[test]
+fn documented_note_kinds_match_the_producers() {
+    let events = TOPICS
+        .iter()
+        .find(|entry| entry.name == "events")
+        .expect("the events topic exists")
+        .body;
+    for (kind, producer) in NOTE_KINDS {
+        assert!(
+            producer.contains(&format!("kind: \"{kind}\"")),
+            "no producer writes note.kind `{kind}`"
+        );
+        assert!(
+            events.contains(&format!("`{kind}`")),
+            "events.md does not document note.kind `{kind}`"
+        );
+    }
+}
+
 #[test]
 fn no_removed_event_names_in_the_event_reference() {
     for entry in TOPICS

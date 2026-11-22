@@ -133,21 +133,19 @@ There is no approval verb and no `ask`: kelir never waits on a human. There is n
 
 The shipped log is **format 1**: `session_started` carries `format: 1`, and any other
 value is refused with "written by a different kelir format; start a new session".
+
 ## Event log v1
 
 One JSON object per line: `{"seq": n, "ts": "<RFC 3339>", "type": "<type>", …}`. `seq` is
 monotonic from 1. A torn last line is detected, skipped and reported on resume. Payloads over 10 KB
 are never inline: the event holds the path.
 
-This is format 1: `session_started` carries `format: 1` and a reader refuses any other
-value with "written by a different kelir format; start a new session". There are 16 event
-types; calls of every kind share `call_started`/`call_settled` (`kind`: `tool`, `mcp`,
+There are 16 event types; calls of every kind share `call_started`/`call_settled` (`kind`: `tool`, `mcp`,
 `bg`, `child`), usage from a request with no assistant event is `step_usage`, and
 diagnostic notes are `note`.
 
 | type | key fields | notes |
 |---|---|---|
-
 | `session_started` | `format: 1`, `id`, `parent?`, `depth`, `cwd`, `os`, `kelir_version`, `provider`, `model`, `system` (rendered text + hash), `sources[]` (name, path, hash), `tools[]`, `reasoning_effort?`, `key_origin?` | the frozen request prefix is recorded here. `key_origin` names the key's *source* (`env OPENROUTER_API_KEY`, `key_cmd getkey`, `opencode auth export opencode`), never the key |
 | `user` | `text`, `from` (`tui`, `ctl`, `channel`, `job`, `gate`), `delivery` (`now`, `next`, `later`), `attachments[]` | a human message; also what compaction pins |
 | `source` | `kind` (`hint`, `skill`, `instruction`, `memory`, `attachment`, `channel`), `name`, `text` or `path` | context that arrived after the start; rendered as a message at the tail |

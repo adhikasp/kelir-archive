@@ -106,7 +106,7 @@ paused → `blocked`, error → `error`, done → `done`, idle → `idle`.
 | Ctrl-Backspace | delete the word before the cursor (a chip is one element) |
 | Ctrl-Delete, Alt-Backspace | delete the word after the cursor |
 | Alt-← / Alt-→ | move by one word |
-| Home / End | start/end of the transcript (press twice to leave the editor's visual row first) |
+| Home / End | jump to the start/end of the transcript |
 | PageUp / PageDown | scroll the transcript by one viewport |
 | Ctrl-U | clear the editor |
 | Ctrl-D | delete the word after the cursor |

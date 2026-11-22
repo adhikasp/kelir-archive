@@ -51,6 +51,9 @@ const IDLE_MODELS_WAIT: Duration = Duration::from_millis(100);
 const CONTINUE_NOTE: &str = "[kelir] the session was interrupted between turns; continue the task \
                              from where it stopped.";
 
+#[cfg(test)]
+mod tests;
+
 mod boot;
 mod children;
 mod children_ops;

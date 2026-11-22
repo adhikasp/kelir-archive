@@ -2,7 +2,7 @@
 //!
 //! The rewrite keeps a registry of the ids this session minted and accepts a status file for one
 //! of those ids only once. A call's id is its `<seq>-<step>-<n>` output directory name: guessable,
-//! and in the child's own `commands/` listing. What still matters here is that no secret reaches a
+//! and in the child's own `calls/` listing. What still matters here is that no secret reaches a
 //! shim's argv or environment, and that a forged report for an unregistered id never settles a
 //! job.
 
@@ -13,7 +13,7 @@ use crate::support::*;
 use serde_json::{Value, json};
 
 fn forging_command(secret_file: &str) -> String {
-    // Runs inside call 2. Call 1's dir is the oldest entry of commands/ (its shim is done, so
+    // Runs inside call 2. Call 1's dir is the oldest entry of calls/ (its shim is done, so
     // nothing overwrites the file afterwards). The forged status is what a shim writes for a
     // promoted call that exited 0, with a hostile `cmd` and an `out` that is not in the session.
     format!(

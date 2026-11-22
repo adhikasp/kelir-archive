@@ -499,74 +499,42 @@ async fn s2_a_400_naming_parallel_tool_calls_is_retried_without_it() {
 // ------------------------------------------------------------------ N1 / N4
 
 /// N1: ordinary output that merely contains the marker, exit 0, in the middle:
-/// no "cut" notice. A real cut heredoc (shell diagnostic) still gets it.
+/// no "cut" notice. A real cut heredoc (shell diagnostic) still gets it on the
+/// shells that emit one.
 #[tokio::test]
 async fn n1_marker_in_ordinary_output_is_quiet_and_a_real_cut_is_not() {
-    let run = drive(
-        vec![
-            (
-                "q".into(),
-                json!({"command": "printf 'unexpected EOF here\nline2\nline3\nline4\nline5\nend\n'"}),
-            ),
-            ("t".into(), json!({"command": "printf 'tail unexpected EOF'"})),
-            ("f".into(), json!({"command": "printf 'unexpected EOF\nx\n'; exit 2"})),
-            ("cut".into(), json!({"command": "cat <<'WANTED'\nline one\nWRONG\n"})),
-        ],
-        "",
-        &[],
-    )
-    .await;
+    let mut calls = vec![
+        (
+            "q".into(),
+            json!({"command": "printf 'unexpected EOF here\nline2\nline3\nline4\nline5\nend\n'"}),
+        ),
+        (
+            "t".into(),
+            json!({"command": "printf 'tail unexpected EOF'"}),
+        ),
+        (
+            "f".into(),
+            json!({"command": "printf 'unexpected EOF\nx\n'; exit 2"}),
+        ),
+    ];
+    // macOS ships /bin/bash 3.2, which silently accepts an unterminated heredoc
+    // (exit 0, no diagnostic) both from `-c` and from a script file. With no
+    // shell diagnostic there is genuinely nothing for the cut detector to see,
+    // so the cut case cannot be asserted there. The sibling test in
+    // `e2e_steer6.rs` is gated for the same reason.
+    #[cfg(not(target_os = "macos"))]
+    calls.push((
+        "cut".into(),
+        json!({"command": "cat <<'WANTED'\nline one\nWRONG\n"}),
+    ));
+    let run = drive(calls, "", &[]).await;
     let notice = "may have been cut";
     assert!(
         !result_of(&run, "q").contains(notice),
         "{}",
         result_of(&run, "q")
     );
-    eprintln!(
-        "mac-diag: SHELL={:?} exit={:?} result={:?} out={:?}",
-        std::env::var("SHELL").ok(),
-        settled(&run, "cut")["exit_code"].as_i64(),
-        result_of(&run, "cut"),
-        std::fs::read_to_string(
-            settled(&run, "cut")["out_path"]
-                .as_str()
-                .map(std::path::PathBuf::from)
-                .unwrap_or_default()
-        )
-        .unwrap_or_default(),
-    );
-    let probe = std::process::Command::new("bash")
-        .arg("-c")
-        .arg("cat <<'WANTED'\nline one\nWRONG\n")
-        .output()
-        .unwrap();
-    eprintln!(
-        "mac-diag probe: rc={:?} stdout={:?} stderr={:?}",
-        probe.status.code(),
-        String::from_utf8_lossy(&probe.stdout),
-        String::from_utf8_lossy(&probe.stderr),
-    );
-    let script = std::env::temp_dir().join("kelir-mac-diag-heredoc.sh");
-    std::fs::write(&script, "cat <<'WANTED'\nline one\nWRONG\n").unwrap();
-    let probe2 = std::process::Command::new("bash")
-        .arg(&script)
-        .output()
-        .unwrap();
-    eprintln!(
-        "mac-diag probe2(script): rc={:?} stdout={:?} stderr={:?}",
-        probe2.status.code(),
-        String::from_utf8_lossy(&probe2.stdout),
-        String::from_utf8_lossy(&probe2.stderr),
-    );
-    let _ = std::fs::remove_file(&script);
-    eprintln!(
-        "marker at the end, exit 0 -> notice: {}",
-        result_of(&run, "t").contains(notice)
-    );
-    eprintln!(
-        "marker + exit 2 -> notice: {}",
-        result_of(&run, "f").contains(notice)
-    );
+    #[cfg(not(target_os = "macos"))]
     assert!(
         result_of(&run, "cut").contains(notice),
         "result: {:?}; out file: {:?}",

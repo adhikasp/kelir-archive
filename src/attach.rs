@@ -133,36 +133,33 @@ pub fn from_event(event: &LogEvent) -> Vec<UiEvent> {
         EventBody::SessionTitle { title } => {
             out.push(UiEvent::Title(title.clone()));
         }
-        EventBody::Assistant { text, .. } => {
+        EventBody::Assistant { text, usage, .. } => {
             let text = payload_text(text);
             if !text.is_empty() {
                 out.push(UiEvent::Assistant { text });
             }
+            if let Some(usage) = usage {
+                out.push(UiEvent::Usage {
+                    prompt: usage.prompt_tokens,
+                    completion: usage.completion_tokens,
+                    cached: usage.cached_tokens,
+                });
+            }
         }
-        EventBody::Usage {
-            prompt_tokens,
-            completion_tokens,
-            cached_tokens,
-            ..
-        } => out.push(UiEvent::Usage {
-            prompt: *prompt_tokens,
-            completion: *completion_tokens,
-            cached: *cached_tokens,
+        EventBody::StepUsage(usage) => out.push(UiEvent::Usage {
+            prompt: usage.prompt_tokens,
+            completion: usage.completion_tokens,
+            cached: usage.cached_tokens,
         }),
-        EventBody::ToolStarted { name, input, .. } => out.push(UiEvent::ToolStarted {
-            name: name.clone(),
-            input: payload_value(input),
-        }),
-        EventBody::ToolSettled {
-            outcome,
-            exit_code,
-            bytes,
-            lines,
-            out_path,
-            spilled,
-            ..
-        } => {
-            let tail = if *outcome == "ok" && exit_code.unwrap_or(0) == 0 {
+        EventBody::CallStarted(start) if start.kind == "tool" => {
+            out.push(UiEvent::ToolStarted {
+                name: start.info.name.clone(),
+                input: payload_value(&start.info.input),
+            });
+        }
+        EventBody::CallSettled(settle) if settle.kind == "tool" => {
+            let out_path = settle.out_path.as_deref().unwrap_or("");
+            let tail = if settle.outcome == "ok" && settle.exit_code.unwrap_or(0) == 0 {
                 String::new()
             } else {
                 read_tail(out_path, 4096).unwrap_or_default()
@@ -170,13 +167,13 @@ pub fn from_event(event: &LogEvent) -> Vec<UiEvent> {
             out.push(UiEvent::ToolSettled {
                 name: String::new(),
                 input: Value::Null,
-                outcome: outcome.clone(),
-                exit_code: *exit_code,
+                outcome: settle.outcome.clone(),
+                exit_code: settle.exit_code,
                 elapsed_ms: 0,
-                bytes: *bytes,
-                lines: *lines,
-                spilled: *spilled,
-                out_path: out_path.clone(),
+                bytes: settle.bytes.unwrap_or(0),
+                lines: settle.lines.unwrap_or(0),
+                spilled: settle.spilled.unwrap_or(false),
+                out_path: out_path.to_string(),
                 tail,
             });
         }
@@ -210,7 +207,7 @@ pub fn from_event(event: &LogEvent) -> Vec<UiEvent> {
             final_text: payload_text(final_text),
         }),
         EventBody::Error { message, .. } => out.push(UiEvent::Error(message.clone())),
-        EventBody::Warning { message, .. } => out.push(UiEvent::Info(message.clone())),
+        EventBody::Note(note) => out.push(UiEvent::Info(note.text.clone())),
         EventBody::SessionEnded { reason } => {
             out.push(UiEvent::Info(format!("session ended: {reason}")));
         }
@@ -229,13 +226,18 @@ pub fn from_event(event: &LogEvent) -> Vec<UiEvent> {
                 out.push(UiEvent::Info(format!("» {name} ({from}) · {boundary}")));
             }
         }
-        EventBody::BgSettled { bg_id, state, .. } => {
-            out.push(UiEvent::Info(format!("job {bg_id} {state}")));
+        EventBody::CallSettled(settle) if settle.kind == "bg" => {
+            out.push(UiEvent::Info(format!(
+                "job {} {}",
+                settle.id,
+                settle.state.as_deref().unwrap_or(&settle.outcome)
+            )));
         }
-        EventBody::ChildSettled {
-            child_id, outcome, ..
-        } => {
-            out.push(UiEvent::Info(format!("child {child_id} {outcome}")));
+        EventBody::CallSettled(settle) if settle.kind == "child" => {
+            out.push(UiEvent::Info(format!(
+                "child {} {}",
+                settle.id, settle.outcome
+            )));
         }
         // Compaction, gates and retries have no row in the live TUI either.
         _ => {}
@@ -611,16 +613,16 @@ mod tests {
                 reasoning: None,
                 tool_calls: Vec::new(),
                 finish_reason: None,
+                usage: None,
             },
-            EventBody::Usage {
-                step: 1,
+            EventBody::StepUsage(crate::event::Usage {
                 prompt_tokens: 10,
                 completion_tokens: 2,
                 cached_tokens: 1,
                 cache_write_tokens: 0,
                 allowance: None,
                 kind: None,
-            },
+            }),
             EventBody::TurnEnded {
                 outcome: "done".into(),
                 reason: None,

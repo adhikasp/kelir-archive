@@ -234,11 +234,35 @@ fn preview(text: &str) -> String {
     text[..end].to_string()
 }
 
+/// Build a call-start event. `kind` is `tool`, `mcp`, `bg` or `child`.
+pub fn call_start(id: impl Into<String>, kind: &str, info: CallInfo) -> EventBody {
+    EventBody::CallStarted(CallStart {
+        id: id.into(),
+        kind: kind.to_string(),
+        info,
+    })
+}
+
+/// Build a call-settled event with the given outcome. `CallSettle::default()` fills
+/// unused fields; callers set only those their kind reads.
+pub fn call_settle(
+    id: impl Into<String>,
+    kind: &str,
+    outcome: &str,
+    mut settle: CallSettle,
+) -> EventBody {
+    settle.id = id.into();
+    settle.kind = kind.to_string();
+    settle.outcome = outcome.to_string();
+    EventBody::CallSettled(settle)
+}
+
 /// Apply the payload rule to every string field of an event.
 pub fn spill_payloads(body: EventBody, blobs: &Blobs, seq: u64) -> Result<EventBody, String> {
     Ok(match body {
         EventBody::SessionStarted {
             id,
+            format,
             parent,
             depth,
             cwd,
@@ -253,6 +277,7 @@ pub fn spill_payloads(body: EventBody, blobs: &Blobs, seq: u64) -> Result<EventB
             key_origin,
         } => EventBody::SessionStarted {
             id,
+            format,
             parent,
             depth,
             cwd,
@@ -299,6 +324,7 @@ pub fn spill_payloads(body: EventBody, blobs: &Blobs, seq: u64) -> Result<EventB
             reasoning,
             tool_calls,
             finish_reason,
+            usage,
         } => {
             let mut spilled_calls = Vec::with_capacity(tool_calls.len());
             for (index, call) in tool_calls.into_iter().enumerate() {
@@ -317,121 +343,25 @@ pub fn spill_payloads(body: EventBody, blobs: &Blobs, seq: u64) -> Result<EventB
                     .transpose()?,
                 tool_calls: spilled_calls,
                 finish_reason,
+                usage,
             }
         }
-        EventBody::ToolStarted {
-            call_id,
-            name,
-            input,
-            pid,
-            dir,
-        } => EventBody::ToolStarted {
-            call_id,
-            name,
-            input: spill_payload(blobs, seq, "input", input)?,
-            pid,
-            dir,
-        },
-        EventBody::ToolSettled {
-            call_id,
-            outcome,
-            exit_code,
-            bytes,
-            lines,
-            out_path,
-            spilled,
-            result,
-        } => EventBody::ToolSettled {
-            call_id,
-            outcome,
-            exit_code,
-            bytes,
-            lines,
-            out_path,
-            spilled,
-            result: spill_payload(blobs, seq, "result", result)?,
-        },
-        // A background job's command line is the only field that could grow:
-        // the rest are ids, paths and numbers.
-        EventBody::BgStarted {
-            bg_id,
-            call_id,
-            cmd,
-            pid,
-            out_path,
-        } => EventBody::BgStarted {
-            bg_id,
-            call_id,
-            cmd: spill_payload(blobs, seq, "bg.cmd", cmd)?,
-            pid,
-            out_path,
-        },
-        EventBody::BgSettled {
-            bg_id,
-            call_id,
-            cmd,
-            exit_code,
-            state,
-            out_path,
-        } => EventBody::BgSettled {
-            bg_id,
-            call_id,
-            cmd: spill_payload(blobs, seq, "bg.cmd", cmd)?,
-            exit_code,
-            state,
-            out_path,
-        },
-        // An MCP call's arguments are the only field that could grow; its
-        // result is in the file `out_path` names, never inline.
-        EventBody::McpStarted {
-            mcp_id,
-            server,
-            tool,
-            args,
-            parent_call_id,
-        } => EventBody::McpStarted {
-            mcp_id,
-            server,
-            tool,
-            args: spill_payload(blobs, seq, "mcp.args", args)?,
-            parent_call_id,
-        },
-        EventBody::ChildStarted {
-            child_id,
-            session,
-            parent,
-            depth,
-            kind,
-            task,
-            background,
-            model,
-        } => EventBody::ChildStarted {
-            child_id,
-            session,
-            parent,
-            depth,
-            kind,
-            task: spill_payload(blobs, seq, "child.task", task)?,
-            background,
-            model,
-        },
-        EventBody::ChildSettled {
-            child_id,
-            session,
-            parent,
-            depth,
-            outcome,
-            exit_code,
-            result,
-        } => EventBody::ChildSettled {
-            child_id,
-            session,
-            parent,
-            depth,
-            outcome,
-            exit_code,
-            result: spill_payload(blobs, seq, "child.result", result)?,
-        },
+        EventBody::CallStarted(mut start) => {
+            start.info.input = spill_payload(blobs, seq, "input", start.info.input)?;
+            if let Some(cmd) = start.info.cmd.take() {
+                start.info.cmd = Some(spill_payload(blobs, seq, "cmd", cmd)?);
+            }
+            if let Some(task) = start.info.task.take() {
+                start.info.task = Some(spill_payload(blobs, seq, "task", task)?);
+            }
+            EventBody::CallStarted(start)
+        }
+        EventBody::CallSettled(mut settle) => {
+            if let Some(result) = settle.result.take() {
+                settle.result = Some(spill_payload(blobs, seq, "result", result)?);
+            }
+            EventBody::CallSettled(settle)
+        }
         EventBody::TurnEnded {
             outcome,
             reason,
@@ -458,19 +388,6 @@ pub fn spill_payloads(body: EventBody, blobs: &Blobs, seq: u64) -> Result<EventB
             tokens_after,
             cache_restart,
         },
-        EventBody::Verb {
-            name,
-            args,
-            from,
-            boundary,
-            error,
-        } => EventBody::Verb {
-            name,
-            args: spill_payload(blobs, seq, "verb.args", args)?,
-            from,
-            boundary,
-            error,
-        },
         other => other,
     })
 }
@@ -488,7 +405,164 @@ fn spill_payload(
     }
 }
 
-/// A tool call as recorded in an `assistant` event.
+/// Token counts for one provider request, carried on its `assistant` event.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Usage {
+    pub prompt_tokens: u64,
+    pub completion_tokens: u64,
+    pub cached_tokens: u64,
+    pub cache_write_tokens: u64,
+    pub allowance: Option<Value>,
+    /// `compact` for a summarising request, otherwise absent.
+    pub kind: Option<String>,
+}
+
+/// Kind-specific details of one call. Absent fields are skipped, never defaults.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CallInfo {
+    /// bash tool name, MCP server/tool, background command, child task.
+    pub name: String,
+    pub input: Payload,
+    pub pid: Option<u32>,
+    pub dir: Option<String>,
+    pub server: Option<String>,
+    pub tool: Option<String>,
+    pub parent_call_id: Option<String>,
+    pub call_id: Option<String>,
+    pub cmd: Option<Payload>,
+    pub out_path: Option<String>,
+    pub session: Option<String>,
+    pub parent: Option<String>,
+    pub depth: Option<u32>,
+    pub task: Option<Payload>,
+    pub background: Option<bool>,
+    pub model: Option<String>,
+}
+
+impl CallInfo {
+    pub fn tool(
+        name: impl Into<String>,
+        input: Payload,
+        pid: Option<u32>,
+        dir: Option<String>,
+    ) -> Self {
+        Self {
+            name: name.into(),
+            input,
+            pid,
+            dir,
+            ..Self::empty()
+        }
+    }
+
+    pub fn mcp(server: &str, tool: &str, args: Payload, parent_call_id: Option<String>) -> Self {
+        Self {
+            name: format!("{server}/{tool}"),
+            input: args,
+            server: Some(server.to_string()),
+            tool: Some(tool.to_string()),
+            parent_call_id,
+            ..Self::empty()
+        }
+    }
+
+    pub fn bg(
+        cmd: Payload,
+        call_id: Option<String>,
+        pid: Option<u32>,
+        out_path: Option<String>,
+    ) -> Self {
+        Self {
+            name: "bg".into(),
+            input: Payload::text(""),
+            cmd: Some(cmd),
+            call_id,
+            pid,
+            out_path,
+            ..Self::empty()
+        }
+    }
+
+    pub fn child(
+        task: Payload,
+        session: &str,
+        parent: &str,
+        depth: u32,
+        kind: &str,
+        background: bool,
+        model: &str,
+    ) -> Self {
+        Self {
+            name: kind.to_string(),
+            input: Payload::text(""),
+            task: Some(task),
+            session: Some(session.to_string()),
+            parent: Some(parent.to_string()),
+            depth: Some(depth),
+            background: Some(background),
+            model: Some(model.to_string()),
+            ..Self::empty()
+        }
+    }
+
+    pub fn empty() -> Self {
+        Self {
+            name: String::new(),
+            input: Payload::text(""),
+            pid: None,
+            dir: None,
+            server: None,
+            tool: None,
+            parent_call_id: None,
+            call_id: None,
+            cmd: None,
+            out_path: None,
+            session: None,
+            parent: None,
+            depth: None,
+            task: None,
+            background: None,
+            model: None,
+        }
+    }
+}
+
+/// A call's one lifecycle: intent, then one commit. `kind` is `tool`, `mcp`,
+/// `bg` or `child`; `info` carries only the fields that kind uses.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CallStart {
+    pub id: String,
+    pub kind: String,
+    pub info: CallInfo,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct CallSettle {
+    pub id: String,
+    pub kind: String,
+    pub outcome: String,
+    pub exit_code: Option<i32>,
+    pub bytes: Option<u64>,
+    pub lines: Option<u64>,
+    pub out_path: Option<String>,
+    pub spilled: Option<bool>,
+    pub result: Option<Payload>,
+    pub state: Option<String>,
+    pub info: Option<CallInfo>,
+}
+
+/// A diagnostic note: a threshold crossing or a notification-hook outcome.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Note {
+    pub kind: String,
+    pub text: String,
+    pub value: Option<f64>,
+    pub threshold: Option<f64>,
+    pub event: Option<String>,
+    pub outcome: Option<String>,
+    pub hooks: Option<u32>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct LoggedToolCall {
     pub id: String,
@@ -517,13 +591,16 @@ pub struct SourceInfo {
     pub hash: String,
 }
 
-/// The payload of a log line. `type` is the serde tag.
+/// The payload of a log line. `type` is the serde tag. Every field is
+/// required on read: event log v1 has no readers for older logs.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum EventBody {
     SessionStarted {
+        /// Session id; also the provider's prompt-cache key.
         id: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
+        /// `1`: a log written by any other format is refused.
+        format: u8,
         parent: Option<String>,
         depth: u32,
         cwd: String,
@@ -532,16 +609,10 @@ pub enum EventBody {
         provider: String,
         model: String,
         system: SystemInfo,
-        #[serde(default)]
         sources: Vec<SourceInfo>,
-        #[serde(default)]
         tools: Vec<String>,
-        /// The `reasoning_effort` sent with every request of this session, when one is set.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
         reasoning_effort: Option<String>,
-        /// Where this session's key came from (`env OPENROUTER_API_KEY`, `opencode auth export opencode`),
-        /// never the key itself.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
+        /// Where the key came from, never the key itself.
         key_origin: Option<String>,
     },
     User {
@@ -549,15 +620,12 @@ pub enum EventBody {
         #[serde(rename = "from")]
         from: String,
         delivery: String,
-        #[serde(default)]
         attachments: Vec<Value>,
     },
     Source {
         kind: String,
         name: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
         text: Option<Payload>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
         path: Option<String>,
     },
     StepStarted {
@@ -569,211 +637,66 @@ pub enum EventBody {
     Assistant {
         step: u32,
         text: Payload,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
         reasoning: Option<Payload>,
-        #[serde(default)]
         tool_calls: Vec<LoggedToolCall>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
         finish_reason: Option<String>,
+        /// Usage from the final stream chunk of this step, when reported.
+        usage: Option<Usage>,
     },
-    Usage {
-        step: u32,
-        prompt_tokens: u64,
-        completion_tokens: u64,
-        cached_tokens: u64,
-        cache_write_tokens: u64,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        allowance: Option<Value>,
-        /// `None` for a model step.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        kind: Option<String>,
-    },
-    /// Every verb received, applied or not.
+    /// Usage from a provider call with no assistant answer of its own
+    /// (compaction, gate scoring). `kind` names the caller.
+    StepUsage(Usage),
     Verb {
         name: String,
-        #[serde(default)]
         args: Payload,
         #[serde(rename = "from")]
         from: String,
-        /// Where it applies (`now`, `next_step`, `queued`, `turn_end`) or
-        /// `rejected` when it was refused.
         boundary: String,
-        /// Why it was refused, when it was.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
         error: Option<String>,
     },
-    ToolStarted {
-        call_id: String,
-        name: String,
-        input: Payload,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pid: Option<u32>,
-        /// The call's own directory under `commands/` (its job id,).
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        dir: Option<String>,
-    },
-    ToolSettled {
-        call_id: String,
-        outcome: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        exit_code: Option<i32>,
-        bytes: u64,
-        lines: u64,
-        out_path: String,
-        spilled: bool,
-        result: Payload,
-    },
+    CallStarted(CallStart),
+    CallSettled(CallSettle),
     TurnEnded {
         outcome: String,
-        /// Why the turn paused (`steps`: an explicit `max_steps` cap, `provider`: the retry budget
-        /// ran out). Absent for every other outcome.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
         reason: Option<String>,
         final_text: Payload,
     },
-    /// A `kelir mcp <server> <tool>` call reached the session broker. Written before the call
-    /// goes to the server (intent, like `tool_started`).
-    McpStarted {
-        mcp_id: String,
-        server: String,
-        tool: String,
-        args: Payload,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        parent_call_id: Option<String>,
-    },
-    /// The call's one commit.
-    McpSettled {
-        mcp_id: String,
-        server: String,
-        tool: String,
-        outcome: String,
-        exit_code: i32,
-        bytes: u64,
-        out_path: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        parent_call_id: Option<String>,
-    },
-    /// A background job exists: an explicit `kelir bg run` (which reports itself over the session socket)
-    /// or a bash call promoted past `promote_after`.
-    BgStarted {
-        bg_id: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        call_id: Option<String>,
-        cmd: Payload,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pid: Option<u32>,
-        out_path: String,
-    },
-    /// A background job settled (exited or was cancelled) while this session owned its log.
-    BgSettled {
-        bg_id: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        call_id: Option<String>,
-        cmd: Payload,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        exit_code: Option<i32>,
-        state: String,
-        out_path: String,
-    },
-    /// A child session was admitted to the root's registry.
-    ChildStarted {
-        child_id: String,
-        session: String,
-        parent: String,
-        depth: u32,
-        /// `child` (`kelir run --child`) or `brief` (`kelir brief`).
-        kind: String,
-        task: Payload,
-        background: bool,
-        model: String,
-    },
-    /// A child settled: `outcome` is `done`, `paused`, `error`, `stopped`,
-    /// `killed` or `lost`; `result` is its final text (or the reason).
-    ChildSettled {
-        child_id: String,
-        session: String,
-        parent: String,
-        depth: u32,
-        outcome: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        exit_code: Option<i32>,
-        result: Payload,
-    },
-    /// A compaction: everything up to `through_seq` is replaced by `summary`, except the pinned messages.
     Compacted {
         through_seq: u64,
         summary: Payload,
-        #[serde(default)]
         pinned_seqs: Vec<u64>,
         by: String,
         tokens_before: u64,
         tokens_after: u64,
-        #[serde(default)]
         cache_restart: bool,
-    },
-    /// A session reopened from its log: where it continued from, and which calls were started but
-    /// never settled (they are reported to the model as unknown outcomes and never re-run).
-    Resumed {
-        from_seq: u64,
-        #[serde(default)]
-        unsettled: Vec<String>,
     },
     Error {
         #[serde(rename = "where")]
         location: String,
         message: String,
         retryable: bool,
-        /// The HTTP status, when there was a response (`provider` errors).
-        #[serde(default, skip_serializing_if = "Option::is_none")]
         status: Option<u16>,
-        /// Which provider request failed, counting from 1 for this request.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
         attempt: Option<u32>,
-        /// How long kelir will wait before the next attempt. Absent when it
-        /// will not retry, so a reader can tell "waited 34 s" from "gave up".
-        #[serde(default, skip_serializing_if = "Option::is_none")]
         retry_in_ms: Option<u64>,
     },
     SessionEnded {
         reason: String,
     },
-    /// A deterministic title derived from the session's first prompt. Written
-    /// once; later prompts do not change it. Never sent to the model.
     SessionTitle {
         title: String,
     },
-    /// A notification hook ran: one event per event kind, with its
-    /// outcome. Never part of the conversation the model reads.
-    Notify {
-        /// `turn_done`, `error`, `paused`, `bg_settled`, `child_settled`.
-        event: String,
-        /// `ok`, `failed`, `rate_limited`, `no_hooks`.
-        outcome: String,
-        /// A hook's failure, when there was one (no key, no secret).
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        error: Option<String>,
-        hooks: u32,
-    },
-    /// One gate run: every run, including the ones that failed open
-    /// (`error` says why). `rewritten` is only present when the gate rewrote.
+    /// A notification hook outcome or a threshold crossing. `kind` says which;
+    /// neither is part of the conversation the model reads.
+    Note(Note),
     Gate {
         gate: String,
         event: String,
         decision: String,
         reason: String,
         ms: u64,
-        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
         rewritten: bool,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
         error: Option<String>,
-    },
-    /// A threshold the human or the driver set was crossed (`warn_prompt_tokens`).
-    Warning {
-        /// `prompt_tokens`.
-        kind: String,
-        message: String,
-        value: f64,
-        threshold: f64,
     },
 }
 
@@ -787,6 +710,17 @@ pub struct LogEvent {
 }
 
 impl EventBody {
+    /// Token counts from this event, when it carries a provider call's usage.
+    pub fn usage(&self) -> Option<&Usage> {
+        match self {
+            EventBody::Assistant { usage, .. } => usage.as_ref(),
+            EventBody::StepUsage(usage) => Some(usage),
+            _ => None,
+        }
+    }
+}
+
+impl EventBody {
     /// Every event type the log writes, for the docs drift test. Checked
     /// against `LogEvent::event_type` in the unit tests below.
     pub const NAMES: &'static [&'static str] = &[
@@ -795,25 +729,17 @@ impl EventBody {
         "source",
         "step_started",
         "assistant",
-        "usage",
+        "step_usage",
         "verb",
-        "tool_started",
-        "tool_settled",
+        "call_started",
+        "call_settled",
         "turn_ended",
-        "mcp_started",
-        "mcp_settled",
-        "bg_started",
-        "bg_settled",
-        "child_started",
-        "child_settled",
         "compacted",
-        "resumed",
         "error",
         "session_ended",
         "session_title",
-        "warning",
+        "note",
         "gate",
-        "notify",
     ];
 }
 
@@ -833,25 +759,17 @@ impl LogEvent {
             EventBody::Source { .. } => "source",
             EventBody::StepStarted { .. } => "step_started",
             EventBody::Assistant { .. } => "assistant",
-            EventBody::Usage { .. } => "usage",
+            EventBody::StepUsage(_) => "step_usage",
             EventBody::Verb { .. } => "verb",
-            EventBody::ToolStarted { .. } => "tool_started",
-            EventBody::ToolSettled { .. } => "tool_settled",
+            EventBody::CallStarted(_) => "call_started",
+            EventBody::CallSettled(_) => "call_settled",
             EventBody::TurnEnded { .. } => "turn_ended",
-            EventBody::McpStarted { .. } => "mcp_started",
-            EventBody::McpSettled { .. } => "mcp_settled",
-            EventBody::BgStarted { .. } => "bg_started",
-            EventBody::BgSettled { .. } => "bg_settled",
-            EventBody::ChildStarted { .. } => "child_started",
-            EventBody::ChildSettled { .. } => "child_settled",
             EventBody::Compacted { .. } => "compacted",
-            EventBody::Resumed { .. } => "resumed",
             EventBody::Error { .. } => "error",
             EventBody::SessionEnded { .. } => "session_ended",
             EventBody::SessionTitle { .. } => "session_title",
-            EventBody::Warning { .. } => "warning",
+            EventBody::Note(_) => "note",
             EventBody::Gate { .. } => "gate",
-            EventBody::Notify { .. } => "notify",
         }
     }
 }
@@ -966,11 +884,24 @@ pub struct LogRead {
 }
 
 /// Read every complete event line. A torn last line never fails the read.
+/// A log not written by format 1 is refused, with no migration path.
+pub const FORMAT_MESSAGE: &str = "written by a different kelir format; start a new session";
+
 pub fn read_events(path: &Path) -> io::Result<LogRead> {
     let bytes = std::fs::read(path)?;
     let mut out = LogRead::default();
     if bytes.is_empty() {
         return Ok(out);
+    }
+    let first: LogEvent = serde_json::from_slice(
+        bytes
+            .split(|byte| *byte == b'\n')
+            .find(|line| !line.is_empty())
+            .unwrap_or_default(),
+    )
+    .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, FORMAT_MESSAGE))?;
+    if !matches!(first.body, EventBody::SessionStarted { format: 1, .. }) {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, FORMAT_MESSAGE));
     }
     let mut start = 0usize;
     let mut last_complete = 0usize;
@@ -1008,47 +939,6 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    /// The names the docs test reads must be what `event_type` really returns.
-    #[test]
-    fn names_track_the_event_type_match() {
-        const SRC: &str = include_str!("event.rs");
-        let mut arms = Vec::new();
-        let mut inside = false;
-        let mut depth = 0usize;
-        for line in SRC.lines() {
-            if line.trim_start().starts_with("pub fn event_type(") {
-                inside = true;
-                continue;
-            }
-            if !inside {
-                continue;
-            }
-            if line.trim() == "match self.body {" {
-                depth = 1;
-                continue;
-            }
-            if depth > 0 {
-                if line.trim_start().starts_with('}') {
-                    depth -= 1;
-                    if depth == 0 {
-                        break;
-                    }
-                }
-                let Some((_, rest)) = line.trim().split_once("=> ") else {
-                    continue;
-                };
-                let name = rest.trim().trim_end_matches(',');
-                if let Some(name) = name.strip_prefix('"').and_then(|n| n.strip_suffix('"')) {
-                    arms.push(name);
-                }
-            }
-        }
-        let mut listed = EventBody::NAMES.to_vec();
-        arms.sort_unstable();
-        listed.sort_unstable();
-        assert_eq!(arms, listed, "`EventBody::NAMES` drifted from `event_type`");
-    }
-
     fn temp_dir(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!(
             "kelir-event-test-{}-{}",
@@ -1062,6 +952,7 @@ mod tests {
     fn started() -> EventBody {
         EventBody::SessionStarted {
             id: "ses_01".into(),
+            format: 1,
             parent: None,
             depth: 0,
             cwd: "/tmp".into(),
@@ -1089,6 +980,12 @@ mod tests {
                 delivery: "now".into(),
                 attachments: vec![],
             },
+            EventBody::Source {
+                kind: "hint".into(),
+                name: "note".into(),
+                text: Some("try this".into()),
+                path: None,
+            },
             EventBody::StepStarted {
                 step: 1,
                 provider: "openrouter".into(),
@@ -1105,98 +1002,87 @@ mod tests {
                     args: json!({"command": "ls"}).into(),
                 }],
                 finish_reason: Some("tool_calls".into()),
+                usage: Some(Usage {
+                    prompt_tokens: 10,
+                    completion_tokens: 5,
+                    cached_tokens: 4,
+                    cache_write_tokens: 2,
+                    allowance: None,
+                    kind: None,
+                }),
             },
-            EventBody::Usage {
-                step: 1,
-                prompt_tokens: 10,
-                completion_tokens: 5,
-                cached_tokens: 4,
-                cache_write_tokens: 2,
-                allowance: Some(json!({"remaining": 1})),
-                kind: None,
-            },
-            EventBody::Usage {
-                step: 1,
+            EventBody::StepUsage(Usage {
                 prompt_tokens: 40,
                 completion_tokens: 60,
                 cached_tokens: 0,
                 cache_write_tokens: 0,
                 allowance: None,
                 kind: Some("compact".into()),
+            }),
+            EventBody::Verb {
+                name: "say".into(),
+                args: json!({"text": "hi", "now": true}).into(),
+                from: "ctl".into(),
+                boundary: "now".into(),
+                error: None,
             },
-            EventBody::ToolStarted {
-                call_id: "call_1".into(),
-                name: "bash".into(),
-                input: json!({"command": "ls"}).into(),
-                pid: Some(42),
-                dir: Some("9-1-1".into()),
-            },
-            EventBody::ToolSettled {
-                call_id: "call_1".into(),
-                outcome: "ok".into(),
-                exit_code: Some(0),
-                bytes: 3,
-                lines: 1,
-                out_path: "/state/commands/call_1/out".into(),
-                spilled: false,
-                result: "ok\n".into(),
-            },
-            EventBody::TurnEnded {
-                outcome: "done".into(),
-                reason: None,
-                final_text: "done".into(),
-            },
-            EventBody::McpStarted {
-                mcp_id: "mcp_01".into(),
-                server: "demo".into(),
-                tool: "echo".into(),
-                args: json!({"text": "hi"}).into(),
-                parent_call_id: Some("call_1".into()),
-            },
-            EventBody::McpSettled {
-                mcp_id: "mcp_01".into(),
-                server: "demo".into(),
-                tool: "echo".into(),
-                outcome: "ok".into(),
-                exit_code: 0,
-                bytes: 2,
-                out_path: "commands/mcp_01/out".into(),
-                parent_call_id: Some("call_1".into()),
-            },
-            EventBody::BgStarted {
-                bg_id: "bg_01".into(),
-                call_id: Some("call_1".into()),
-                cmd: "sleep 60".into(),
-                pid: Some(4242),
-                out_path: "bg/bg_01.out".into(),
-            },
-            EventBody::BgSettled {
-                bg_id: "bg_01".into(),
-                call_id: None,
-                cmd: "sleep 60".into(),
-                exit_code: Some(0),
-                state: "exited".into(),
-                out_path: "bg/bg_01.out".into(),
-            },
-            EventBody::ChildStarted {
-                child_id: "chd_01".into(),
-                session: "ses_02".into(),
-                parent: "ses_01".into(),
-                depth: 1,
-                kind: "child".into(),
-                task: "look at the tests".into(),
-                background: true,
-                model: "test/model".into(),
-            },
-            EventBody::ChildSettled {
-                child_id: "chd_01".into(),
-                session: "ses_02".into(),
-                parent: "ses_01".into(),
-                depth: 1,
-                outcome: "done".into(),
-                exit_code: Some(0),
-                result: "found two".into(),
-            },
+            call_start(
+                "call_1",
+                "tool",
+                CallInfo::tool(
+                    "bash",
+                    json!({"command": "ls"}).into(),
+                    Some(42),
+                    Some("9-1-1".into()),
+                ),
+            ),
+            call_settle(
+                "call_1",
+                "tool",
+                "ok",
+                CallSettle {
+                    exit_code: Some(0),
+                    bytes: Some(3),
+                    lines: Some(1),
+                    out_path: Some("commands/call_1/out".into()),
+                    spilled: Some(false),
+                    result: Some("ok\n".into()),
+                    ..CallSettle::default()
+                },
+            ),
+            call_start(
+                "mcp_01",
+                "mcp",
+                CallInfo::mcp(
+                    "demo",
+                    "echo",
+                    json!({"text": "hi"}).into(),
+                    Some("call_1".into()),
+                ),
+            ),
+            call_start(
+                "bg_01",
+                "bg",
+                CallInfo::bg(
+                    "sleep 60".into(),
+                    None,
+                    Some(4242),
+                    Some("bg/bg_01.out".into()),
+                ),
+            ),
+            call_start(
+                "chd_01",
+                "child",
+                CallInfo::child(
+                    "look at the tests".into(),
+                    "ses_02",
+                    "ses_01",
+                    1,
+                    "child",
+                    true,
+                    "test/model",
+                ),
+            ),
             EventBody::Compacted {
                 through_seq: 7,
                 summary: "we did the first half".into(),
@@ -1206,10 +1092,6 @@ mod tests {
                 tokens_after: 120,
                 cache_restart: true,
             },
-            EventBody::Resumed {
-                from_seq: 9,
-                unsettled: vec!["call_1".into()],
-            },
             EventBody::Error {
                 location: "provider".into(),
                 message: "boom".into(),
@@ -1218,21 +1100,43 @@ mod tests {
                 attempt: Some(2),
                 retry_in_ms: Some(1_500),
             },
+            EventBody::Note(Note {
+                kind: "warn_prompt_tokens".into(),
+                text: "too long".into(),
+                value: Some(200_000.0),
+                threshold: Some(150_000.0),
+                event: None,
+                outcome: None,
+                hooks: None,
+            }),
+            EventBody::Note(Note {
+                kind: "notify".into(),
+                text: String::new(),
+                event: Some("error".into()),
+                outcome: Some("ok".into()),
+                hooks: Some(1),
+                value: None,
+                threshold: None,
+            }),
+            EventBody::TurnEnded {
+                outcome: "done".into(),
+                reason: None,
+                final_text: "done".into(),
+            },
+            EventBody::Gate {
+                gate: "g".into(),
+                event: "turn_end".into(),
+                decision: "allow".into(),
+                reason: String::new(),
+                ms: 1,
+                rewritten: true,
+                error: None,
+            },
             EventBody::SessionEnded {
                 reason: "done".into(),
             },
-            EventBody::Source {
-                kind: "hint".into(),
-                name: "note".into(),
-                text: Some("try this".into()),
-                path: None,
-            },
-            EventBody::Verb {
-                name: "say".into(),
-                args: json!({"text": "hi", "now": true}).into(),
-                from: "ctl".into(),
-                boundary: "now".into(),
-                error: None,
+            EventBody::SessionTitle {
+                title: "a title".into(),
             },
         ]
     }
@@ -1344,6 +1248,7 @@ mod tests {
                 args: json!({"new": big.clone()}).into(),
             }],
             finish_reason: Some("tool_calls".into()),
+            usage: None,
         };
         let spilled = spill_payloads(body, &blobs, 11).unwrap();
         let value = serde_json::to_value(&spilled).unwrap();

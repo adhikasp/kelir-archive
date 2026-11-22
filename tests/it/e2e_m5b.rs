@@ -526,7 +526,7 @@ async fn memory_is_frozen_into_the_system_and_changes_arrive_at_the_tail() {
         &config,
     )
     .await;
-    live.wait_for("tool_started").await;
+    live.wait_for("call_started").await;
     std::fs::write(notes.join("a.md"), "NOTE-A-EDITED").unwrap();
     std::fs::write(notes.join("b.md"), "NOTE-B-NEW").unwrap();
     live.wait_for("turn_ended").await;
@@ -593,7 +593,7 @@ async fn the_scoring_calls_usage_is_recorded_as_kind_hint() {
     )
     .await;
     assert_eq!(run.code, 0, "{}", run.stderr);
-    let usage = run.events_of("usage");
+    let usage = run.events_of("step_usage");
     let hints: Vec<&Value> = usage
         .iter()
         .copied()
@@ -642,7 +642,7 @@ async fn a_deleted_memory_note_is_told_to_the_model_once() {
         &config,
     )
     .await;
-    live.wait_for("tool_started").await;
+    live.wait_for("call_started").await;
     std::fs::remove_file(notes.join("a.md")).unwrap();
     live.wait_for("turn_ended").await;
     let log = live.log();

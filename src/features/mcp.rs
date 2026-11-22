@@ -128,14 +128,16 @@ impl Mcp {
             .and_then(Value::as_str)
             .map(str::to_string);
         let mcp_id = format!("mcp_{}", ulid::Ulid::generate().to_string().to_lowercase());
-        if let Err(message) = core.record(EventBody::McpStarted {
-            mcp_id: mcp_id.clone(),
-            server: server.clone(),
-            tool: tool.clone(),
-            // The shape only: a tool argument can be a secret.
-            args: Payload::value(crate::mcp::loggable_args(&arguments)),
-            parent_call_id: parent.clone(),
-        }) {
+        if let Err(message) = core.record(crate::event::call_start(
+            &mcp_id,
+            "mcp",
+            crate::event::CallInfo::mcp(
+                &server,
+                &tool,
+                Payload::value(crate::mcp::loggable_args(&arguments)),
+                parent.clone(),
+            ),
+        )) {
             let _ = reply.send(Response::error(message));
             return;
         }
@@ -242,16 +244,23 @@ impl Mcp {
                 });
             }
         }
-        let recorded = core.record(EventBody::McpSettled {
-            mcp_id: id.to_string(),
-            server: pending.server,
-            tool: pending.tool,
-            outcome: output.outcome.clone(),
-            exit_code: output.exit_code,
-            bytes: output.bytes,
-            out_path: output.out_path.clone(),
-            parent_call_id: pending.parent,
-        });
+        let recorded = core.record(crate::event::call_settle(
+            id,
+            "mcp",
+            &output.outcome,
+            crate::event::CallSettle {
+                exit_code: Some(output.exit_code),
+                bytes: Some(output.bytes),
+                out_path: Some(output.out_path.clone()),
+                info: Some(crate::event::CallInfo {
+                    server: Some(pending.server.clone()),
+                    tool: Some(pending.tool.clone()),
+                    parent_call_id: pending.parent.clone(),
+                    ..crate::event::CallInfo::empty()
+                }),
+                ..crate::event::CallSettle::default()
+            },
+        ));
         core.sync();
         let answer = match recorded {
             Ok(_) => Response::ok(

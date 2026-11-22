@@ -51,7 +51,9 @@ impl Session {
             .iter()
             .rev()
             .find_map(|event| match &event.body {
-                EventBody::ToolStarted { call_id, .. } if *call_id == call.call_id => {
+                EventBody::CallStarted(start)
+                    if start.kind == "tool" && start.id == call.call_id =>
+                {
                     Some(event.seq)
                 }
                 _ => None,
@@ -143,12 +145,15 @@ impl Session {
     pub(crate) fn note_warnings(&mut self) {
         let warn = self.warn();
         for warning in self.tally.warnings(warn) {
-            let _ = self.record(EventBody::Warning {
+            let _ = self.record(EventBody::Note(crate::event::Note {
                 kind: warning.kind.to_string(),
-                message: warning.message.clone(),
-                value: warning.value,
-                threshold: warning.threshold,
-            });
+                text: warning.message.clone(),
+                value: Some(warning.value),
+                threshold: Some(warning.threshold),
+                event: None,
+                outcome: None,
+                hooks: None,
+            }));
             self.emit(UiEvent::Info(format!("» warning: {}", warning.message)));
             if !self.out.json && !self.out.tui {
                 eprintln!("kelir: warning: {}", warning.message);
@@ -263,12 +268,15 @@ impl Session {
         );
         if let Some(dispatch) = dispatch {
             let outcome = dispatch.outcome().to_string();
-            let _ = self.record(EventBody::Notify {
-                event: dispatch.kind,
-                outcome,
-                error: dispatch.error,
-                hooks: dispatch.hooks as u32,
-            });
+            let _ = self.record(EventBody::Note(crate::event::Note {
+                kind: "notify".into(),
+                text: dispatch.error.unwrap_or_default(),
+                event: Some(dispatch.kind),
+                outcome: Some(outcome),
+                hooks: Some(dispatch.hooks as u32),
+                value: None,
+                threshold: None,
+            }));
         }
     }
 

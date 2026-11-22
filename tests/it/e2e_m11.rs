@@ -182,7 +182,7 @@ async fn notify_hook_fires_once_on_turn_done() {
         body.contains("turn_done"),
         "the hook saw KELIR_NOTIFY_EVENT (body={body:?}): {body}"
     );
-    let events = run.events_of("notify");
+    let events = run.events_of("note");
     assert_eq!(events.len(), 1, "one notify event in the log");
     assert_eq!(events[0]["event"], "turn_done");
     assert_eq!(events[0]["hooks"], 1);

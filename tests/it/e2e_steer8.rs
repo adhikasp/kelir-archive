@@ -162,11 +162,11 @@ async fn the_prompt_warning_fires_once_per_crossing() {
         session.wait_for("turn_ended").await;
     }
     let log = session.log();
-    let warnings = of_type(&log, "warning");
+    let warnings = of_type(&log, "note");
     assert_eq!(warnings.len(), 2, "{warnings:#?}");
-    assert_eq!(warnings[0]["kind"], "prompt_tokens");
-    assert_eq!(warnings[0]["value"], 500.0);
-    assert_eq!(warnings[1]["value"], 700.0);
+    assert_eq!(warnings[0]["note"]["kind"], "prompt_tokens");
+    assert_eq!(warnings[0]["note"]["value"], 500.0);
+    assert_eq!(warnings[1]["note"]["value"], 700.0);
     for request in mock.requests() {
         assert!(
             !request.body.to_string().contains("warning"),

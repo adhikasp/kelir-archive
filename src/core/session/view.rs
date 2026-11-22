@@ -81,7 +81,8 @@ impl Session {
         }
         let status = crate::bg::observed_in(&dir, candidate);
         let started = self.log.events.iter().any(|event| {
-            matches!(&event.body, EventBody::BgStarted { bg_id, .. } if bg_id == &status.id)
+            matches!(&event.body, EventBody::CallStarted(start)
+                if start.kind == "bg" && start.id == status.id)
         });
         if !started {
             self.record(crate::bg::started_body(&status))?;
@@ -94,7 +95,8 @@ impl Session {
         // replaying a settled status 50 times) finds `bg_settled` here and writes nothing — no
         // second event, no second wake message.
         let settled = self.log.events.iter().any(|event| {
-            matches!(&event.body, EventBody::BgSettled { bg_id, .. } if bg_id == &status.id)
+            matches!(&event.body, EventBody::CallSettled(settle)
+                if settle.kind == "bg" && settle.id == status.id)
         });
         if settled {
             return Ok(false);

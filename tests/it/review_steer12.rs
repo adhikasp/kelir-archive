@@ -68,12 +68,12 @@ fn log_with(commands: &[&str]) -> String {
         seq += 1;
         push(
             serde_json::json!({"seq": seq, "ts": format!("2026-11-20T00:00:{second:02}.6Z"),
-            "type": "tool_started", "call_id": call, "name": "bash", "input": {"command": command}}),
+            "type": "call_started", "call_id": call, "name": "bash", "input": {"command": command}}),
         );
         seq += 1;
         push(
             serde_json::json!({"seq": seq, "ts": format!("2026-11-20T00:00:{second:02}.9Z"),
-            "type": "tool_settled", "call_id": call, "outcome": "ok", "exit_code": 0,
+            "type": "call_settled", "call_id": call, "outcome": "ok", "exit_code": 0,
             "bytes": 1, "lines": 1, "spilled": false, "result": "x"}),
         );
     }

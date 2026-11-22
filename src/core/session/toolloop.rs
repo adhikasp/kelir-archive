@@ -43,25 +43,22 @@ impl Session {
         let calls = &calls[..];
         let mut plan: Vec<(String, ToolCall)> = Vec::with_capacity(calls.len());
         for (index, call) in calls.iter().enumerate() {
-            let started = self.record(EventBody::ToolStarted {
-                call_id: call.id.clone(),
-                name: call.name.clone(),
-                input: Payload::value(call.args.clone()),
-                pid: None,
-                // The call's own directory name: a resume adopts the call's job
-                // id from the log, not from a directory a child could make
-                dir: Some(format!(
-                    "{}-{}-{}",
-                    self.log.writer.next_seq(),
-                    step,
-                    index + 1
-                )),
-            })?;
+            let dir_name = format!("{}-{}-{}", self.log.writer.next_seq(), step, index + 1);
+            self.record(crate::event::call_start(
+                &call.id,
+                "tool",
+                crate::event::CallInfo::tool(
+                    call.name.clone(),
+                    Payload::value(call.args.clone()),
+                    None,
+                    Some(dir_name.clone()),
+                ),
+            ))?;
             self.emit(UiEvent::ToolStarted {
                 name: call.name.clone(),
                 input: call.args.clone(),
             });
-            let dir = format!("{}-{}-{}", started.seq, step, index + 1);
+            let dir = dir_name;
             // The job registry: a call's output dir name is the id its `bg` reports carry, so the
             // session registers it before the shim starts.
             let _ = self.trust.issue_call(&dir, &call.id);
@@ -293,16 +290,20 @@ impl Session {
                         crate::util::truncate_bytes(result, self.cfg.spill_limit.max(1024));
                 }
             }
-            self.record(EventBody::ToolSettled {
-                call_id: call.id.clone(),
-                outcome: outcome.outcome.clone(),
-                exit_code: outcome.exit_code,
-                bytes: outcome.bytes,
-                lines: outcome.lines,
-                out_path: outcome.out_path.clone(),
-                spilled: outcome.spilled,
-                result: outcome.result.clone().into(),
-            })?;
+            self.record(crate::event::call_settle(
+                &call.id,
+                "tool",
+                &outcome.outcome,
+                crate::event::CallSettle {
+                    exit_code: outcome.exit_code,
+                    bytes: Some(outcome.bytes),
+                    lines: Some(outcome.lines),
+                    out_path: Some(outcome.out_path.clone()),
+                    spilled: Some(outcome.spilled),
+                    result: Some(outcome.result.clone().into()),
+                    ..crate::event::CallSettle::default()
+                },
+            ))?;
             // A promoted call became a background job at this instant: a reader of the log should see the job, not
             // have to infer it from the `promoted` outcome.
             if outcome.outcome == "promoted" {

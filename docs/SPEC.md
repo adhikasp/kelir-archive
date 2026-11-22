@@ -44,7 +44,7 @@ that appends an event; the loop applies verbs at named boundaries.
   as `stop`. Background jobs are the exception (they are detached on purpose, below). Picking a
   session up again is `kelir resume <id>`.
 - **A bg job that finishes while its session is not running** is only recorded: its shim writes
-  `bg/<id>.status`, and the next `resume` folds it into the log as `bg_settled`. Nothing wakes a
+  `bg/<id>.status`, and the next `resume` folds it into the log as a `call_settled` with `kind: "bg"`. Nothing wakes a
   stopped session.
 - **Children are separate OS processes** the model starts from `bash` (`kelir run --child`,
   `kelir brief`; there is no spawn tool), each owning its own session dir. They live inside the parent's process group (Unix) or Job Object (Windows), so
@@ -139,28 +139,30 @@ are never inline: the event holds the path.
 
 | type | key fields | notes |
 |---|---|---|
-| `session_started` | `id`, `parent?`, `depth`, `cwd`, `os`, `kelir_version`, `provider`, `model`, `system` (rendered text + hash), `sources[]` (name, path, hash), `tools[]`, `reasoning_effort?`, `key_origin?` | the frozen request prefix is recorded here. `key_origin` names the key's *source* (`env OPENROUTER_API_KEY`, `key_cmd getkey`, `opencode auth export opencode`), never the key |
+The shipped log is **format 1**: `session_started` carries `format: 1`, and any other
+value is refused with "written by a different kelir format; start a new session".
+There are 16 event types; calls of every kind share `call_started`/`call_settled`
+(`kind`: `tool`, `mcp`, `bg`, `child`), usage from a request with no assistant
+event is `step_usage`, and diagnostic notes are `note`.
+
+| `session_started` | `format: 1`, `id`, `parent?`, `depth`, `cwd`, `os`, `kelir_version`, `provider`, `model`, `system` (rendered text + hash), `sources[]` (name, path, hash), `tools[]`, `reasoning_effort?`, `key_origin?` | the frozen request prefix is recorded here. `key_origin` names the key's *source* (`env OPENROUTER_API_KEY`, `key_cmd getkey`, `opencode auth export opencode`), never the key |
 | `user` | `text`, `from` (`tui`, `ctl`, `channel`, `job`, `gate`), `delivery` (`now`, `next`, `later`), `attachments[]` | a human message; also what compaction pins |
 | `source` | `kind` (`hint`, `skill`, `instruction`, `memory`, `attachment`, `channel`), `name`, `text` or `path` | context that arrived after the start; rendered as a message at the tail |
 | `step_started` | `step`, `provider`, `model`, `request_hash` | one per provider request |
-| `assistant` | `step`, `text`, `reasoning?`, `tool_calls[]` (`id`, `name`, `args`), `finish_reason` | |
-| `usage` | `step`, `prompt_tokens`, `completion_tokens`, `cached_tokens`, `cache_write_tokens`, `allowance?` | from the final stream chunk |
-| `tool_started` | `call_id`, `name`, `input`, `pid?`, `dir?` | intent; written before the process starts. `dir` is the call's own `commands/<dir>` name (its job id), so a resume adopts it from the log rather than from a directory |
-| `tool_settled` | `call_id`, `outcome` (`ok`, `error`, `stopped`, `skipped`, `denied`, `disabled`, `promoted`, `unknown`), `exit_code?`, `bytes`, `lines`, `out_path`, `spilled`, `result` | commit; `result` is what the model sees (≤10 KB or the spill notice) |
-| `mcp_started` / `mcp_settled` | `mcp_id`, `server`, `tool`, `args`, `outcome`, `out_path`, `parent_call_id` | a `kelir mcp` call made from inside a bash call |
-| `bg_started` / `bg_settled` | `bg_id`, `call_id`, `cmd`, `pid`, `exit_code?`, `out_path` | `promoted` tool calls and explicit `kelir bg` jobs |
-| `child_started` / `child_settled` | `child_id`, `depth`, `task`, `background`, `outcome`, `result` | the child's own log is in its own dir |
+| `assistant` | `step`, `text`, `reasoning?`, `tool_calls[]` (`id`, `name`, `args`), `finish_reason`, `usage?` | the model's answer; `usage` carries the final stream chunk's token counts |
+| `step_usage` | `step`, `prompt_tokens`, `completion_tokens`, `cached_tokens`, `cache_write_tokens`, `allowance?`, `kind?` | a provider request with no assistant event (compaction, gate scoring) |
+| `call_started` | `id`, `kind`, `info{name?, input?, pid?, dir?, server?, tool?, parent_call_id?, call_id?, cmd?, out_path?, session?, parent?, depth?, task?, background?, model?}` | intent for any call; `dir` is the call's own `commands/<dir>` name, so a resume adopts it from the log |
+| `call_settled` | `id`, `kind`, `outcome`, `exit_code?`, `bytes?`, `lines?`, `out_path?`, `spilled?`, `result?`, `state?`, `info?` | one commit; `result` is what the model sees (≤10 KB or the spill notice) |
 | `verb` | `name`, `args`, `from`, `boundary`, `error?` | every verb received, applied or not; `boundary: "rejected"` is a refusal (a foreign job id, a path outside the session's own `bg/`, an unparsable verb), with `error` saying why |
 | `gate` | `gate`, `event`, `decision`, `reason`, `ms`, `rewritten?`, `error?` | every gate run, including fail-open ones |
 | `compacted` | `through_seq`, `summary`, `pinned_seqs[]`, `by` (`user`, `agent`, `auto`), `tokens_before`, `tokens_after` | the fold replaces everything up to `through_seq` except the pins |
 | `turn_ended` | `outcome` (`done`, `stopped`, `paused`, `error`), `final_text`, `reason?` | `paused` covers two cases, distinguished by `reason`: `steps` (an explicit `max_steps` cap) and `provider` (the retry budget was exhausted). Neither is a failure: `--keep` stays alive and the next message opens a new turn |
-| `error` | `where`, `message`, `retryable`, `status?`, `attempt?`, `retry_in_ms?` | provider errors, broken gates, torn lines. A retryable provider error's `message` is the status and its class (`http 429: rate limited`), never a response body |
-| `resumed` | `from_seq`, `unsettled[]` | `unsettled` lists started-but-unsettled calls |
+| `note` | `kind`, `text`, `value?`, `threshold?`, `event?`, `outcome?`, `hooks?` | threshold warnings, notification-hook outcomes and provider errors; never part of the conversation |
 | `session_ended` | `reason` | |
 
 **Context is always `fold(events.jsonl)`**, the same code path live and on resume. The fold
 renders: the frozen system message from `session_started`; then, in `seq` order, `user`,
-`assistant`, `tool_settled.result` and `source` events as messages; `compacted` replaces its range.
+`assistant`, `call_settled.result` and `source` events as messages; `compacted` replaces its range.
 
 ## Loop and boundaries
 
@@ -206,7 +208,7 @@ Per provider (OpenRouter's caching page read 2026-11-18):
   grows, with `ttl: "1h"` configurable.
 - **Children** get their own session id and cache; `brief` reuses its parent's id, so its
   snapshot prefix hits the parent's cache.
-- **Measured, not assumed:** every `usage` event records `cached_tokens` and `cache_write_tokens`
+- **Measured, not assumed:** every `assistant.usage` and `step_usage` record `cached_tokens` and `cache_write_tokens`
   (`usage.prompt_tokens_details`); `observe` and `kelir ls` show the hit ratio. Anthropic does not
   cache under 512–4,096 tokens (by model), so the first steps of a tiny session missing is
   expected.
@@ -214,7 +216,7 @@ Per provider (OpenRouter's caching page read 2026-11-18):
 ## Durability
 
 - fsync per batch; a crash loses at most the in-flight step.
-- On resume, a `tool_started` with no `tool_settled` is reported to the model as **unknown
+- On resume, a `call_started` with no `call_settled` is reported to the model as **unknown
   outcome and is not re-run** (naive replay re-runs `rm -rf`). The model decides what to check.
 - No workspace snapshots: recovering files is git.
 

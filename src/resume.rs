@@ -33,7 +33,9 @@ pub fn unsettled(events: &[LogEvent]) -> Vec<UnsettledCall> {
                     });
                 }
             }
-            EventBody::ToolStarted { call_id, name, .. } => {
+            EventBody::CallStarted(start) if start.kind == "tool" => {
+                let call_id = &start.id;
+                let name = &start.info.name;
                 match open
                     .iter_mut()
                     .find(|call| call.call_id == *call_id && !call.started)
@@ -46,8 +48,8 @@ pub fn unsettled(events: &[LogEvent]) -> Vec<UnsettledCall> {
                     }),
                 }
             }
-            EventBody::ToolSettled { call_id, .. } => {
-                if let Some(index) = open.iter().position(|call| call.call_id == *call_id) {
+            EventBody::CallSettled(settle) if settle.kind == "tool" => {
+                if let Some(index) = open.iter().position(|call| call.call_id == settle.id) {
                     open.remove(index);
                 }
             }
@@ -73,9 +75,9 @@ pub fn turn_in_flight(events: &[LogEvent]) -> bool {
                 EventBody::User { .. }
                     | EventBody::StepStarted { .. }
                     | EventBody::Assistant { .. }
-                    | EventBody::Usage { .. }
-                    | EventBody::ToolStarted { .. }
-                    | EventBody::ToolSettled { .. }
+                    | EventBody::StepUsage(_)
+                    | EventBody::CallStarted(_)
+                    | EventBody::CallSettled(_)
             )
         })
 }
@@ -184,6 +186,7 @@ mod tests {
                     })
                     .collect(),
                 finish_reason: Some("tool_calls".into()),
+                usage: None,
             },
         )
     }
@@ -191,29 +194,37 @@ mod tests {
     fn started(seq: u64, id: &str) -> LogEvent {
         LogEvent::new(
             seq,
-            EventBody::ToolStarted {
-                call_id: id.into(),
-                name: "bash".into(),
-                input: Payload::value(json!({"command": "ls"})),
-                pid: Some(7),
-                dir: Some("7-1-1".into()),
-            },
+            crate::event::call_start(
+                id.to_string(),
+                "tool",
+                crate::event::CallInfo {
+                    name: "bash".into(),
+                    input: Payload::value(json!({"command": "ls"})),
+                    pid: Some(7),
+                    dir: Some("7-1-1".into()),
+                    ..crate::event::CallInfo::empty()
+                },
+            ),
         )
     }
 
     fn settled(seq: u64, id: &str) -> LogEvent {
         LogEvent::new(
             seq,
-            EventBody::ToolSettled {
-                call_id: id.into(),
-                outcome: "ok".into(),
-                exit_code: Some(0),
-                bytes: 2,
-                lines: 1,
-                out_path: "out".into(),
-                spilled: false,
-                result: "hi".into(),
-            },
+            crate::event::call_settle(
+                id.to_string(),
+                "tool",
+                "ok",
+                crate::event::CallSettle {
+                    exit_code: Some(0),
+                    bytes: Some(2),
+                    lines: Some(1),
+                    out_path: Some("out".into()),
+                    spilled: Some(false),
+                    result: Some("hi".into()),
+                    ..crate::event::CallSettle::default()
+                },
+            ),
         )
     }
 

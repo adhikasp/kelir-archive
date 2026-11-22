@@ -1830,26 +1830,32 @@ fn stop_lost(status: &Status, out: &mut dyn CancelOut) -> u8 {
     1
 }
 
-/// The `bg_started`/`bg_settled` payloads for the log, from a status file.
+/// The `call_started`/`call_settled` payloads for a background job, from a status file.
 pub fn started_body(status: &Status) -> crate::event::EventBody {
-    crate::event::EventBody::BgStarted {
-        bg_id: status.id.clone(),
-        call_id: status.call.clone(),
-        cmd: Payload::text(status.cmd.clone()),
-        pid: status.pid,
-        out_path: status.out.clone(),
-    }
+    crate::event::call_start(
+        &status.id,
+        "bg",
+        crate::event::CallInfo::bg(
+            Payload::text(status.cmd.clone()),
+            status.call.clone(),
+            status.pid,
+            Some(status.out.clone()),
+        ),
+    )
 }
 
 pub fn settled_body(status: &Status) -> crate::event::EventBody {
-    crate::event::EventBody::BgSettled {
-        bg_id: status.id.clone(),
-        call_id: status.call.clone(),
-        cmd: Payload::text(status.cmd.clone()),
-        exit_code: status.exit_code,
-        state: status.state.clone(),
-        out_path: status.out.clone(),
-    }
+    crate::event::call_settle(
+        &status.id,
+        "bg",
+        "exited",
+        crate::event::CallSettle {
+            exit_code: status.exit_code,
+            state: Some(status.state.clone()),
+            out_path: Some(status.out.clone()),
+            ..crate::event::CallSettle::default()
+        },
+    )
 }
 
 #[cfg(test)]
@@ -2261,25 +2267,18 @@ mod tests {
         status.call = Some("call_9".into());
         let started = started_body(&status);
         match &started {
-            crate::event::EventBody::BgStarted {
-                bg_id,
-                call_id,
-                pid,
-                ..
-            } => {
-                assert_eq!(bg_id, "bg_7");
-                assert_eq!(call_id.as_deref(), Some("call_9"));
-                assert_eq!(*pid, Some(4242));
+            crate::event::EventBody::CallStarted(start) => {
+                assert_eq!(start.id, "bg_7");
+                assert_eq!(start.info.call_id.as_deref(), Some("call_9"));
+                assert_eq!(start.info.pid, Some(4242));
             }
             other => panic!("unexpected {other:?}"),
         }
         let settled = settled_body(&status);
         match &settled {
-            crate::event::EventBody::BgSettled {
-                exit_code, state, ..
-            } => {
-                assert_eq!(*exit_code, Some(3));
-                assert_eq!(state, "exited");
+            crate::event::EventBody::CallSettled(settle) => {
+                assert_eq!(settle.exit_code, Some(3));
+                assert_eq!(settle.state.as_deref(), Some("exited"));
             }
             other => panic!("unexpected {other:?}"),
         }

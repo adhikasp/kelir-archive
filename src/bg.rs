@@ -867,7 +867,17 @@ pub async fn shim_main(args: BgShimArgs) -> u8 {
         }
     };
 
-    let out_file = match std::fs::File::create(&args.out) {
+    // Start with an empty output file; both streams then open it in append mode so their writes
+    // interleave in order (see `out_for_err` below).
+    if let Err(error) = std::fs::File::create(&args.out) {
+        fail(
+            &dir,
+            &status,
+            &format!("cannot create the output file: {error}"),
+        );
+        return 1;
+    }
+    let out_file = match std::fs::OpenOptions::new().append(true).open(&args.out) {
         Ok(file) => file,
         Err(error) => {
             fail(

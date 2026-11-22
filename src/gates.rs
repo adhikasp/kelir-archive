@@ -188,8 +188,10 @@ pub mod reap {
     /// macOS: one `ps axww -E` gives both pids and their environments.
     #[cfg(target_os = "macos")]
     fn marked_pids(needle: &str) -> std::collections::BTreeSet<u32> {
+        // BSD `ps` lists the environment with the `e` keyword; `-E` is a GNU spelling and
+        // silently prints no environment on macOS, so token-marked descendants were invisible.
         let Ok(output) = crate::sys::runner::std_command_name("ps")
-            .args(["axww", "-E", "-o", "pid=,command="])
+            .args(["axww", "e", "-o", "pid=,command="])
             .output()
         else {
             return std::collections::BTreeSet::new();

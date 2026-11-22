@@ -1,0 +1,31 @@
+name: mac-diag
+
+on:
+  workflow_dispatch:
+
+jobs:
+  diag:
+    runs-on: macos-latest
+    steps:
+      - name: Shell and heredoc diagnostic
+        shell: bash
+        run: |
+          echo "SHELL=$SHELL"
+          echo "bash=$(command -v bash) $(bash --version | head -1)"
+          echo "sh=$(command -v sh)"
+          echo '--- exact command via bash -c argument ---'
+          bash -c "printf 'unexpected EOF here\nline2\n'" 2>&1 || true
+          echo '--- cut heredoc via bash -c argument (stderr separated) ---'
+          bash -c "cat <<'WANTED'
+          line one
+          WRONG
+          " 2>&1 || true
+          echo '--- cut heredoc via bash script file ---'
+          printf 'cat <<%s\nline one\nWRONG\n' "'WANTED'" > /tmp/kelir-diag.sh
+          bash /tmp/kelir-diag.sh 2>&1 || true
+          echo '--- cut heredoc via sh script file ---'
+          sh /tmp/kelir-diag.sh 2>&1 || true
+          echo '--- ps env flag variants ---'
+          ps axww -E -o pid=,command= 2>&1 | head -2
+          ps axww e -o pid=,command= 2>&1 | head -2
+          ps axwwe -o pid=,command= 2>&1 | head -2

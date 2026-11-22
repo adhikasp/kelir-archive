@@ -15,15 +15,15 @@ kelir format; start a new session" rather than guessing at renamed fields. There
 is no compatibility reader: a log from a different version is not read.
 
 Format 1 has 16 event types. Calls of every kind share `call_started` /
-`call_settled`, distinguished by `call.kind` (`tool`, `mcp`, `bg`, `child`);
-per-call details live in the `call` object. Usage from a provider request that
-has no assistant event (compaction, a gate-scoring call) is a `step_usage`
-event. `error`, `notify` and threshold warnings share `note`, distinguished by
+`call_settled`, distinguished by top-level `kind` (`tool`, `mcp`, `bg`, `child`);
+per-call details live in `info`. Usage from a provider request that has no
+assistant event (compaction, a gate-scoring call) is a `step_usage` event.
+Threshold warnings and notification outcomes are both `note`, distinguished by
 `note.kind`.
 
 **Context is always `fold(events.jsonl)`**, the same code path live and on
 resume: `src/fold.rs` renders the frozen system message, then `user`,
-`assistant`, `tool_settled.result` and `source` events in `seq` order, with
+`assistant`, `call_settled.result` and `source` events in `seq` order, with
 `compacted` replacing its range.
 
 ## Types
@@ -38,13 +38,11 @@ resume: `src/fold.rs` renders the frozen system message, then `user`,
 | `step_usage` | `step`, `prompt_tokens`, `completion_tokens`, `cached_tokens`, `cache_write_tokens`, `allowance?`, `kind?` | a provider request with no assistant event: `kind: "compact"` for summarising, `kind: "hint"` for the gate scorer's own call |
 | `verb` | `name`, `args`, `from`, `boundary`, `error?` | every verb received, applied or not (`boundary: "rejected"` for a refusal) |
 | `turn_ended` | `outcome`, `reason?`, `final_text` | the end of a turn; `reason` distinguishes `steps` from `provider` pausing |
-| `call_started` | `id`, `kind` (`tool`, `mcp`, `bg`, `child`), `info{name?, input?, pid?, dir?, server?, tool?, parent_call_id?, call_id?, cmd?, out_path?, session?, parent?, depth?, task?, background?, model?}` | intent for a tool, MCP, background or child call, written before it starts; absent `info` fields are not serialised. MCP `input` is the arguments' shape (keys kept, string values replaced by `<string, N bytes>`), never their values |
-| `call_settled` | `id`, `kind`, `outcome`, `exit_code?`, `bytes?`, `lines?`, `out_path?`, `spilled?`, `result?`, `state?`, `info?` | the call's one commit; `outcome` includes `ok`, `error`, `stopped`, `skipped`, `denied`, `disabled`, `promoted`, `timeout`, `unavailable`, `unknown`, `done`, `paused`, `killed`, `lost`; `result` is what the model sees; for MCP and bg calls the result is in the file `out_path` names |
-
+| `call_started` | `id`, `kind` (`tool`, `mcp`, `bg`, `child`), `info{name, input?, dir?, session?, parent?, depth?, background?, model?}` | intent for a tool, MCP, background or child call, written before it starts; absent `info` fields are not serialised. MCP `input` is the arguments' shape (keys kept, string values replaced by `<string, N bytes>`), never their values |
+| `call_settled` | `id`, `kind`, `outcome`, `exit_code?`, `bytes?`, `lines?`, `out_path?`, `spilled?`, `result?`, `state?` | the call's one commit; `outcome` includes `ok`, `error`, `stopped`, `skipped`, `denied`, `disabled`, `promoted`, `timeout`, `unavailable`, `unknown`, `done`, `paused`, `killed`, `lost`; `result` is what the model sees; MCP and bg calls record their whole output in the file `out_path` names |
 | `gate` | `gate`, `event`, `decision`, `reason`, `ms`, `rewritten?`, `error?` | every gate run, including the ones that failed open (`error` says why: crash, timeout, garbage) |
-| `note` | `note.kind`, `note.text`, `note.value?`, `note.event?`, `note.hooks?` | a threshold crossing (`warn_prompt_tokens`) or a notification hook outcome (`notify`); never part of the conversation the model reads |
+| `note` | `kind`, `text` | a threshold crossing (`warn_prompt_tokens`) or a notification hook outcome (`notify`, text names the hook event); never part of the conversation the model reads |
 | `compacted` | `through_seq`, `summary`, `pinned_seqs[]`, `by`, `tokens_before`, `tokens_after`, `cache_restart` | a compaction; the fold replaces everything up to `through_seq` except the pins |
-
 | `session_ended` | `reason` | the end of the session |
 | `session_title` | `title` | the first human prompt, as a deterministic one-line label (no model call) |
 

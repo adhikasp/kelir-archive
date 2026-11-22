@@ -370,7 +370,7 @@ impl Registry {
                         kind: info.name.clone(),
                         background: info.background.unwrap_or(false),
                         task: info
-                            .task
+                            .input
                             .as_ref()
                             .and_then(Payload::inline_str)
                             .unwrap_or("")
@@ -1004,7 +1004,7 @@ mod tests {
                         background: Some(true),
                         model: Some("m".into()),
                         name: KIND_CHILD.into(),
-                        task: Some("t".into()),
+                        input: Some("t".into()),
                         ..crate::event::CallInfo::default()
                     },
                 ),
@@ -1019,12 +1019,6 @@ mod tests {
                 crate::event::CallSettle {
                     exit_code: Some(0),
                     result: Some("ok".into()),
-                    info: Some(crate::event::CallInfo {
-                        session: Some("ses_a".into()),
-                        parent: Some("root".into()),
-                        depth: Some(1),
-                        ..crate::event::CallInfo::default()
-                    }),
                     ..crate::event::CallSettle::default()
                 },
             ),

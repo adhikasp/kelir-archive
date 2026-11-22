@@ -11,8 +11,8 @@ ids, reviewer verdicts) is in `docs/PROGRESS.md`.
 
 - The event log is format 1. `session_started` carries `format: 1` and a reader
   refuses a log written in another format ("written by a different kelir format;
-  start a new session"); there is no compatibility reader. The 26-type vocabulary
-  becomes 16 types: `usage` folds into `assistant.usage` (with `step_usage` for
+  start a new session"); there is no compatibility reader. The 16-type vocabulary
+  (down from 24): `usage` folds into `assistant.usage` (with `step_usage` for
   requests that have no assistant event, such as compaction and gate scoring);
   `tool_started`, `tool_settled`, `mcp_started`, `mcp_settled`, `bg_started`,
   `bg_settled`, `child_started` and `child_settled` become `call_started` and

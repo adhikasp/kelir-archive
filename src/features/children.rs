@@ -516,17 +516,9 @@ impl Session {
             &entry.child_id,
             "child",
             outcome,
-            crate::event::CallSettle {
-                exit_code,
-                result: Some(Payload::text(result)),
-                info: Some(crate::event::CallInfo {
-                    session: Some(entry.session.clone()),
-                    parent: Some(entry.parent.clone()),
-                    depth: Some(entry.depth),
-                    ..crate::event::CallInfo::default()
-                }),
-                ..crate::event::CallSettle::default()
-            },
+            crate::event::CallSettle::default()
+                .exit_code(exit_code)
+                .result(Payload::text(result)),
         );
         if self.record(body).is_ok() {
             self.sync();
@@ -571,17 +563,9 @@ impl Session {
                 &note.child_id,
                 "child",
                 &note.outcome,
-                crate::event::CallSettle {
-                    exit_code: note.exit_code,
-                    result: Some(Payload::text(note.result.clone())),
-                    info: Some(crate::event::CallInfo {
-                        session: Some(note.session.clone()),
-                        parent: Some(note.parent.clone()),
-                        depth: Some(note.depth),
-                        ..crate::event::CallInfo::default()
-                    }),
-                    ..crate::event::CallSettle::default()
-                },
+                crate::event::CallSettle::default()
+                    .exit_code(note.exit_code)
+                    .result(Payload::text(note.result.clone())),
             ))?;
             self.notify("child_settled", &note.child_id);
         }

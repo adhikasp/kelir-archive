@@ -143,9 +143,6 @@ impl Session {
             let _ = self.record(EventBody::Note(crate::event::Note {
                 kind: warning.kind.to_string(),
                 text: warning.message.clone(),
-                value: Some(warning.value),
-                event: None,
-                hooks: None,
             }));
             self.emit(UiEvent::Info(format!("» warning: {}", warning.message)));
             if !self.out.json && !self.out.tui {
@@ -260,12 +257,12 @@ impl Session {
             detail,
         );
         if let Some(dispatch) = dispatch {
+            let detail = dispatch
+                .error
+                .unwrap_or_else(|| format!("{} hook(s) fired", dispatch.hooks));
             let _ = self.record(EventBody::Note(crate::event::Note {
                 kind: "notify".into(),
-                text: dispatch.error.unwrap_or_default(),
-                event: Some(dispatch.kind),
-                value: None,
-                hooks: Some(dispatch.hooks as u32),
+                text: format!("{}: {detail}", dispatch.kind),
             }));
         }
     }

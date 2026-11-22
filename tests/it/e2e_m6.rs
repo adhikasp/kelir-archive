@@ -430,18 +430,15 @@ async fn a_call_inside_a_bash_call_is_logged_between_its_start_and_settle() {
     assert!(a < b && b < c && c < d, "{kinds:?}");
 
     let started = run.one_call("call_started", "mcp");
-    assert_eq!(started["info"]["server"], "demo");
-    assert_eq!(started["info"]["tool"], "echo");
+    assert_eq!(started["info"]["name"], "demo/echo");
     assert_eq!(
         started["info"]["input"],
         json!({"text": "<string, 14 bytes>"})
     );
-    assert_eq!(started["info"]["parent_call_id"], "call_m");
     let settled = run.one_call("call_settled", "mcp");
     assert_eq!(settled["id"], started["id"]);
     assert_eq!(settled["outcome"], "ok");
     assert_eq!(settled["exit_code"], 0);
-    assert_eq!(settled["info"]["parent_call_id"], "call_m");
     let out_path = settled["out_path"].as_str().unwrap();
     assert!(
         out_path.contains("commands"),

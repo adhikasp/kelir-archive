@@ -904,14 +904,7 @@ mod tests {
                 crate::event::call_start(
                     "bg_1",
                     "bg",
-                    crate::event::CallInfo {
-                        name: "bg".into(),
-                        call_id: Some("call_1".into()),
-                        cmd: Some("sleep 60".into()),
-                        pid: Some(7),
-                        out_path: Some("bg/bg_1.out".into()),
-                        ..crate::event::CallInfo::default()
-                    },
+                    crate::event::CallInfo::named("bg", "sleep 60".into()),
                 ),
             ),
             LogEvent::new(

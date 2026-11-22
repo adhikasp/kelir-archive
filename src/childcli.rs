@@ -417,6 +417,17 @@ pub async fn ls(args: LsArgs) -> u8 {
         let Ok(read) = crate::event::read_events(&dir.join("events.jsonl")) else {
             continue;
         };
+        let started: std::collections::HashMap<String, String> = read
+            .events
+            .iter()
+            .filter_map(|event| match &event.body {
+                EventBody::CallStarted(start) if start.kind == "child" => Some((
+                    start.id.clone(),
+                    start.info.session.clone().unwrap_or_default(),
+                )),
+                _ => None,
+            })
+            .collect();
         let ended = matches!(
             read.events.last().map(|event| &event.body),
             Some(EventBody::SessionEnded { .. })
@@ -424,12 +435,9 @@ pub async fn ls(args: LsArgs) -> u8 {
         for event in &read.events {
             if let EventBody::CallSettled(settle) = &event.body
                 && settle.kind == "child"
-                && let Some(info) = &settle.info
+                && let Some(session) = started.get(&settle.id)
             {
-                settled.push((
-                    info.session.clone().unwrap_or_default(),
-                    settle.outcome.clone(),
-                ));
+                settled.push((session.clone(), settle.outcome.clone()));
             }
         }
         let alive = !ended && ipc::connect(&dir, id).await.is_ok();

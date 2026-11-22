@@ -29,7 +29,7 @@ options:
 The metrics (one row per session, then a total):
 
   steps            model calls (`step_started` events; one request each)
-  tool_calls       tool calls issued (`tool_started` events)
+  tool_calls       tool calls issued (`call_started{kind:"tool"}` events)
   calls/step       tool calls per step: 1.0 is a single-call trajectory
   read_calls       calls that only read: every command in the call is one of
                    sed/grep/cat/ls/head/tail/rg/wc/find/Get-Content/... (or a
@@ -37,7 +37,7 @@ The metrics (one row per session, then a total):
                    once, and any non-read command in the call makes it not a read
                    call, which is the rule the prompt asks the model to follow.
   model_min        sum of (assistant.ts - step_started.ts): generation time
-  tool_min         union of (tool_started.ts -> tool_settled.ts), so calls that
+  tool_min         union of (call_started.ts -> call_settled.ts), so calls that
                    ran concurrently are not counted twice
   big_steps        steps with >= --big-tokens completion tokens
   big_cheap        of those, steps whose every tool call was a read call

@@ -48,7 +48,7 @@ impl Session {
                 "tool",
                 crate::event::CallInfo {
                     name: call.name.clone(),
-                    input: Payload::value(call.args.clone()),
+                    input: Some(Payload::value(call.args.clone())),
                     dir: Some(dir_name.clone()),
                     ..crate::event::CallInfo::default()
                 },
@@ -293,15 +293,13 @@ impl Session {
                 &call.id,
                 "tool",
                 &outcome.outcome,
-                crate::event::CallSettle {
-                    exit_code: outcome.exit_code,
-                    bytes: Some(outcome.bytes),
-                    lines: Some(outcome.lines),
-                    out_path: Some(outcome.out_path.clone()),
-                    spilled: Some(outcome.spilled),
-                    result: Some(outcome.result.clone().into()),
-                    ..crate::event::CallSettle::default()
-                },
+                crate::event::CallSettle::default()
+                    .exit_code(outcome.exit_code)
+                    .bytes(outcome.bytes)
+                    .lines(outcome.lines)
+                    .out_path(&outcome.out_path)
+                    .spilled(outcome.spilled)
+                    .result(outcome.result.clone().into()),
             ))?;
             // A promoted call became a background job at this instant: a reader of the log should see the job, not
             // have to infer it from the `promoted` outcome.

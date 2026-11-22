@@ -273,11 +273,13 @@ B: {:?}",
             .iter()
             .all(|event| event["outcome"] == "done")
     );
-    assert!(
-        settled_in_root
+    let child_starts = calls_of(&root, "call_started", "child");
+    assert!(settled_in_root.iter().any(|event| {
+        child_starts
             .iter()
-            .any(|event| event["info"]["session"] == b_id.as_str() && event["result"] == "B result")
-    );
+            .any(|start| start["id"] == event["id"] && start["info"]["session"] == b_id.as_str())
+            && event["result"] == "B result"
+    }));
     // The middle agent also keeps its own child's pair (it is the parent).
     assert_eq!(calls_of(&a, "call_started", "child").len(), 1);
     assert_eq!(calls_of(&a, "call_settled", "child").len(), 1);
@@ -1282,7 +1284,12 @@ async fn a_resumed_root_settles_the_children_it_cannot_reach_as_lost() {
     let settled = calls_of(&log, "call_settled", "child");
     assert_eq!(settled.len(), 1, "{settled:?}");
     assert_eq!(settled[0]["outcome"], "lost");
-    assert_eq!(settled[0]["info"]["session"], list[0]["session"]);
+    let started = calls_of(&log, "call_started", "child");
+    let start = started
+        .iter()
+        .find(|event| event["id"] == settled[0]["id"])
+        .expect("the child this resume settled");
+    assert_eq!(start["info"]["session"], list[0]["session"]);
     gate.notify_waiters();
 }
 
@@ -1434,9 +1441,14 @@ async fn only_the_root_writes_the_herdr_status_and_a_long_answer_settles() {
     // request line carries) and the middle agent's whole tool result.
     let settled = calls_of(&root, "call_settled", "child");
     assert_eq!(settled.len(), 2, "{settled:?}");
+    let child_starts = calls_of(&root, "call_started", "child");
     let deep = settled
         .iter()
-        .find(|event| event["info"]["session"] == b_id.as_str())
+        .find(|event| {
+            child_starts.iter().any(|start| {
+                start["id"] == event["id"] && start["info"]["session"] == b_id.as_str()
+            })
+        })
         .unwrap();
     assert_eq!(deep["outcome"], "done");
     let (_, a) = family.session_for("CHILD-A");

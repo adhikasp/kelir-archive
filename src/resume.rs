@@ -197,8 +197,7 @@ mod tests {
                 "tool",
                 crate::event::CallInfo {
                     name: "bash".into(),
-                    input: Payload::value(json!({"command": "ls"})),
-                    pid: Some(7),
+                    input: Some(json!({"command": "ls"}).into()),
                     dir: Some("7-1-1".into()),
                     ..crate::event::CallInfo::default()
                 },

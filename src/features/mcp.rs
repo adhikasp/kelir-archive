@@ -17,9 +17,6 @@ use crate::ipc::{Incoming, Request, Response};
 
 struct McpPending {
     reply: oneshot::Sender<Response>,
-    server: String,
-    tool: String,
-    parent: Option<String>,
 }
 
 /// The core operations the MCP feature needs. `Session` implements this; the feature
@@ -118,10 +115,6 @@ impl Mcp {
         }
         let arguments = args.get("args").cloned().unwrap_or_else(|| json!({}));
         let envelope = args.get("envelope").and_then(Value::as_bool) == Some(true);
-        let parent = args
-            .get("parent_call_id")
-            .and_then(Value::as_str)
-            .map(str::to_string);
         let mcp_id = format!("mcp_{}", ulid::Ulid::generate().to_string().to_lowercase());
         if let Err(message) = core.record(crate::event::call_start(
             &mcp_id,
@@ -130,22 +123,13 @@ impl Mcp {
                 &server,
                 &tool,
                 Payload::value(crate::mcp::loggable_args(&arguments)),
-                parent.clone(),
             ),
         )) {
             let _ = reply.send(Response::error(message));
             return;
         }
         core.sync();
-        self.pending.insert(
-            mcp_id.clone(),
-            McpPending {
-                reply,
-                server: server.clone(),
-                tool: tool.clone(),
-                parent,
-            },
-        );
+        self.pending.insert(mcp_id.clone(), McpPending { reply });
         let Some(inbox) = core.inbox() else {
             let output = crate::mcp::CallOutput::failed(
                 crate::mcp::render::EXIT_UNAVAILABLE,
@@ -242,18 +226,10 @@ impl Mcp {
             id,
             "mcp",
             &output.outcome,
-            crate::event::CallSettle {
-                exit_code: Some(output.exit_code),
-                bytes: Some(output.bytes),
-                out_path: Some(output.out_path.clone()),
-                info: Some(crate::event::CallInfo {
-                    server: Some(pending.server.clone()),
-                    tool: Some(pending.tool.clone()),
-                    parent_call_id: pending.parent.clone(),
-                    ..crate::event::CallInfo::default()
-                }),
-                ..crate::event::CallSettle::default()
-            },
+            crate::event::CallSettle::default()
+                .exit_code(Some(output.exit_code))
+                .bytes(output.bytes)
+                .out_path(&output.out_path),
         ));
         core.sync();
         let answer = match recorded {

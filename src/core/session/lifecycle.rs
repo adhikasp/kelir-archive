@@ -237,15 +237,11 @@ impl Session {
                 &call.call_id,
                 "tool",
                 "unknown",
-                crate::event::CallSettle {
-                    exit_code: None,
-                    bytes: Some(bytes),
-                    lines: Some(lines),
-                    out_path: Some(out_path),
-                    spilled: Some(false),
-                    result: Some(Payload::text(result)),
-                    ..crate::event::CallSettle::default()
-                },
+                crate::event::CallSettle::default()
+                    .bytes(bytes)
+                    .lines(lines)
+                    .out_path(out_path)
+                    .result(Payload::text(result)),
             ))?;
             unknown += 1;
         }
@@ -260,7 +256,7 @@ impl Session {
                 _ => None,
             })
             .collect();
-        let orphans: Vec<(String, crate::event::CallInfo)> = self
+        let orphans: Vec<String> = self
             .log
             .events
             .iter()
@@ -268,23 +264,18 @@ impl Session {
                 EventBody::CallStarted(start)
                     if start.kind == "mcp" && !settled.contains(&start.id) =>
                 {
-                    Some((start.id.clone(), start.info.clone()))
+                    Some(start.id.clone())
                 }
                 _ => None,
             })
             .collect();
-        for (mcp_id, info) in orphans {
+        for mcp_id in orphans {
             self.record(crate::event::call_settle(
                 mcp_id,
                 "mcp",
                 "unknown",
-                crate::event::CallSettle {
-                    exit_code: Some(crate::mcp::render::EXIT_TIMEOUT),
-                    bytes: Some(0),
-                    out_path: Some(String::new()),
-                    info: Some(info),
-                    ..crate::event::CallSettle::default()
-                },
+                crate::event::CallSettle::default()
+                    .exit_code(Some(crate::mcp::render::EXIT_TIMEOUT)),
             ))?;
             unknown += 1;
         }

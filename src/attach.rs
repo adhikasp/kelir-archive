@@ -154,28 +154,24 @@ pub fn from_event(event: &LogEvent) -> Vec<UiEvent> {
         EventBody::CallStarted(start) if start.kind == "tool" => {
             out.push(UiEvent::ToolStarted {
                 name: start.info.name.clone(),
-                input: payload_value(&start.info.input),
+                input: start
+                    .info
+                    .input
+                    .as_ref()
+                    .map(payload_value)
+                    .unwrap_or(Value::Null),
             });
         }
-        EventBody::CallSettled(settle) if settle.kind == "tool" => {
-            let out_path = settle.out_path.as_deref().unwrap_or("");
-            let tail = if settle.outcome == "ok" && settle.exit_code.unwrap_or(0) == 0 {
-                String::new()
-            } else {
-                read_tail(out_path, 4096).unwrap_or_default()
-            };
-            out.push(UiEvent::ToolSettled {
-                name: String::new(),
-                input: Value::Null,
-                outcome: settle.outcome.clone(),
-                exit_code: settle.exit_code,
-                elapsed_ms: 0,
-                bytes: settle.bytes.unwrap_or(0),
-                lines: settle.lines.unwrap_or(0),
-                spilled: settle.spilled.unwrap_or(false),
-                out_path: out_path.to_string(),
-                tail,
-            });
+        EventBody::CallSettled(settle) => {
+            let detail = settle
+                .state
+                .as_deref()
+                .or(settle.exit_code.map(|_| "exited"))
+                .unwrap_or(&settle.outcome);
+            out.push(UiEvent::Info(format!(
+                "{} {} {}",
+                settle.kind, settle.id, detail
+            )));
         }
         EventBody::User { text, from, .. } => {
             let text = payload_text(text);
@@ -226,19 +222,6 @@ pub fn from_event(event: &LogEvent) -> Vec<UiEvent> {
                 out.push(UiEvent::Info(format!("» {name} ({from}) · {boundary}")));
             }
         }
-        EventBody::CallSettled(settle) if settle.kind == "bg" => {
-            out.push(UiEvent::Info(format!(
-                "job {} {}",
-                settle.id,
-                settle.state.as_deref().unwrap_or(&settle.outcome)
-            )));
-        }
-        EventBody::CallSettled(settle) if settle.kind == "child" => {
-            out.push(UiEvent::Info(format!(
-                "child {} {}",
-                settle.id, settle.outcome
-            )));
-        }
         // Compaction, gates and retries have no row in the live TUI either.
         _ => {}
     }
@@ -260,15 +243,6 @@ fn payload_value(value: &crate::event::Payload) -> Value {
             serde_json::json!({"path": reference.path, "bytes": reference.bytes})
         }
     }
-}
-
-fn read_tail(path: &str, max: usize) -> Option<String> {
-    if path.is_empty() {
-        return None;
-    }
-    let text = crate::tui::read_tail(std::path::Path::new(path), max).ok()?;
-    let line = crate::tui::last_line(&text);
-    (!line.is_empty()).then_some(line)
 }
 
 /// Parse one line into a log event. Bad lines are skipped, never half-applied.

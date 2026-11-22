@@ -249,12 +249,62 @@ pub fn call_settle(
     id: impl Into<String>,
     kind: &str,
     outcome: &str,
-    mut settle: CallSettle,
+    settle: CallSettle,
 ) -> EventBody {
-    settle.id = id.into();
-    settle.kind = kind.to_string();
-    settle.outcome = outcome.to_string();
-    EventBody::CallSettled(settle)
+    EventBody::CallSettled(CallSettle {
+        id: id.into(),
+        kind: kind.to_string(),
+        outcome: outcome.to_string(),
+        ..settle
+    })
+}
+
+impl CallInfo {
+    /// A call whose payload is its command or tool arguments.
+    pub fn named(name: impl Into<String>, input: Payload) -> Self {
+        Self {
+            name: name.into(),
+            input: Some(input),
+            ..Self::default()
+        }
+    }
+
+    pub fn bg(cmd: Payload) -> Self {
+        Self {
+            name: "bg".into(),
+            cmd: Some(cmd),
+            ..Self::default()
+        }
+    }
+
+    pub fn mcp(server: &str, tool: &str, args: Payload) -> Self {
+        Self {
+            name: format!("{server}/{tool}"),
+            input: Some(args),
+            ..Self::default()
+        }
+    }
+
+    pub fn child(
+        task: Payload,
+        session: &str,
+        parent: &str,
+        depth: u32,
+        kind: &str,
+        background: bool,
+        model: &str,
+    ) -> Self {
+        Self {
+            name: kind.to_string(),
+            input: Some(task),
+            session: Some(session.to_string()),
+            parent: Some(parent.to_string()),
+            depth: Some(depth),
+            background: Some(background),
+            model: Some(model.to_string()),
+            ..Self::default()
+        }
+    }
 }
 
 /// Apply the payload rule to every string field of an event.
@@ -347,12 +397,8 @@ pub fn spill_payloads(body: EventBody, blobs: &Blobs, seq: u64) -> Result<EventB
             }
         }
         EventBody::CallStarted(mut start) => {
-            start.info.input = spill_payload(blobs, seq, "input", start.info.input)?;
-            if let Some(cmd) = start.info.cmd.take() {
-                start.info.cmd = Some(spill_payload(blobs, seq, "cmd", cmd)?);
-            }
-            if let Some(task) = start.info.task.take() {
-                start.info.task = Some(spill_payload(blobs, seq, "task", task)?);
+            if let Some(input) = start.info.input.take() {
+                start.info.input = Some(spill_payload(blobs, seq, "input", input)?);
             }
             EventBody::CallStarted(start)
         }
@@ -419,107 +465,98 @@ pub struct Usage {
     pub kind: Option<String>,
 }
 
-/// Kind-specific details of one call. Absent fields are skipped, never defaults.
+/// The payload of one call event. Every field is read by fold, resume, a feature
+/// or the viewer; nothing is carried for an older log format.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct CallInfo {
-    /// bash tool name, MCP server/tool, background command, child task.
+    /// bash tool name, MCP `server/tool`, background command name, child kind.
     pub name: String,
-    pub input: Payload,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub pid: Option<u32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub dir: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub server: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub parent_call_id: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub call_id: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// Tool arguments, MCP arguments or a child task.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub input: Option<Payload>,
+    /// A background job's command line.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub cmd: Option<Payload>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub out_path: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// The per-call directory a bash tool wrote into.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dir: Option<String>,
+    /// Child session id, and its parent session id.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub session: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub parent: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// Child nesting depth.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub depth: Option<u32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub task: Option<Payload>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// Whether a child runs in the background.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub background: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// The model a child was started with.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
-}
-
-impl CallInfo {
-    pub fn mcp(server: &str, tool: &str, args: Payload, parent_call_id: Option<String>) -> Self {
-        Self {
-            name: format!("{server}/{tool}"),
-            input: args,
-            server: Some(server.to_string()),
-            tool: Some(tool.to_string()),
-            parent_call_id,
-            ..Self::default()
-        }
-    }
-
-    pub fn child(
-        task: Payload,
-        session: &str,
-        parent: &str,
-        depth: u32,
-        kind: &str,
-        background: bool,
-        model: &str,
-    ) -> Self {
-        Self {
-            name: kind.to_string(),
-            input: Payload::text(""),
-            task: Some(task),
-            session: Some(session.to_string()),
-            parent: Some(parent.to_string()),
-            depth: Some(depth),
-            background: Some(background),
-            model: Some(model.to_string()),
-            ..Self::default()
-        }
-    }
 }
 
 /// A call's one lifecycle: intent, then one commit. `kind` is `tool`, `mcp`,
 /// `bg` or `child`; `info` carries only the fields that kind uses.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct CallStart {
     pub id: String,
     pub kind: String,
     pub info: CallInfo,
 }
 
+/// The settlement of a call. Only fields a reader uses are present; the fields
+/// a kind does not write are absent from the log rather than null.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct CallSettle {
     pub id: String,
     pub kind: String,
     pub outcome: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub exit_code: Option<i32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub bytes: Option<u64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub lines: Option<u64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub out_path: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub spilled: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub result: Option<Payload>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub state: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub info: Option<CallInfo>,
+}
+
+impl CallSettle {
+    pub fn exit_code(mut self, value: Option<i32>) -> Self {
+        self.exit_code = value;
+        self
+    }
+    pub fn bytes(mut self, value: u64) -> Self {
+        self.bytes = Some(value);
+        self
+    }
+    pub fn lines(mut self, value: u64) -> Self {
+        self.lines = Some(value);
+        self
+    }
+    pub fn out_path(mut self, value: impl Into<String>) -> Self {
+        self.out_path = Some(value.into());
+        self
+    }
+    pub fn spilled(mut self, value: bool) -> Self {
+        self.spilled = Some(value);
+        self
+    }
+    pub fn result(mut self, value: Payload) -> Self {
+        self.result = Some(value);
+        self
+    }
+    pub fn state(mut self, value: impl Into<String>) -> Self {
+        self.state = Some(value.into());
+        self
+    }
 }
 
 /// A diagnostic note: a threshold crossing or a notification-hook outcome.
@@ -527,12 +564,6 @@ pub struct CallSettle {
 pub struct Note {
     pub kind: String,
     pub text: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub value: Option<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub event: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub hooks: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -713,8 +744,7 @@ impl EventBody {
 }
 
 impl EventBody {
-    /// Every event type the log writes, for the docs drift test. Checked
-    /// against `LogEvent::event_type` in the unit tests below.
+    /// Every event type the log writes, for the docs drift test.
     pub const NAMES: &'static [&'static str] = &[
         "session_started",
         "user",
@@ -1035,8 +1065,7 @@ mod tests {
                 "tool",
                 CallInfo {
                     name: "bash".into(),
-                    input: json!({"command": "ls"}).into(),
-                    pid: Some(42),
+                    input: Some(json!({"command": "ls"}).into()),
                     dir: Some("9-1-1".into()),
                     ..CallInfo::default()
                 },
@@ -1058,24 +1087,9 @@ mod tests {
             call_start(
                 "mcp_01",
                 "mcp",
-                CallInfo::mcp(
-                    "demo",
-                    "echo",
-                    json!({"text": "hi"}).into(),
-                    Some("call_1".into()),
-                ),
+                CallInfo::mcp("demo", "echo", json!({"text": "hi"}).into()),
             ),
-            call_start(
-                "bg_01",
-                "bg",
-                CallInfo {
-                    name: "bg".into(),
-                    cmd: Some("sleep 60".into()),
-                    pid: Some(4242),
-                    out_path: Some("bg/bg_01.out".into()),
-                    ..CallInfo::default()
-                },
-            ),
+            call_start("bg_01", "bg", CallInfo::named("bg", "sleep 60".into())),
             call_start(
                 "chd_01",
                 "child",
@@ -1109,16 +1123,10 @@ mod tests {
             EventBody::Note(Note {
                 kind: "warn_prompt_tokens".into(),
                 text: "too long".into(),
-                value: Some(200_000.0),
-                event: None,
-                hooks: None,
             }),
             EventBody::Note(Note {
                 kind: "notify".into(),
-                text: String::new(),
-                value: None,
-                event: Some("error".into()),
-                hooks: Some(1),
+                text: "turn_done: 1 hook(s) fired".into(),
             }),
             EventBody::TurnEnded {
                 outcome: "done".into(),
@@ -1141,6 +1149,46 @@ mod tests {
                 title: "a title".into(),
             },
         ]
+    }
+
+    #[test]
+    fn names_track_the_event_types_samples_write() {
+        let mut seen: Vec<_> = samples()
+            .iter()
+            .map(|body| LogEvent::new(1, body.clone()).event_type())
+            .collect();
+        seen.sort_unstable();
+        seen.dedup();
+        let mut names = EventBody::NAMES.to_vec();
+        names.sort_unstable();
+        assert_eq!(seen, names);
+    }
+
+    #[test]
+    fn read_events_refuses_a_log_from_another_format() {
+        let dir = temp_dir("format");
+        let path = dir.join("events.jsonl");
+        let mut first = serde_json::to_value(LogEvent::new(1, started())).unwrap();
+        first["format"] = json!(2);
+        std::fs::write(&path, format!("{first}\n")).unwrap();
+        let error = read_events(&path).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+        assert!(error.to_string().contains(FORMAT_MESSAGE));
+
+        let user = serde_json::to_string(&LogEvent::new(
+            1,
+            EventBody::User {
+                text: "hi".into(),
+                from: "cli".into(),
+                delivery: "now".into(),
+                attachments: vec![],
+            },
+        ))
+        .unwrap();
+        std::fs::write(&path, format!("{user}\n")).unwrap();
+        let error = read_events(&path).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+        assert!(error.to_string().contains(FORMAT_MESSAGE));
     }
 
     #[test]

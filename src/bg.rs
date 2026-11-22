@@ -751,7 +751,7 @@ pub fn wake_text(status: &Status) -> String {
         }
     }
     text.push_str(&format!(
-        "read it with `kelir bg out {}`; the log records it as `bg_settled`",
+        "read it with `kelir bg out {}`; the log records it as `call_settled{{kind:\"bg\"}}`",
         status.id
     ));
     text
@@ -1833,14 +1833,7 @@ pub fn started_body(status: &Status) -> crate::event::EventBody {
     crate::event::call_start(
         &status.id,
         "bg",
-        crate::event::CallInfo {
-            name: "bg".into(),
-            cmd: Some(Payload::text(status.cmd.clone())),
-            call_id: status.call.clone(),
-            pid: status.pid,
-            out_path: Some(status.out.clone()),
-            ..crate::event::CallInfo::default()
-        },
+        crate::event::CallInfo::bg(Payload::text(status.cmd.clone())),
     )
 }
 
@@ -1849,12 +1842,10 @@ pub fn settled_body(status: &Status) -> crate::event::EventBody {
         &status.id,
         "bg",
         "exited",
-        crate::event::CallSettle {
-            exit_code: status.exit_code,
-            state: Some(status.state.clone()),
-            out_path: Some(status.out.clone()),
-            ..crate::event::CallSettle::default()
-        },
+        crate::event::CallSettle::default()
+            .exit_code(status.exit_code)
+            .state(&status.state)
+            .out_path(&status.out),
     )
 }
 
@@ -2269,8 +2260,10 @@ mod tests {
         match &started {
             crate::event::EventBody::CallStarted(start) => {
                 assert_eq!(start.id, "bg_7");
-                assert_eq!(start.info.call_id.as_deref(), Some("call_9"));
-                assert_eq!(start.info.pid, Some(4242));
+                assert_eq!(
+                    start.info.cmd.as_ref().and_then(Payload::inline_str),
+                    Some("sleep 60")
+                );
             }
             other => panic!("unexpected {other:?}"),
         }

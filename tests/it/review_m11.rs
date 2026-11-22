@@ -363,7 +363,7 @@ async fn r5_a_settled_bg_job_fires_its_notify_hook() {
     ])
     .await;
     let mut live = LiveSession::start(&mock, &["run", "--keep", "--json", "go"], &config).await;
-    let settled = live.wait_for("call_settled").await;
+    let settled = live.wait_for_call("call_settled", "bg").await;
     assert_eq!(settled["state"], "exited", "{settled}");
     let started = Instant::now();
     while !marker.exists() && started.elapsed() < Duration::from_secs(8) {
@@ -380,10 +380,7 @@ async fn r5_a_settled_bg_job_fires_its_notify_hook() {
         1,
         "exactly one notify event for the settled job: {notify_events:?}"
     );
-    assert_eq!(
-        notify_events[0]["event"], "call_settled",
-        "{notify_events:?}"
-    );
+    assert_eq!(notify_events[0]["event"], "bg_settled", "{notify_events:?}");
     let (code, _stderr) = live.end().await;
     assert_eq!(code, 0, "session exited badly");
     assert!(fired, "bg_settled produced no notify event");
@@ -411,16 +408,13 @@ async fn r9_a_settled_job_and_its_turn_notify_once_each() {
     ])
     .await;
     let mut live = LiveSession::start(&mock, &["run", "--keep", "--json", "go"], config).await;
-    let settled = live.wait_for("call_settled").await;
+    let settled = live.wait_for_call("call_settled", "bg").await;
     assert_eq!(settled["state"], "exited", "{settled}");
     let started = Instant::now();
     let (bg, turn, done_turns) = loop {
         let log = live.log();
         let events: Vec<_> = log.iter().filter(|e| e["type"] == "note").collect();
-        let bg = events
-            .iter()
-            .filter(|e| e["event"] == "call_settled")
-            .count();
+        let bg = events.iter().filter(|e| e["event"] == "bg_settled").count();
         let turn = events.iter().filter(|e| e["event"] == "turn_done").count();
         let done_turns = log
             .iter()
@@ -497,7 +491,7 @@ async fn r6_a_failed_turn_fires_its_notify_hook() {
     }
     assert!(marker.exists(), "error notification never fired");
     assert_eq!(run.events_of("note").len(), 1, "one notify event");
-    assert_eq!(run.events_of("note")[0]["note"]["event"], "error");
+    assert_eq!(run.events_of("note")[0]["event"], "error");
 }
 
 /// A turn paused at an explicit step cap must fire `paused`.

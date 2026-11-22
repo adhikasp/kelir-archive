@@ -603,11 +603,10 @@ async fn the_scoring_calls_usage_is_recorded_as_kind_hint() {
     assert_eq!(hints[0]["prompt_tokens"], 50);
     assert_eq!(hints[0]["completion_tokens"], 70);
     assert!(hints[0].get("cost_source").is_none(), "removed event field");
+    let main = run.one_event("assistant");
     assert!(
-        usage
-            .iter()
-            .any(|e| e.get("kind").is_none() || e["kind"].is_null()),
-        "the main step still has its own usage: {usage:?}"
+        main["usage"].is_object(),
+        "the main step still has its own usage: {main:?}"
     );
 }
 

@@ -556,10 +556,15 @@ pub struct CallSettle {
 pub struct Note {
     pub kind: String,
     pub text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub value: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub threshold: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub event: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub outcome: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hooks: Option<u32>,
 }
 
@@ -694,7 +699,7 @@ pub enum EventBody {
         decision: String,
         reason: String,
         ms: u64,
-        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         rewritten: bool,
         error: Option<String>,
     },

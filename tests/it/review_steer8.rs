@@ -17,7 +17,7 @@ fn sized_turn(text: &str, prompt: u64) -> Vec<Value> {
 }
 
 fn warnings(log: &[Value]) -> Vec<&Value> {
-    log.iter().filter(|e| e["type"] == "warning").collect()
+    log.iter().filter(|e| e["type"] == "note").collect()
 }
 
 async fn status(session: &LiveSession) -> Value {

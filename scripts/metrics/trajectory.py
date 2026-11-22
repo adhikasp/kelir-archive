@@ -434,11 +434,12 @@ class Session:
         for event in self.of_type("step_started"):
             steps.setdefault(event.get("step"), parse_ts(event.get("ts")))
         assistants = self.of_type("assistant")
-        # A `usage` with a `kind` is a compaction's own request, not a step.
+        # Token counts ride on `assistant`; a bare `step_usage` is a request
+        # with no assistant answer (compaction or gate scoring).
         usage = {
-            event.get("step"): event
-            for event in self.of_type("usage")
-            if not event.get("kind")
+            event.get("step"): event.get("usage")
+            for event in assistants
+            if isinstance(event.get("usage"), dict)
         }
 
         model_seconds = 0.0
@@ -454,10 +455,12 @@ class Session:
 
         started_at = {}
         intervals = []
-        for event in self.of_type("tool_started"):
-            started_at[event.get("call_id")] = parse_ts(event.get("ts"))
-        for event in self.of_type("tool_settled"):
-            began = started_at.get(event.get("call_id"))
+        for event in self.of_type("call_started"):
+            if event.get("kind") == "tool":
+                started_at[event.get("id")] = parse_ts(event.get("ts"))
+        for event in self.of_type("call_settled"):
+            if event.get("kind") == "tool":
+                began = started_at.get(event.get("id"))
             ended = parse_ts(event.get("ts"))
             if began is not None and ended is not None:
                 intervals.append((began, ended))
@@ -465,9 +468,10 @@ class Session:
 
         calls = sum(len(event.get("tool_calls") or []) for event in assistants)
         commands = {}
-        for event in self.of_type("tool_started"):
-            if event.get("name") == "bash":
-                commands[event.get("call_id")] = (event.get("input") or {}).get(
+        for event in self.of_type("call_started"):
+            info = event.get("info") or {}
+            if event.get("kind") == "tool" and info.get("name") == "bash":
+                commands[event.get("id")] = (info.get("input") or {}).get(
                     "command", ""
                 )
         read_calls = sum(1 for command in commands.values() if is_read_call(command))

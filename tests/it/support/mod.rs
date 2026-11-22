@@ -990,6 +990,16 @@ impl LiveSession {
     }
 
     /// Read until an event of this type arrives (never looks backwards).
+    /// Wait for a call event of a given kind (`tool`, `bg`, `mcp`, `child`).
+    pub async fn wait_for_call(&mut self, event_type: &str, kind: &str) -> Value {
+        loop {
+            let event = self.wait_for(event_type).await;
+            if event["kind"] == kind {
+                return event;
+            }
+        }
+    }
+
     pub async fn wait_for(&mut self, event_type: &str) -> Value {
         loop {
             let event = self.next_event().await;

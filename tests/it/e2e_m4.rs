@@ -162,9 +162,9 @@ async fn a_call_past_the_limit_is_promoted_and_wakes_the_model_when_it_settles()
 
     let started = live.wait_for("call_started").await;
     assert_eq!(started["id"], id.as_str(), "{started}");
-    assert_eq!(started["id"], "call_p", "{started}");
+
     assert!(
-        text_of(&started, "cmd").contains("sleep 2"),
+        text_of(&started["info"], "cmd").contains("sleep 2"),
         "the job's command line is not in the log: {started}"
     );
 
@@ -296,7 +296,10 @@ async fn a_promoted_job_survives_a_killed_session_and_resume_folds_it_in() {
         .await;
     assert_eq!(resumed.code, 0, "{}\n{}", resumed.stdout, resumed.stderr);
     let log = sandbox.log(&session_id);
-    let settled_events = events_of(&log, "call_settled");
+    let settled_events: Vec<_> = events_of(&log, "call_settled")
+        .into_iter()
+        .filter(|event| event["kind"] == "bg")
+        .collect();
     assert_eq!(settled_events.len(), 1, "{log:?}");
     assert_eq!(settled_events[0]["id"], id.as_str());
     assert_eq!(settled_events[0]["exit_code"], 0);
@@ -354,7 +357,7 @@ async fn a_job_started_inside_a_call_is_recorded_and_wakes_the_model() {
 
     let started = live.wait_for("call_started").await;
     assert_eq!(started["id"], id.as_str(), "{started}");
-    assert_eq!(started["id"], "call_bg", "{started}");
+
     live.wait_for("turn_ended").await;
 
     let settled_event = live.wait_for("call_settled").await;
@@ -416,7 +419,7 @@ async fn a_client_cannot_fabricate_a_background_job() {
         !live
             .log()
             .iter()
-            .any(|event| event["type"] == "call_started"),
+            .any(|event| event["type"] == "call_started" && event["kind"] == "bg"),
         "a fabricated job reached the log"
     );
     let (code, stderr) = live.end().await;

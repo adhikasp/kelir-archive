@@ -16,8 +16,10 @@ core.
 `config.toml` is the only config file: the machine layer, then the nearest project
 `.kelir/config.toml`, with the project winning per key. Keys are grouped by feature
 (`[compaction]`, `[retry]`, `[children]`, `[channel]`, `[notify]`, `[mcp.servers.<name>]`,
-`[providers.<name>]`). Every table has `deny_unknown_fields`; an unread key is an
+`[providers.<name>]`). Every typed table has `deny_unknown_fields`; an unread key is an
 ordinary unknown-key error, and there is no compatibility reader for another format.
+`[notify]` is the one exception: its dynamic hook names are validated by the reader
+with the same ordinary error wording.
 MCP servers live in `[mcp.servers.<name>]`, and test-only environment switches use
 one `KELIR_TEST_*` prefix. See `docs/reference/config.md` and `docs/reference/env.md`.
 

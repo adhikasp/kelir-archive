@@ -442,3 +442,37 @@ and `kelir run --warp`
     );
     assert_eq!(found[2].2, vec!["--warp".to_string()]);
 }
+
+/// Flat config names retired by P4B. A doc that still teaches one of these is
+/// describing a surface `config.rs` now rejects, so the generated reference and
+/// the spec must use the grouped spellings.
+#[test]
+fn generated_reference_has_no_retired_flat_config_names() {
+    let stale = [
+        "max_child_depth",
+        "ctx_est_base",
+        "ctx_est_per_msg",
+        "ctx_est_per_tool_result",
+        "ctx_est_tool_result_cap",
+        "mcp_start_timeout_ms",
+        "channel_spool_limit",
+        "retry_base_ms",
+        "retry_cap_ms",
+        "retry_max_wait",
+        "retry_max_attempts",
+        "bg_process_cleanup_timeout_ms",
+    ];
+    let docs: Vec<(&str, &str)> = TOPICS
+        .iter()
+        .map(|topic| (topic.name, topic.body))
+        .chain([("SPEC", SPEC)])
+        .collect();
+    for name in stale {
+        for (doc, body) in &docs {
+            assert!(
+                !body.contains(name),
+                "{doc} still teaches the retired flat config name {name}"
+            );
+        }
+    }
+}

@@ -395,13 +395,19 @@ impl Client {
 
 /// Shell wrapper for Unix servers: a watcher in the server's process group polls the session's pid and
 /// kills the group (server, its children, itself) once the session is gone or the server has exited.
+///
+/// POSIX sh has no `/proc`, and the shell builtin `kill` differs across macOS/GNU (`--` and `-s`
+/// with a negative pgid are not uniformly accepted). Use `ps` for liveness (the same tool the
+/// process probes use on macOS) and prefer `/bin/kill` — BSD and GNU both accept `-KILL -<pgid>`
+/// there — with the POSIX builtin as a fallback.
 #[cfg(unix)]
 const UNIX_GUARD: &str = concat!(
-    // A zombie counts as gone (a parent that was killed but not yet reaped).
-    "alive() { kill -0 $1 2>/dev/null || return 1; read -r l </proc/$1/stat 2>/dev/null; ",
-    "case $l in *\") Z \"*) return 1;; esac; return 0; }; ",
+    "alive() { kill -0 $1 2>/dev/null || return 1; ",
+    "ps -o stat= -p $1 2>/dev/null | grep -qv '^Z' || return 1; return 0; }; ",
+    "killgroup() { if [ -x /bin/kill ]; then /bin/kill -KILL -$1 2>/dev/null; ",
+    "else kill -KILL -$1 2>/dev/null; fi; }; ",
     "g=$$; p=$PPID; ( while alive $p && alive $g; do sleep 1; done; ",
-    "kill -s KILL -- -$g ) </dev/null >/dev/null 2>&1 & exec \"$@\""
+    "killgroup $g ) </dev/null >/dev/null 2>&1 & exec \"$@\""
 );
 
 /// Does `command` name something to run? (`sh` would only say "not found" and

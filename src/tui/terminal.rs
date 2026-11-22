@@ -3,6 +3,7 @@
 //! entered here and all left here, on a clean exit, an error or a panic.
 
 use std::io::Write;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use ratatui::crossterm::event::{Event, KeyEventKind};
@@ -18,39 +19,29 @@ use crate::theme::Theme;
 const KEY_POLL: Duration = Duration::from_millis(30);
 
 /// Restores the terminal on every exit path, including a panic between the
-/// setup and the loop. Dropping it twice is harmless: crossterm's leave is
-/// idempotent for our purposes.
-pub struct RestoreGuard {
-    active: bool,
-}
+/// setup and the loop. Crossterm's teardown sequences are idempotent, so a
+/// normal exit and a panic hook may both run it.
+pub struct RestoreGuard;
 
 impl RestoreGuard {
     pub fn new() -> Self {
-        Self { active: true }
-    }
-
-    pub fn disarm(&mut self) {
-        self.active = false;
+        Self
     }
 }
-
-use std::sync::atomic::{AtomicBool, Ordering};
-
-/// Set by the panic hook so the Drop guard doesn't restore twice after the
-/// panic message.
-static PANIC_RESTORED: AtomicBool = AtomicBool::new(false);
 
 impl Drop for RestoreGuard {
     fn drop(&mut self) {
-        if self.active {
-            restore();
-        }
+        restore();
     }
 }
 
+/// Set by whichever exit path restores first, so a panic hook and the Drop
+/// guard never emit the teardown twice.
+static RESTORED: AtomicBool = AtomicBool::new(false);
+
 /// Leave the alternate screen, raw mode, paste and kitty keyboard mode.
 pub fn restore() {
-    if PANIC_RESTORED.swap(true, Ordering::AcqRel) {
+    if RESTORED.swap(true, Ordering::AcqRel) {
         return;
     }
     let mut stdout = std::io::stdout();

@@ -27,8 +27,8 @@ pub use view::{
 };
 
 /// What the session tells the UI. One direction only: the UI never reaches
-/// into the session. The next PR folds the log-backed variants into
-/// `View::Log`; this PR keeps the vocabulary the session already sends.
+/// into the session. Every variant names a fact the session already knows; the
+/// view owns no event vocabulary of its own.
 #[derive(Debug, Clone)]
 pub enum UiEvent {
     TurnStarted {
@@ -201,6 +201,7 @@ pub struct Tui {
     keys: mpsc::UnboundedReceiver<Event>,
     tick: Option<Instant>,
     last_paint: Option<Instant>,
+    #[expect(dead_code, reason = "held for its Drop, not read")]
     guard: terminal::RestoreGuard,
 }
 
@@ -302,9 +303,8 @@ impl Tui {
                 }
             }
             Event::Paste(text) => self.app.paste(&text),
-            // The full screen is re-rendered from the app's source entries on
-            // the next frame; ratatui's backend handles the terminal resize.
-            Event::Resize(_, _) => self.app.rewrap(),
+            // ratatui's backend resizes on the next draw; `set_size` in
+            // `render` is the single resize path (it preserves scroll).
             _ => {}
         }
     }
@@ -350,7 +350,6 @@ impl Tui {
         }
         let _ = stdout.flush();
         terminal::restore();
-        self.guard.disarm();
     }
 }
 

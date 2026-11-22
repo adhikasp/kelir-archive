@@ -180,29 +180,41 @@ impl App {
         std::mem::take(&mut self.status_records)
     }
 
-    /// The view is owned now: a resize rebuilds every row from its entry.
+    /// The view is owned now: a resize rebuilds every row from its entry and
+    /// keeps the reader where they were. The first visible row is mapped from
+    /// the old row count to the new one, so a wider (shorter) window neither
+    /// clears a deliberate scroll nor leaves a stale absolute top.
     pub fn set_size(&mut self, width: usize, height: usize) {
         let width = width.max(1);
         if self.width == width && self.height == height {
             return;
         }
-        let followed = self.at_bottom(usize::MAX, width);
-        let old_rows = self.cached_rows.len();
+        let max = self
+            .cached_rows
+            .len()
+            .saturating_sub(self.viewport_height());
+        let followed = self.scroll.is_none();
+        let first = if followed {
+            None
+        } else {
+            Some(self.scroll.unwrap_or(0).min(max))
+        };
         self.width = width;
         self.height = height;
         self.rewrap();
-        // Keep the same logical position (the first visible row's entry), not
-        // the same numeric row: a narrower width produces more rows.
-        if !followed {
-            if let Some(top) = self.scroll
-                && old_rows > 0
-            {
-                let entry = top.min(old_rows - 1);
-                let fraction = entry as f64 / old_rows as f64;
-                self.scroll = Some((fraction * self.cached_rows.len() as f64) as usize);
-            }
-        } else {
-            self.scroll = None;
+        if let Some(top) = first {
+            let new_max = self
+                .cached_rows
+                .len()
+                .saturating_sub(self.viewport_height());
+            // Keep the same fraction of the transcript visible, not the same
+            // numeric row: a narrower width produces more rows.
+            let fraction = if max == 0 {
+                0.0
+            } else {
+                top as f64 / max as f64
+            };
+            self.scroll = Some((fraction * new_max as f64) as usize);
         }
     }
 
@@ -218,8 +230,10 @@ impl App {
         self.taken_rows = taken.min(self.cached_rows.len());
     }
     fn append(&mut self, entry: Entry) {
-        if self.at_bottom(usize::MAX, self.width) {
+        let was_scrolled_away = self.scroll.is_some() && !self.at_bottom(usize::MAX, self.height);
+        if !was_scrolled_away {
             self.scroll = None;
+            self.pending_new = 0;
         } else {
             self.pending_new += view::entry_lines(self, &entry, self.width).len();
         }

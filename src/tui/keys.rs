@@ -58,8 +58,8 @@ pub fn translate(key: KeyEvent) -> Option<Press> {
         KeyCode::Char('l') if ctrl => Some(Press::Redraw),
         KeyCode::Char('j') if ctrl => Some(Press::Edit(Key::Newline)),
         KeyCode::Char('k') if ctrl => Some(Press::Edit(Key::KillToEnd)),
-        KeyCode::Char('u') if ctrl && !alt => Some(Press::PageUp),
-        KeyCode::Char('d') if ctrl && !alt => Some(Press::PageDown),
+        KeyCode::Char('u') if ctrl && !alt => Some(Press::Edit(Key::Clear)),
+        KeyCode::Char('d') if ctrl && !alt => Some(Press::Edit(Key::KillNextWord)),
         KeyCode::Char('y') if ctrl && shift => Some(Press::DumpTranscript),
         KeyCode::Char('y') if ctrl => Some(Press::CopyLast),
         // Ctrl-Backspace arrives as raw 0x08 in a legacy terminal, which

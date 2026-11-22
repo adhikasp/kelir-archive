@@ -25,6 +25,7 @@ printf '{{"id":"%s","state":"exited","exit_code":0,"started":"2026-01-01T00:00:0
 fn forged_in_log(log: &[Value]) -> (bool, bool) {
     let event = log.iter().any(|event| {
         (event["type"] == "call_started" || event["type"] == "call_settled")
+            && event["kind"] == "bg"
             && event["id"].as_str().is_some()
     });
     let wake = log.iter().any(|event| {

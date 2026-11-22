@@ -640,6 +640,30 @@ impl Run {
             .collect()
     }
 
+    pub fn calls_of(&self, kind: &str) -> Vec<&Value> {
+        self.events_of("call_started")
+            .into_iter()
+            .chain(self.events_of("call_settled"))
+            .filter(|event| event["kind"] == kind)
+            .collect()
+    }
+
+    pub fn one_call(&self, event_type: &str, kind: &str) -> &Value {
+        let found: Vec<_> = self
+            .events_of(event_type)
+            .into_iter()
+            .filter(|event| event["kind"] == kind)
+            .collect();
+        assert_eq!(
+            found.len(),
+            1,
+            "expected exactly one {event_type}/{kind} event, got {}; stderr: {}",
+            found.len(),
+            self.stderr
+        );
+        found[0]
+    }
+
     pub fn one_event(&self, event_type: &str) -> &Value {
         let found = self.events_of(event_type);
         assert_eq!(

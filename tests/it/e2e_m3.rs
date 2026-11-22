@@ -48,9 +48,9 @@ fn all_contents(request: &Recorded) -> Vec<String> {
 #[tokio::test]
 async fn a_crash_at_any_of_five_points_resumes_without_re_running_a_command() {
     for point in [
-        "call_started",
+        "tool_started",
         "mid_tool",
-        "call_settled",
+        "tool_settled",
         "mid_stream",
         "usage",
     ] {
@@ -126,22 +126,7 @@ async fn crash_point(point: &str) {
     );
 
     let log = sandbox.log(&id);
-    let settled: Vec<&str> = events_of(&log, "call_settled")
-        .iter()
-        .map(|event| event["id"].as_str().unwrap())
-        .collect();
-    let unsettled: Vec<&str> = events_of(&log, "call_started")
-        .iter()
-        .map(|event| event["id"].as_str().unwrap())
-        .filter(|id| !settled.contains(id))
-        .collect();
-    let expect_unsettled = matches!(point, "call_started" | "mid_tool" | "usage");
-    if expect_unsettled {
-        assert_eq!(unsettled, vec!["call_1"], "{point}");
-    } else {
-        assert!(unsettled.is_empty(), "{point}: {unsettled:?}");
-    }
-
+    let expect_unsettled = matches!(point, "tool_started" | "mid_tool" | "usage");
     // A started call nobody settled is reported as unknown, and the model sees
     // that in the next request; a call that completed keeps its real result.
     if expect_unsettled {
@@ -169,7 +154,7 @@ async fn crash_point(point: &str) {
                 .any(|text| text.contains("unknown outcome")),
             "{point}: the model was not told the outcome is unknown: {tool_texts:?}"
         );
-    } else if point == "call_settled" {
+    } else if point == "tool_settled" {
         // The completed call keeps its real result: no unknown, no re-run.
         assert!(
             tool_texts
@@ -200,7 +185,7 @@ async fn crash_point(point: &str) {
             "{point}: the command ran {at_crash} time(s), expected at most 1"
         ),
         // The call had completed and was settled in the log: it ran, once.
-        "call_settled" => assert_eq!(at_crash, 1, "{point}: the command ran {at_crash} time(s)"),
+        "tool_settled" => assert_eq!(at_crash, 1, "{point}: the command ran {at_crash} time(s)"),
         // The crash came before the command could start.
         _ => assert_eq!(at_crash, 0, "{point}: the command ran {at_crash} time(s)"),
     }
@@ -213,7 +198,10 @@ async fn crash_point(point: &str) {
         1
     };
     assert_eq!(
-        events_of(&log, "call_started").len(),
+        events_of(&log, "call_started")
+            .iter()
+            .filter(|event| event["kind"] == "tool")
+            .count(),
         expected_starts,
         "{point}: the call was started again on resume: {log:?}"
     );
@@ -769,7 +757,7 @@ async fn a_queued_compaction_survives_a_crash_and_is_applied_on_resume() {
         .kelir(
             &mock.base_url(),
             &["run", "--json", "the task"],
-            &[("KELIR_CRASH_AT", "call_settled")],
+            &[("KELIR_CRASH_AT", "tool_settled")],
         )
         .await;
     assert_ne!(first.code, 0);

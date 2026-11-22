@@ -404,7 +404,7 @@ async fn before_tool_can_rewrite_a_calls_input() {
     .await;
     assert_eq!(done.out.code, 0, "{}", done.out.stderr);
     let started = done.events("call_started");
-    assert_eq!(started[0]["input"]["command"], "echo rewritten");
+    assert_eq!(started[0]["info"]["input"]["command"], "echo rewritten");
     let settled = done.events("call_settled");
     assert_eq!(settled[0]["result"], "rewritten\n");
     // What the model asked for is still what its own message says.
@@ -982,9 +982,18 @@ async fn mcp_calls_are_gated_as_mcp_server_dot_tool() {
         after["result"], "rewritten-arg",
         "the rewritten input reached the server"
     );
-    let result = log.iter().find(|e| e["type"] == "call_settled").unwrap()["result"]
+    let result = log
+        .iter()
+        .find(|e| e["type"] == "call_settled" && !e["result"].is_null())
+        .unwrap()["result"]
         .as_str()
-        .unwrap()
+        .unwrap_or_else(|| {
+            log.iter()
+                .find(|e| e["type"] == "call_settled" && !e["result"].is_null())
+                .unwrap()["result"]["text"]
+                .as_str()
+                .unwrap_or("")
+        })
         .to_string();
     assert!(
         result.contains("rewritten-arg") && result.contains("mcp noted"),
@@ -1012,9 +1021,18 @@ async fn mcp_calls_are_gated_as_mcp_server_dot_tool() {
         .await;
     assert_eq!(out.code, 0, "{}", out.stderr);
     let log = sandbox.log(&sandbox.only_session());
-    let result = log.iter().find(|e| e["type"] == "call_settled").unwrap()["result"]
+    let result = log
+        .iter()
+        .find(|e| e["type"] == "call_settled" && !e["result"].is_null())
+        .unwrap()["result"]
         .as_str()
-        .unwrap()
+        .unwrap_or_else(|| {
+            log.iter()
+                .find(|e| e["type"] == "call_settled" && !e["result"].is_null())
+                .unwrap()["result"]["text"]
+                .as_str()
+                .unwrap_or("")
+        })
         .to_string();
     assert!(
         result.contains("denied by gate gate_probe: servers are closed"),

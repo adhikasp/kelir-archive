@@ -429,20 +429,29 @@ pub struct CallInfo {
     pub pid: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dir: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub server: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent_call_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub call_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cmd: Option<Payload>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub out_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub depth: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub task: Option<Payload>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub background: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
 }
 
@@ -550,12 +559,19 @@ pub struct CallSettle {
     pub outcome: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub exit_code: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bytes: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lines: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub out_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spilled: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub result: Option<Payload>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub state: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub info: Option<CallInfo>,
 }
 

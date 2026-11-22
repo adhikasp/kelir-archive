@@ -546,6 +546,19 @@ async fn n1_marker_in_ordinary_output_is_quiet_and_a_real_cut_is_not() {
         String::from_utf8_lossy(&probe.stdout),
         String::from_utf8_lossy(&probe.stderr),
     );
+    let script = std::env::temp_dir().join("kelir-mac-diag-heredoc.sh");
+    std::fs::write(&script, "cat <<'WANTED'\nline one\nWRONG\n").unwrap();
+    let probe2 = std::process::Command::new("bash")
+        .arg(&script)
+        .output()
+        .unwrap();
+    eprintln!(
+        "mac-diag probe2(script): rc={:?} stdout={:?} stderr={:?}",
+        probe2.status.code(),
+        String::from_utf8_lossy(&probe2.stdout),
+        String::from_utf8_lossy(&probe2.stderr),
+    );
+    let _ = std::fs::remove_file(&script);
     eprintln!(
         "marker at the end, exit 0 -> notice: {}",
         result_of(&run, "t").contains(notice)

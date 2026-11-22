@@ -814,14 +814,17 @@ pub async fn shim_main(args: BgShimArgs) -> u8 {
     // `--dir` is the root (`calls/` or the global `bg/`); this job owns exactly one
     // directory below it. All of this shim's files go there and nowhere else.
     let dir = args.dir.clone();
-    let job = job_dir(&dir, &args.id);
+    let job_dir = job_dir(&dir, &args.id);
     // The shim holds the session token for as long as the job lives: close the process to its own
     // user's ordinary memory reads (Windows; on Unix `/proc/<pid>/mem` is closed to a sibling).
     if let Err(error) = harden_process() {
         eprintln!("kelir bg-shim: {error}");
     }
-    if let Err(error) = std::fs::create_dir_all(&job) {
-        eprintln!("kelir bg-shim: cannot create {}: {error}", job.display());
+    if let Err(error) = std::fs::create_dir_all(&job_dir) {
+        eprintln!(
+            "kelir bg-shim: cannot create {}: {error}",
+            job_dir.display()
+        );
         return 1;
     }
     // A command that came as a file (it is too long for an argument list) is
@@ -899,7 +902,9 @@ pub async fn shim_main(args: BgShimArgs) -> u8 {
         .out
         .parent()
         .map(Path::to_path_buf)
-        .unwrap_or_else(|| job.clone());
+        .unwrap_or_else(|| job_dir.to_path_buf());
+    // `job_dir` is the per-call directory (the Windows-only `Job` handle below is a different
+    // binding and deliberately not cloned: the handle owns kill-on-close and must have one owner).
     // A caller that already wrote the script (the bash call, which had to keep the shim's own
     // argv short) decided it; otherwise the shim decides from the command and the shell.
     let shell_input = match &script {

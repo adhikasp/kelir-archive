@@ -119,7 +119,6 @@ fn types(events: &[Value]) -> Vec<String> {
         .collect()
 }
 
-/// The text a `tool_settled` (or any `Payload`) holds, spilled or not.
 fn payload_text(value: &Value) -> String {
     match value {
         Value::String(text) => text.clone(),
@@ -433,7 +432,6 @@ async fn a_call_inside_a_bash_call_is_logged_between_its_start_and_settle() {
     let started = run.one_call("call_started", "mcp");
     assert_eq!(started["info"]["server"], "demo");
     assert_eq!(started["info"]["tool"], "echo");
-    // The shape, never the values (m6m): the text is in the bash call's tool_started.
     assert_eq!(
         started["info"]["input"],
         json!({"text": "<string, 14 bytes>"})

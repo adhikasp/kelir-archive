@@ -229,7 +229,6 @@ async fn a_call_past_the_limit_is_promoted_and_wakes_the_model_when_it_settles()
 /// The milestone's headline: kelir is killed (not ended) while a promoted job
 /// runs; the job survives, keeps writing, `kelir bg out`/`wait` still read it
 /// with no session at all, and `kelir resume` folds it into the log as
-/// `bg_settled` plus the message that tells the model.
 #[tokio::test]
 async fn a_promoted_job_survives_a_killed_session_and_resume_folds_it_in() {
     let mock = Mock::start(vec![
@@ -327,7 +326,6 @@ async fn a_promoted_job_survives_a_killed_session_and_resume_folds_it_in() {
 }
 
 /// `kelir bg run` from inside a bash call: the job is detached from the call
-/// (the call returns at once), the session records `bg_started` with the call
 /// id that asked for it, and the wake arrives when it settles.
 #[tokio::test]
 async fn a_job_started_inside_a_call_is_recorded_and_wakes_the_model() {
@@ -383,7 +381,6 @@ async fn a_job_started_inside_a_call_is_recorded_and_wakes_the_model() {
 }
 
 /// The `bg` verb is the shim's word only: a client cannot fabricate a job, so
-/// the log's `bg_started`/`bg_settled` events can be trusted.
 #[tokio::test]
 async fn a_client_cannot_fabricate_a_background_job() {
     let mock = Mock::start(vec![

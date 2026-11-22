@@ -159,8 +159,6 @@ async fn an_edited_instruction_file_is_a_tail_message_and_the_prefix_is_unchange
     .await;
 
     // While the call runs, the instruction file changes on disk. The write
-    // happens on `tool_started`, not on `tool_settled`: the watcher runs at the
-    // boundary *after* the call settles, so a file written once `tool_settled`
     // is seen can race the session's own poll (the same race the review tests
     // had, M5-A fixes).
     let started = live.wait_for("call_started").await;
@@ -249,7 +247,6 @@ async fn a_skill_edited_mid_session_is_a_source_too() {
         "",
     )
     .await;
-    // `tool_started`, for the same reason as the test above: the edit has to
     // land while the call is still running.
     live.wait_for("call_started").await;
     let skill = project

@@ -308,7 +308,6 @@ impl Session {
             ));
         }
         // Background jobs that started or settled while no session was running: the shim's status file is the
-        // record, and this is where it reaches the log (`bg_started`, `bg_settled` and the message that wakes
         for event in &self.log.events {
             match &event.body {
                 EventBody::CallStarted(start) if start.kind == "bg" => self.trust.adopt(&start.id),

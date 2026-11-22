@@ -1260,14 +1260,7 @@ mod tests {
                 reasoning: None,
                 tool_calls: vec![],
                 finish_reason: None,
-                usage: Some(crate::event::Usage {
-                    prompt_tokens: 1000,
-                    completion_tokens: 10,
-                    cached_tokens: 500,
-                    cache_write_tokens: 0,
-                    allowance: None,
-                    kind: None,
-                }),
+                usage: Some(crate::event::test_usage(1000, 10, 500, None)),
             },
         )
     }

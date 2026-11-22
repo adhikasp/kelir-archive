@@ -566,7 +566,6 @@ async fn memory_is_frozen_into_the_system_and_changes_arrive_at_the_tail() {
     assert_eq!(code, 0, "{stderr}");
 }
 
-/// The scoring call's tokens are a `usage` event of kind `hint`.
 #[tokio::test]
 async fn the_scoring_calls_usage_is_recorded_as_kind_hint() {
     let project = Project::new();

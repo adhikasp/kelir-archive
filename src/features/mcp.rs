@@ -1,7 +1,5 @@
 //! The MCP feature: broker lifecycle, the `kelir mcp` internal verbs, and channel
 //! notifications. The broker owns servers; this feature owns the *log-side* half of a
-//! call: the `mcp_started` record, the pending client reply, and the matching
-//! `mcp_settled` record. Nothing here talks to the model.
 //!
 //! The session implements `McpCore` for the narrow set of core operations this feature
 //! needs (record, sync, gate-run logging, disabled tools, live-call ids, turn). The feature
@@ -17,8 +15,6 @@ use crate::core::boundary::Feature;
 use crate::event::{EventBody, Payload};
 use crate::ipc::{Incoming, Request, Response};
 
-/// A `kelir mcp` call that is logged (`mcp_started`) and running on a broker task; its
-/// client is answered when `mcp_settled` is written.
 struct McpPending {
     reply: oneshot::Sender<Response>,
     server: String,
@@ -88,7 +84,6 @@ impl Mcp {
         }
     }
 
-    /// Start a call: log `mcp_started`, register the reply, run the gates on a task,
     /// and hand the result back through the inbox for the loop to settle.
     fn request<C: McpCore>(
         &mut self,
@@ -206,7 +201,6 @@ impl Mcp {
         });
     }
 
-    /// Record `mcp_settled` and only then answer the client.
     fn settle<C: McpCore>(&mut self, core: &mut C, args: &Value) {
         let Some(id) = args.get("mcp_id").and_then(Value::as_str) else {
             return;

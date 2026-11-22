@@ -734,7 +734,6 @@ async fn r16_a_torn_or_deleted_status_mid_job_does_not_break_the_session() {
 
 /// R17: per-call overhead of running every call under the shim. Not an
 /// assertion about speed (there is no budget in the spec), it prints the mean
-/// tool_started -> tool_settled time of 20 trivial calls.
 #[tokio::test]
 async fn r17_trivial_call_latency() {
     let mut script = Vec::new();

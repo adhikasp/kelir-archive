@@ -988,7 +988,6 @@ pub async fn shim_main(args: BgShimArgs) -> u8 {
     if let Err(error) = status.write(&status_path(&dir, &args.id)) {
         eprintln!("kelir bg-shim: cannot write the status file: {error}");
     }
-    // Tell the session about a job over its socket, so it records `bg_started` straight away instead of
     // noticing the file on its next poll. The token comes from the environment, as for every child.
     if let Some(sock) = args.sock.as_deref()
         && args.kind == KIND_JOB
@@ -1352,7 +1351,6 @@ fn session_socket() -> Option<String> {
         .filter(|sock| !sock.is_empty())
 }
 
-/// Tell the session about a job over its socket, so it records `bg_started` straight away instead of
 /// noticing the file on its next poll.
 async fn notify(status: &Status, sock: &str) {
     let args = match serde_json::to_value(status) {

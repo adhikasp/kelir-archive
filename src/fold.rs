@@ -494,14 +494,7 @@ mod tests {
                     reasoning: None,
                     tool_calls: vec![],
                     finish_reason: None,
-                    usage: Some(crate::event::Usage {
-                        prompt_tokens: 1,
-                        completion_tokens: 1,
-                        cached_tokens: 1,
-                        cache_write_tokens: 0,
-                        allowance: None,
-                        kind: None,
-                    }),
+                    usage: Some(crate::event::test_usage(1, 1, 1, None)),
                 },
             ),
             LogEvent::new(
@@ -898,7 +891,6 @@ mod tests {
         );
     }
 
-    /// `bg_settled` is a record of what happened, not a message: the model reads the `user` event that
     /// follows it (from `job`), so a job's completion renders exactly once — the same way live and on
     #[test]
     fn a_settled_job_renders_as_the_message_that_follows_it() {
@@ -956,7 +948,6 @@ mod tests {
             1,
             "the job is reported once, not once per event"
         );
-        // A `bg_settled` with no message (a session that died before writing
         // one) adds nothing: the resume writes the message, not the fold.
         let only_events: Vec<LogEvent> = events.iter().take(5).cloned().collect();
         let folded = fold(&only_events, &dir).unwrap();

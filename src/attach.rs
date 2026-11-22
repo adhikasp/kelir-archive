@@ -615,14 +615,7 @@ mod tests {
                 finish_reason: None,
                 usage: None,
             },
-            EventBody::StepUsage(crate::event::Usage {
-                prompt_tokens: 10,
-                completion_tokens: 2,
-                cached_tokens: 1,
-                cache_write_tokens: 0,
-                allowance: None,
-                kind: None,
-            }),
+            EventBody::StepUsage(crate::event::test_usage(10, 2, 1, None)),
             EventBody::TurnEnded {
                 outcome: "done".into(),
                 reason: None,

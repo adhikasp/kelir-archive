@@ -336,7 +336,6 @@ async fn r4_a_viewer_disconnect_never_stops_the_session() {
     assert_eq!(code, 0, "session died with its viewer");
 }
 
-/// A real bg job settling must fire the `bg_settled` notification (M11 Build 4).
 /// This was the blocker proof for M11 B1: it failed deterministically before the
 /// `note_bg` dispatch was added, and is part of the normal suite again.
 #[tokio::test]
@@ -387,9 +386,7 @@ async fn r5_a_settled_bg_job_fires_its_notify_hook() {
 }
 
 /// Regression for B1's double-dispatch risk: a settled job must fire exactly one
-/// `bg_settled` notify even when its wake message starts another turn. The script
 /// drives two turns, so there are two `turn_done` notifies (one per turn); the
-/// invariant is one `bg_settled` for the job and one `turn_done` per turn.
 #[tokio::test]
 async fn r9_a_settled_job_and_its_turn_notify_once_each() {
     init();
@@ -425,7 +422,6 @@ async fn r9_a_settled_job_and_its_turn_notify_once_each() {
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
     };
-    // The core B1 claim: a settled job fires exactly one `bg_settled` notify,
     // never a duplicate, even as its wake starts another turn. The script drives
     // two turns (the tool turn and the bg-wake turn), so there can legitimately
     // be more than one `turn_done`; assert one per completed turn rather than a

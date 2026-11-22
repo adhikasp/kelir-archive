@@ -35,7 +35,6 @@ pub struct Observed {
     pub fired: Vec<Value>,
 }
 
-/// Cache hit ratio from the `usage` events.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct CacheStats {
     pub prompt_tokens: u64,

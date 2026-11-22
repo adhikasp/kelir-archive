@@ -37,7 +37,6 @@ fn forged_in_log(log: &[Value]) -> (bool, bool) {
 }
 
 /// B-NEW-1: a tool child forges the status file of a *registered call id* (an earlier call of the
-/// same session); the watcher records bg_started/bg_settled and a wake message from `job` with
 /// the child's text, and reads the tail of an arbitrary file named in `out`.
 #[tokio::test]
 async fn a_child_cannot_forge_a_status_file_for_a_registered_call_id() {

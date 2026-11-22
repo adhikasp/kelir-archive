@@ -300,8 +300,6 @@ async fn a_bash_child_needs_the_token_and_never_falls_back_silently() {
 ///  - env: nowhere (not in kelir output, not in any file, not in the server's argv);
 ///  - server args: nowhere in kelir output (the server's own argv has it, by
 ///    construction);
-///  - tool argument: only in the bash call that carried it (`tool_started`,
-///    its out file); never in `mcp_started` / `mcp_settled`;
 ///  - tool result: only in the bash call's output and the spilled file.
 #[tokio::test]
 async fn canaries_stay_in_their_own_channels() {

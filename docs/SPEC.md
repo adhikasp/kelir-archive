@@ -157,7 +157,7 @@ event is `step_usage`, and diagnostic notes are `note`.
 | `gate` | `gate`, `event`, `decision`, `reason`, `ms`, `rewritten?`, `error?` | every gate run, including fail-open ones |
 | `compacted` | `through_seq`, `summary`, `pinned_seqs[]`, `by` (`user`, `agent`, `auto`), `tokens_before`, `tokens_after` | the fold replaces everything up to `through_seq` except the pins |
 | `turn_ended` | `outcome` (`done`, `stopped`, `paused`, `error`), `final_text`, `reason?` | `paused` covers two cases, distinguished by `reason`: `steps` (an explicit `max_steps` cap) and `provider` (the retry budget was exhausted). Neither is a failure: `--keep` stays alive and the next message opens a new turn |
-| `note` | `kind`, `text`, `value?`, `threshold?`, `event?`, `outcome?`, `hooks?` | threshold warnings, notification-hook outcomes and provider errors; never part of the conversation |
+| `note` | `kind`, `text` | threshold warnings and notification-hook outcomes; never part of the conversation |
 | `session_ended` | `reason` | |
 
 **Context is always `fold(events.jsonl)`**, the same code path live and on resume. The fold

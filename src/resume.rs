@@ -1,7 +1,6 @@
 //! Continuing a session from its log.
 //! `resume` never replays a tool call.
 //! A call the log shows as requested (an assistant message's `tool_calls`) or started
-//! (`tool_started`) but never settled gets one synthetic `tool_settled` whose result tells the
 //! model the outcome is unknown, so it can check rather than repeat a `rm -rf`.
 
 use crate::event::{EventBody, LogEvent, LogRead};
@@ -15,7 +14,6 @@ running; it may or may not have completed. Check before retrying.";
 pub struct UnsettledCall {
     pub call_id: String,
     pub name: String,
-    /// A `tool_started` was written, so the process may have run.
     pub started: bool,
 }
 
@@ -276,7 +274,6 @@ mod tests {
 
     #[test]
     fn a_called_but_never_started_call_is_also_unsettled() {
-        // The crash after `usage`, before `tool_started`: the request must not
         // be left with an assistant tool call and no result.
         let events = vec![assistant(1, &[("a", "bash"), ("b", "edit")])];
         let calls = unsettled(&events);

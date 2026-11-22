@@ -1114,7 +1114,6 @@ async fn registry_operations_need_a_child_session_in_the_tree_and_no_secret_trav
         }
         assert!(!line.contains(&root_token), "{line}");
     }
-    // The env dump finished: wait for the child's own `tool_settled` event, not a fixed
     // sleep or a "done" guess in `ls`. The full `env | sort` output is in the child's
     // `commands/<id>/out` file; the event's `result` is only the model's preview and is
     // deliberately spilled (first/last 1 KB) when the inherited environment is large.
@@ -1153,7 +1152,6 @@ async fn registry_operations_need_a_child_session_in_the_tree_and_no_secret_trav
             event["result"].to_string()
         })
         .collect();
-    // The authoritative output is the child's `out` file. Find the `tool_started`
     // call directory so the assertion holds whatever the inherited env size is.
     let mut full_dump = dump.clone();
     for path in dump_dir

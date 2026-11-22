@@ -13,7 +13,6 @@ impl Session {
         calls: &[ToolCall],
     ) -> Result<Batch, String> {
         // `before_tool` gates: a deny settles the call as `denied` without running it; a rewrite replaces the
-        // input the call runs with (and that `tool_started` records).
         let mut calls: Vec<ToolCall> = calls.to_vec();
         let mut vetoed: Vec<Option<(String, String)>> = vec![None; calls.len()];
         self.gates_do(|gates, _| gates.add_turn_tool_calls(calls.len() as u32));
@@ -352,7 +351,6 @@ impl Session {
         }
         self.sync();
         // Now that the batch's results are all in the log, a promoted call's job can be recorded
-        // (`bg_started`, and the wake message if it settled while the model was reading the result).
         for dir in promoted {
             if let Some(status) =
                 crate::bg::Status::read(&crate::bg::status_path(&self.log.dir.join("bg"), &dir))
@@ -361,7 +359,6 @@ impl Session {
             }
         }
         // Documented test hook: die with the batch committed, which is where a
-        // crash after `tool_settled` lands.
         crash_at("tool_settled");
         Ok(batch)
     }

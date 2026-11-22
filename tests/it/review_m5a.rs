@@ -6,7 +6,6 @@
 //! pass. Where a fix made the old assertion wrong rather than the code, the
 //! assertion was corrected and says so in place (the 3 MB file is now capped,
 //! F7; an edit back is now announced, F1); nothing was loosened. Two tests also
-//! wait for `tool_started` instead of `tool_settled`, because the watcher runs at
 //! the boundary after the call and writing the file afterwards raced it.
 //! Every directory is a tempdir: nothing here reads or writes a real home.
 
@@ -561,7 +560,6 @@ async fn a_deleted_source_is_quiet_and_a_recreated_one_is_reported() {
         &[],
     )
     .await;
-    // `tool_started`, not `tool_settled`: the watcher runs at the boundary
     // *after* the call settles, so the file has to change while the call is
     // still running (the scripted call sleeps a second) or the edit races it.
     t.live.wait_for("call_started").await;

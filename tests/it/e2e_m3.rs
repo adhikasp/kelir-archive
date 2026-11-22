@@ -190,7 +190,6 @@ async fn crash_point(point: &str) {
         _ => assert_eq!(at_crash, 0, "{point}: the command ran {at_crash} time(s)"),
     }
     // The log agrees: the call was started once if the session got that far
-    // (`usage` and `mid_stream` die before any `tool_started`) and a resume never
     // dispatches it again, not even to settle an unknown outcome.
     let expected_starts = if matches!(point, "usage" | "mid_stream") {
         0

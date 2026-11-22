@@ -527,16 +527,6 @@ pub struct CallSettle {
 pub struct Note {
     pub kind: String,
     pub text: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub value: Option<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub threshold: Option<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub event: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub outcome: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub hooks: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -931,6 +921,18 @@ pub fn read_events(path: &Path) -> io::Result<LogRead> {
 }
 
 #[cfg(test)]
+pub fn test_usage(prompt: u64, completion: u64, cached: u64, kind: Option<&str>) -> Usage {
+    Usage {
+        prompt_tokens: prompt,
+        completion_tokens: completion,
+        cached_tokens: cached,
+        cache_write_tokens: 0,
+        allowance: None,
+        kind: kind.map(str::to_string),
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
@@ -1101,20 +1103,10 @@ mod tests {
             EventBody::Note(Note {
                 kind: "warn_prompt_tokens".into(),
                 text: "too long".into(),
-                value: Some(200_000.0),
-                threshold: Some(150_000.0),
-                event: None,
-                outcome: None,
-                hooks: None,
             }),
             EventBody::Note(Note {
                 kind: "notify".into(),
                 text: String::new(),
-                event: Some("error".into()),
-                outcome: Some("ok".into()),
-                hooks: Some(1),
-                value: None,
-                threshold: None,
             }),
             EventBody::TurnEnded {
                 outcome: "done".into(),

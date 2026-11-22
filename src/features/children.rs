@@ -265,7 +265,6 @@ impl Session {
     // ---------------------------------------------------- the root's registry
 
     /// Settle the children whose process is gone (a crashed child must not keep
-    /// its slot) and write `child_settled` for each.
     pub(crate) fn reap_children(&mut self) {
         let reaped = self.kids.registry.reap(
             &|entry| child::process_alive(entry.pid.unwrap_or(0), entry.started_ms),
@@ -305,7 +304,6 @@ impl Session {
             }
             "up-local" => self.registry_up(&self.log.id.clone(), args),
             "settle-local" => self.registry_settle(&self.log.id.clone(), args),
-            // A non-root parent writes its own `child_started`.
             "note-started" => {
                 let child_id = text("child_id");
                 let session = text("session");
@@ -562,7 +560,6 @@ impl Session {
         });
     }
 
-    /// Apply a settlement at a boundary: the `child_settled` event (unless the registry already wrote it)
     /// and, for a background child, the message that wakes the model.
     pub(crate) fn note_child(&mut self, note: &ChildNote) -> Result<bool, String> {
         let settled = self.log.events.iter().any(|event| {

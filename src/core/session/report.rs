@@ -141,18 +141,12 @@ impl Session {
         }
     }
 
-    /// After a `usage` event: say so, once, when a threshold was crossed.
     pub(crate) fn note_warnings(&mut self) {
         let warn = self.warn();
         for warning in self.tally.warnings(warn) {
             let _ = self.record(EventBody::Note(crate::event::Note {
                 kind: warning.kind.to_string(),
                 text: warning.message.clone(),
-                value: Some(warning.value),
-                threshold: Some(warning.threshold),
-                event: None,
-                outcome: None,
-                hooks: None,
             }));
             self.emit(UiEvent::Info(format!("» warning: {}", warning.message)));
             if !self.out.json && !self.out.tui {
@@ -267,15 +261,9 @@ impl Session {
             detail,
         );
         if let Some(dispatch) = dispatch {
-            let outcome = dispatch.outcome().to_string();
             let _ = self.record(EventBody::Note(crate::event::Note {
                 kind: "notify".into(),
                 text: dispatch.error.unwrap_or_default(),
-                event: Some(dispatch.kind),
-                outcome: Some(outcome),
-                hooks: Some(dispatch.hooks as u32),
-                value: None,
-                threshold: None,
             }));
         }
     }

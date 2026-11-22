@@ -403,7 +403,8 @@ impl Client {
 #[cfg(unix)]
 const UNIX_GUARD: &str = concat!(
     "alive() { kill -0 $1 2>/dev/null || return 1; ",
-    "ps -o stat= -p $1 2>/dev/null | grep -qv '^Z' || return 1; return 0; }; ",
+    // `ps -o stat=` pads BSD output; match Z anywhere rather than at column 0.
+    "ps -o stat= -p $1 2>/dev/null | grep -q Z && return 1; return 0; }; ",
     "killgroup() { if [ -x /bin/kill ]; then /bin/kill -KILL -$1 2>/dev/null; ",
     "else kill -KILL -$1 2>/dev/null; fi; }; ",
     "g=$$; p=$PPID; ( while alive $p && alive $g; do sleep 1; done; ",

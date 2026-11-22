@@ -878,13 +878,16 @@ pub async fn shim_main(args: BgShimArgs) -> u8 {
             return 1;
         }
     };
-    let out_for_err = match out_file.try_clone() {
+    // Duplicate stdout by *path* in append mode, not just by fd: the two streams must interleave in
+    // the output file in the order they were written. A plain `try_clone` shares the offset on Linux
+    // but not on every Unix (macOS's diagnostics were lost when stderr rewrote stdout from offset 0).
+    let out_for_err = match std::fs::OpenOptions::new().append(true).open(&args.out) {
         Ok(file) => file,
         Err(error) => {
             fail(
                 &dir,
                 &status,
-                &format!("cannot duplicate the output handle: {error}"),
+                &format!("cannot reopen the output handle: {error}"),
             );
             return 1;
         }

@@ -71,11 +71,8 @@ impl Session {
         Some((crate::util::path_string(&out), partial.bytes, partial.lines))
     }
 
-    /// The read-only view a built-in gate gets of this session. Kept in the core
-    /// because it borrows the provider client, config and fold.
+    /// The gate's read-only view of this session, borrowed from the core.
     pub(crate) fn gate_ctx(&self) -> crate::gates::GateCtx<'_> {
-        // The built-in hint must see machine-level skills, just as the old
-        // core hint did (`places(&ctx.cwd, &cfg.skills_dirs, Some(config_dir()))`).
         crate::gates::GateCtx {
             client: &self.provider.client,
             provider: &self.provider.active_provider,
@@ -122,8 +119,7 @@ impl Session {
         }
         self.tally.observe(event.seq, &event.body);
         self.log.events.push(event.clone());
-        // Name the session from its first human prompt. Deterministic, no model call (design note
-        // §9).
+        // Name the session from its first prompt: deterministic, no model call.
         if let Some(title) = title {
             self.log.titled = true;
             self.record(EventBody::SessionTitle {
@@ -149,6 +145,7 @@ impl Session {
                 text: warning.message.clone(),
                 value: Some(warning.value),
                 event: None,
+                hooks: None,
             }));
             self.emit(UiEvent::Info(format!("» warning: {}", warning.message)));
             if !self.out.json && !self.out.tui {
@@ -268,6 +265,7 @@ impl Session {
                 text: dispatch.error.unwrap_or_default(),
                 event: Some(dispatch.kind),
                 value: None,
+                hooks: Some(dispatch.hooks as u32),
             }));
         }
     }
@@ -338,8 +336,6 @@ impl Session {
         json!({
             "turn": self.run.turn,
             "step": self.run.step,
-            // The turn's own count and its cap, so a steering human sees a pause coming (FINDINGS: "a status line
-            // with steps used/limit would have shown it coming").
             "turn_steps": self.run.turn_steps,
             "max_steps": self.cfg.max_steps,
             "running": self.tools.live_calls,

@@ -531,6 +531,8 @@ pub struct Note {
     pub value: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub event: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hooks: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -1109,12 +1111,14 @@ mod tests {
                 text: "too long".into(),
                 value: Some(200_000.0),
                 event: None,
+                hooks: None,
             }),
             EventBody::Note(Note {
                 kind: "notify".into(),
                 text: String::new(),
                 value: None,
                 event: Some("error".into()),
+                hooks: Some(1),
             }),
             EventBody::TurnEnded {
                 outcome: "done".into(),

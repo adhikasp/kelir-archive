@@ -420,7 +420,7 @@ pub struct Usage {
 }
 
 /// Kind-specific details of one call. Absent fields are skipped, never defaults.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct CallInfo {
     /// bash tool name, MCP server/tool, background command, child task.
     pub name: String,
@@ -456,21 +456,6 @@ pub struct CallInfo {
 }
 
 impl CallInfo {
-    pub fn tool(
-        name: impl Into<String>,
-        input: Payload,
-        pid: Option<u32>,
-        dir: Option<String>,
-    ) -> Self {
-        Self {
-            name: name.into(),
-            input,
-            pid,
-            dir,
-            ..Self::empty()
-        }
-    }
-
     pub fn mcp(server: &str, tool: &str, args: Payload, parent_call_id: Option<String>) -> Self {
         Self {
             name: format!("{server}/{tool}"),
@@ -478,24 +463,7 @@ impl CallInfo {
             server: Some(server.to_string()),
             tool: Some(tool.to_string()),
             parent_call_id,
-            ..Self::empty()
-        }
-    }
-
-    pub fn bg(
-        cmd: Payload,
-        call_id: Option<String>,
-        pid: Option<u32>,
-        out_path: Option<String>,
-    ) -> Self {
-        Self {
-            name: "bg".into(),
-            input: Payload::text(""),
-            cmd: Some(cmd),
-            call_id,
-            pid,
-            out_path,
-            ..Self::empty()
+            ..Self::default()
         }
     }
 
@@ -517,28 +485,7 @@ impl CallInfo {
             depth: Some(depth),
             background: Some(background),
             model: Some(model.to_string()),
-            ..Self::empty()
-        }
-    }
-
-    pub fn empty() -> Self {
-        Self {
-            name: String::new(),
-            input: Payload::text(""),
-            pid: None,
-            dir: None,
-            server: None,
-            tool: None,
-            parent_call_id: None,
-            call_id: None,
-            cmd: None,
-            out_path: None,
-            session: None,
-            parent: None,
-            depth: None,
-            task: None,
-            background: None,
-            model: None,
+            ..Self::default()
         }
     }
 }
@@ -1078,12 +1025,13 @@ mod tests {
             call_start(
                 "call_1",
                 "tool",
-                CallInfo::tool(
-                    "bash",
-                    json!({"command": "ls"}).into(),
-                    Some(42),
-                    Some("9-1-1".into()),
-                ),
+                CallInfo {
+                    name: "bash".into(),
+                    input: json!({"command": "ls"}).into(),
+                    pid: Some(42),
+                    dir: Some("9-1-1".into()),
+                    ..CallInfo::default()
+                },
             ),
             call_settle(
                 "call_1",
@@ -1112,12 +1060,13 @@ mod tests {
             call_start(
                 "bg_01",
                 "bg",
-                CallInfo::bg(
-                    "sleep 60".into(),
-                    None,
-                    Some(4242),
-                    Some("bg/bg_01.out".into()),
-                ),
+                CallInfo {
+                    name: "bg".into(),
+                    cmd: Some("sleep 60".into()),
+                    pid: Some(4242),
+                    out_path: Some("bg/bg_01.out".into()),
+                    ..CallInfo::default()
+                },
             ),
             call_start(
                 "chd_01",

@@ -1005,7 +1005,7 @@ mod tests {
                         model: Some("m".into()),
                         name: KIND_CHILD.into(),
                         task: Some("t".into()),
-                        ..crate::event::CallInfo::empty()
+                        ..crate::event::CallInfo::default()
                     },
                 ),
             )
@@ -1023,7 +1023,7 @@ mod tests {
                         session: Some("ses_a".into()),
                         parent: Some("root".into()),
                         depth: Some(1),
-                        ..crate::event::CallInfo::empty()
+                        ..crate::event::CallInfo::default()
                     }),
                     ..crate::event::CallSettle::default()
                 },

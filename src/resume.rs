@@ -202,7 +202,7 @@ mod tests {
                     input: Payload::value(json!({"command": "ls"})),
                     pid: Some(7),
                     dir: Some("7-1-1".into()),
-                    ..crate::event::CallInfo::empty()
+                    ..crate::event::CallInfo::default()
                 },
             ),
         )

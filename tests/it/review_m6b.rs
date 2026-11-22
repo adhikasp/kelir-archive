@@ -280,7 +280,10 @@ async fn a_bash_child_needs_the_token_and_never_falls_back_silently() {
     assert!(result.contains("wrongtoken_rc=3"), "{result}");
     assert!(result.contains("emptytoken_rc=3"), "{result}");
     assert_eq!(
-        run.events_of("call_started").iter().filter(|e| e["kind"] == "mcp").count(),
+        run.events_of("call_started")
+            .iter()
+            .filter(|e| e["kind"] == "mcp")
+            .count(),
         1,
         "only the authenticated call is logged"
     );
@@ -342,7 +345,11 @@ async fn canaries_stay_in_their_own_channels() {
             );
         }
     }
-    for event in run.events_of("call_started").into_iter().filter(|e| e["kind"] == "mcp") {
+    for event in run
+        .events_of("call_started")
+        .into_iter()
+        .filter(|e| e["kind"] == "mcp")
+    {
         assert!(!event.to_string().contains(tool_c), "{event}");
     }
     // Session files: the env and server-arg canaries are in none of them.

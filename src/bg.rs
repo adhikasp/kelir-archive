@@ -1835,12 +1835,14 @@ pub fn started_body(status: &Status) -> crate::event::EventBody {
     crate::event::call_start(
         &status.id,
         "bg",
-        crate::event::CallInfo::bg(
-            Payload::text(status.cmd.clone()),
-            status.call.clone(),
-            status.pid,
-            Some(status.out.clone()),
-        ),
+        crate::event::CallInfo {
+            name: "bg".into(),
+            cmd: Some(Payload::text(status.cmd.clone())),
+            call_id: status.call.clone(),
+            pid: status.pid,
+            out_path: Some(status.out.clone()),
+            ..crate::event::CallInfo::default()
+        },
     )
 }
 

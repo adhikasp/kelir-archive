@@ -256,7 +256,7 @@ impl Mcp {
                     server: Some(pending.server.clone()),
                     tool: Some(pending.tool.clone()),
                     parent_call_id: pending.parent.clone(),
-                    ..crate::event::CallInfo::empty()
+                    ..crate::event::CallInfo::default()
                 }),
                 ..crate::event::CallSettle::default()
             },

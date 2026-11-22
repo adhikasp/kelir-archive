@@ -364,8 +364,16 @@ async fn two_concurrent_calls_to_one_server() {
     )
     .await;
     let took = started.elapsed();
-    let started_events: Vec<_> = run.events_of("call_started").into_iter().filter(|e| e["kind"] == "mcp").collect();
-    let settled: Vec<_> = run.events_of("call_settled").into_iter().filter(|e| e["kind"] == "mcp").collect();
+    let started_events: Vec<_> = run
+        .events_of("call_started")
+        .into_iter()
+        .filter(|e| e["kind"] == "mcp")
+        .collect();
+    let settled: Vec<_> = run
+        .events_of("call_settled")
+        .into_iter()
+        .filter(|e| e["kind"] == "mcp")
+        .collect();
     assert_eq!(started_events.len(), 2, "{:?}", run.event_types());
     assert_eq!(settled.len(), 2);
     assert_ne!(started_events[0]["id"], started_events[1]["id"]);

@@ -47,12 +47,12 @@ impl Session {
             self.record(crate::event::call_start(
                 &call.id,
                 "tool",
-                crate::event::CallInfo::tool(
-                    call.name.clone(),
-                    Payload::value(call.args.clone()),
-                    None,
-                    Some(dir_name.clone()),
-                ),
+                crate::event::CallInfo {
+                    name: call.name.clone(),
+                    input: Payload::value(call.args.clone()),
+                    dir: Some(dir_name.clone()),
+                    ..crate::event::CallInfo::default()
+                },
             ))?;
             self.emit(UiEvent::ToolStarted {
                 name: call.name.clone(),

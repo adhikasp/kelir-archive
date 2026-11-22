@@ -525,7 +525,7 @@ impl Session {
                     session: Some(entry.session.clone()),
                     parent: Some(entry.parent.clone()),
                     depth: Some(entry.depth),
-                    ..crate::event::CallInfo::empty()
+                    ..crate::event::CallInfo::default()
                 }),
                 ..crate::event::CallSettle::default()
             },
@@ -581,7 +581,7 @@ impl Session {
                         session: Some(note.session.clone()),
                         parent: Some(note.parent.clone()),
                         depth: Some(note.depth),
-                        ..crate::event::CallInfo::empty()
+                        ..crate::event::CallInfo::default()
                     }),
                     ..crate::event::CallSettle::default()
                 },

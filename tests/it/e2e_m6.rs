@@ -105,13 +105,6 @@ async fn one_shot(files: &Files, toml: &str, args: &[&str], env: &[(&str, &str)]
     sandbox.kelir("http://127.0.0.1:9/v1", &argv, &full).await
 }
 
-fn event_index(events: &[Value], event_type: &str) -> usize {
-    events
-        .iter()
-        .position(|event| event["type"] == event_type)
-        .unwrap_or_else(|| panic!("no {event_type} event in {:?}", types(events)))
-}
-
 fn call_index(events: &[Value], event_type: &str, kind: &str) -> usize {
     events
         .iter()
@@ -441,7 +434,10 @@ async fn a_call_inside_a_bash_call_is_logged_between_its_start_and_settle() {
     assert_eq!(started["info"]["server"], "demo");
     assert_eq!(started["info"]["tool"], "echo");
     // The shape, never the values (m6m): the text is in the bash call's tool_started.
-    assert_eq!(started["info"]["input"], json!({"text": "<string, 14 bytes>"}));
+    assert_eq!(
+        started["info"]["input"],
+        json!({"text": "<string, 14 bytes>"})
+    );
     assert_eq!(started["info"]["parent_call_id"], "call_m");
     let settled = run.one_call("call_settled", "mcp");
     assert_eq!(settled["id"], started["id"]);
@@ -513,8 +509,20 @@ async fn the_broker_keeps_one_server_for_the_session_and_it_dies_with_it() {
         "{states:?}"
     );
     assert_eq!(pids[0], pids[1], "one server for the whole session");
-    assert_eq!(run.events_of("call_started").iter().filter(|e| e["kind"] == "mcp").count(), 3);
-    assert_eq!(run.events_of("call_settled").iter().filter(|e| e["kind"] == "mcp").count(), 3);
+    assert_eq!(
+        run.events_of("call_started")
+            .iter()
+            .filter(|e| e["kind"] == "mcp")
+            .count(),
+        3
+    );
+    assert_eq!(
+        run.events_of("call_settled")
+            .iter()
+            .filter(|e| e["kind"] == "mcp")
+            .count(),
+        3
+    );
     // The session has exited: so has the server.
     wait_gone(pids[0]).await;
 }
@@ -818,7 +826,11 @@ async fn list_changed_refreshes_the_tools() {
         "\"$KELIR_BIN\" mcp demo echo text=a; sleep 1; \"$KELIR_BIN\" mcp demo late",
     )
     .await;
-    let settled: Vec<_> = run.events_of("call_settled").into_iter().filter(|e| e["kind"] == "mcp").collect();
+    let settled: Vec<_> = run
+        .events_of("call_settled")
+        .into_iter()
+        .filter(|e| e["kind"] == "mcp")
+        .collect();
     assert_eq!(settled.len(), 2, "{:?}", run.event_types());
     assert!(settled.iter().all(|e| e["outcome"] == "ok"), "{settled:?}");
 }
@@ -1005,10 +1017,7 @@ async fn broker_requests_need_the_session_token_and_no_canary_leaks() {
     assert_eq!(answer["ok"], true, "{answer}");
     answers.push(answer.to_string());
     let log = std::fs::read_to_string(live.session_dir.join("events.jsonl")).unwrap();
-    assert!(
-        log.contains("\"kind\":\"mcp\""),
-        "{log}"
-    );
+    assert!(log.contains("\"kind\":\"mcp\""), "{log}");
     let files = tree_text(&live.session_dir);
     let stderr = live.stderr();
     let (_, stdout) = live.end().await;
@@ -1045,7 +1054,11 @@ async fn the_cli_without_the_token_is_refused_by_the_session() {
         result.contains("refused") && result.contains("token"),
         "{result}"
     );
-    assert!(run.events_of("call_started").iter().all(|e| e["kind"] != "mcp"));
+    assert!(
+        run.events_of("call_started")
+            .iter()
+            .all(|e| e["kind"] != "mcp")
+    );
 }
 
 // ------------------------------------------------------------------- m6m2

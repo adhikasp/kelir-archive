@@ -918,7 +918,7 @@ mod tests {
                         cmd: Some("sleep 60".into()),
                         pid: Some(7),
                         out_path: Some("bg/bg_1.out".into()),
-                        ..crate::event::CallInfo::empty()
+                        ..crate::event::CallInfo::default()
                     },
                 ),
             ),

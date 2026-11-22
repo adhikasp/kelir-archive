@@ -1175,7 +1175,7 @@ async fn drive(args: crate::cli::ChannelArgs) -> u8 {
     let state = crate::paths::state_dir();
     let session_dir = state.join("channel");
     let _ = crate::paths::create_private_dir(&session_dir);
-    let broker = Broker::new(cwd, session_dir, "channel".to_string());
+    let broker = Broker::new(cwd, session_dir, "channel".to_string(), None);
     let configured: Vec<String> = broker.servers()["servers"]
         .as_array()
         .into_iter()

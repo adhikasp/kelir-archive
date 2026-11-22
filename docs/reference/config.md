@@ -12,11 +12,15 @@ Two files merge, machine first, project second (the project wins per key):
    or `~/.config/kelir` on Linux, `~/Library/Application Support/kelir` on macOS),
    then the nearest `.kelir/config.toml` walking up from the cwd.
 
-Every table has `deny_unknown_fields`: a typo is the ordinary unknown-key error
-naming the field and its table. There are no tailored "this was removed"
-messages and no compatibility readers: a config written for another kelir
-format is rejected, not interpreted. A literal key is never read — keys come
-from the environment, `key_cmd` or opencode's store.
+Every typed table has `deny_unknown_fields`: a typo is the ordinary unknown-key
+error naming the field and its table. `[notify]` is the one exception: its hook
+names are dynamic keys (`turn_done`, `error`, `paused`, `bg_settled`,
+`child_settled`) captured in a flattened map, so serde cannot put
+`deny_unknown_fields` on the table. The reader validates those names itself and
+returns the same ordinary unknown-field wording. There are no tailored "this
+was removed" messages and no compatibility readers: a config written for
+another kelir format is rejected, not interpreted. A literal key is never read
+— keys come from the environment, `key_cmd` or opencode's store.
 
 The feature tables are `compaction`, `retry`, `children`, `channel`, `notify`
 and `mcp`; their keys are nested, never flat aliases.

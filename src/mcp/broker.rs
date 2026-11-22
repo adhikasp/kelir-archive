@@ -5,7 +5,7 @@
 //! time a call finds it dead.
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -60,11 +60,16 @@ struct Inner {
 pub struct Broker(Arc<Inner>);
 
 impl Broker {
-    /// Read `[mcp.servers.*]` from both config layers for a session whose
-    /// working directory is `cwd`. A bad file is remembered, not fatal: the
-    /// session still runs, and `kelir mcp` says what is wrong.
-    pub fn new(cwd: PathBuf, session_dir: PathBuf, session_id: String) -> Broker {
-        let (servers, config_error) = match crate::config::load_for_cwd(None, &cwd) {
+    /// Read `[mcp.servers.*]` from the explicit file (`--config`) or both config
+    /// layers for a session whose working directory is `cwd`. A bad file is
+    /// remembered, not fatal: the session still runs, and `kelir mcp` says what is wrong.
+    pub fn new(
+        cwd: PathBuf,
+        session_dir: PathBuf,
+        session_id: String,
+        explicit: Option<&Path>,
+    ) -> Broker {
+        let (servers, config_error) = match crate::config::load_for_cwd(explicit, &cwd) {
             Ok(cfg) => (cfg.mcp, None),
             Err(error) => (BTreeMap::new(), Some(error.to_string())),
         };

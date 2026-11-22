@@ -62,6 +62,9 @@ pub(crate) struct Prepared {
     pub(crate) dir: PathBuf,
     pub(crate) task: String,
     pub(crate) cwd: PathBuf,
+    /// The file named by `--config`, if any: MCP's broker must read the same
+    /// file the rest of the session was built from.
+    pub(crate) config_path: Option<PathBuf>,
     /// The frozen system prompt: the text, its hash, and the sources that went
     /// in (`session_started.system` and `sources[]`).
     pub(crate) system: crate::sources::Rendered,

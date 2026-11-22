@@ -162,6 +162,48 @@ async fn session_run_raw(files: &Files, toml: &str, command: &str) -> Run {
 // ------------------------------------------------------------------ one-shot
 
 #[tokio::test]
+async fn an_explicit_config_flag_selects_the_servers_for_the_session() {
+    let files = Files::new();
+    // The env-named config has a decoy server; only `--config` has `demo`.
+    let env_config = files.mcp_toml("[mcp.servers.decoy]\ncommand = 'decoy-program'\n");
+    let explicit = files.path("alt.toml");
+    std::fs::write(&explicit, test_config(&server(""))).unwrap();
+    let mock = Mock::start(vec![
+        Reply::Sse(sse(&tool_turn(
+            "call_m",
+            "bash",
+            &json!({"command": "\"$KELIR_BIN\" mcp ls --json"}),
+        ))),
+        Reply::Sse(sse(&text_turn("done", 0))),
+    ])
+    .await;
+    let run = run_task(
+        &mock,
+        &[
+            "run",
+            "--json",
+            "--config",
+            explicit.to_str().unwrap(),
+            "list servers",
+        ],
+        &[("KELIR_CONFIG", env_config.as_str())],
+        None,
+        "",
+    )
+    .await;
+    assert_eq!(run.code, 0, "stderr: {}", run.stderr);
+    let result = payload_text(&run.one_call("call_settled", "tool")["result"]);
+    assert!(
+        result.contains("demo"),
+        "the explicit file's server is missing: {result}"
+    );
+    assert!(
+        !result.contains("decoy"),
+        "the env-named config leaked into the broker: {result}"
+    );
+}
+
+#[tokio::test]
 async fn ls_lists_servers_and_tools() {
     let files = Files::new();
     let toml = server("");

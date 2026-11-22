@@ -610,7 +610,12 @@ fn notify(raw: &RawNotify) -> Result<crate::notify::Config, ConfigError> {
     for (kind, entry) in &raw.hooks {
         if !crate::notify::KINDS.contains(&kind.as_str()) {
             return Err(ConfigError(format!(
-                "unknown notification event `{kind}` in `[notify]`"
+                "unknown field `{kind}` in `[notify]`, expected one of {}",
+                crate::notify::KINDS
+                    .iter()
+                    .map(|name| format!("`{name}`"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
             )));
         }
         let commands: Vec<String> = match entry {
@@ -1452,6 +1457,14 @@ max_concurrent_requests = 0
         assert!(error.to_string().contains("compaction.auto_at"), "{error}");
         let path = temp_config("[compaction]\nauto_at = 0\n");
         assert!(load(Some(&path)).is_err());
+    }
+
+    #[test]
+    fn unknown_notify_key_uses_the_ordinary_error() {
+        let path = temp_config("[notify]\ntypo = 'echo hi'\n");
+        let error = load(Some(&path)).unwrap_err().to_string();
+        assert!(error.contains("unknown field `typo`"), "{error}");
+        assert!(!error.contains("notification event"), "{error}");
     }
 
     #[test]

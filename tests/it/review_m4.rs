@@ -82,7 +82,7 @@ fn id_of(output: &Output) -> String {
 
 fn status_of(sandbox: &Sandbox, id: &str) -> Value {
     let path = global_job_root(&sandbox.state)
-        .join(&id)
+        .join(id)
         .join(format!("{id}.status"));
     serde_json::from_str(&std::fs::read_to_string(&path).unwrap_or_default())
         .unwrap_or_else(|_| panic!("no readable status at {}", path.display()))

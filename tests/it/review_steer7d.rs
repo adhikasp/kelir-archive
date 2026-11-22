@@ -58,7 +58,7 @@ async fn start_job(session: &LiveSession, command: &str) -> String {
 }
 
 fn status_path(session: &LiveSession, id: &str) -> std::path::PathBuf {
-    job_status_path(&session.session_dir, &id)
+    job_status_path(&session.session_dir, id)
 }
 
 fn full_env(session: &LiveSession, token: &str) -> Vec<(String, String)> {

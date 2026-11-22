@@ -557,15 +557,15 @@ impl Trust {
     }
 
     fn check_job_path(&self, candidate: &str, field: &str) -> Result<(), String> {
-        for base in [self.bg_dir()] {
-            if resolve_inside(&base, candidate).is_ok() {
-                return Ok(());
-            }
+        let base = self.bg_dir();
+        if resolve_inside(&base, candidate).is_ok() {
+            Ok(())
+        } else {
+            Err(format!(
+                "{field}: `{}` is not inside this session's own calls/ directory",
+                candidate.trim()
+            ))
         }
-        Err(format!(
-            "{field}: `{}` is not inside this session's own bg/ or calls/ directories",
-            candidate.trim()
-        ))
     }
 }
 

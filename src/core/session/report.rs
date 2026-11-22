@@ -59,7 +59,7 @@ impl Session {
                 _ => None,
             })?;
         let prefix = format!("{seq}-");
-        let entry = std::fs::read_dir(self.log.dir.join("calls"))
+        let entry = std::fs::read_dir(crate::paths::calls_dir(&self.log.dir))
             .ok()?
             .flatten()
             .find(|entry| entry.file_name().to_string_lossy().starts_with(&prefix))?;

@@ -43,8 +43,8 @@ variables above still win when set. Isolate a run with the two `*_DIR` variables
 `token` is 32 random bytes as 64 lowercase hex characters, written with owner-only permissions
 (`0600` on Unix, a protected DACL on Windows) and removed when the session ends. Every socket
 request must carry it; `kelir ctl` reads the file itself and a tool child inherits it as
-`KELIR_TOKEN`. A `bg/<bg-id>.status` record is plain JSON (id, state, start/finish times,
-command, output path and, when settled, exit code); there are no signature, capability or sequence fields.
+`KELIR_TOKEN`. A `bg/<bg-id>.status` record is plain JSON (id, state, start/finish times, command,
+output path and, when settled, exit code); there are no signature, capability or sequence fields.
 The shim writes it to a temp file and renames it into place so a reader never sees a partial
 record, and keeps the final settled record in `bg/<bg-id>.final` so a later `running` record cannot
 un-settle the job.

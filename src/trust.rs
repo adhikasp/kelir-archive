@@ -559,7 +559,7 @@ impl Trust {
     }
 
     fn check_job_path(&self, candidate: &str, field: &str) -> Result<(), String> {
-        for base in [self.bg_dir(), self.dir.join("calls")] {
+        for base in [self.bg_dir(), crate::paths::calls_dir(&self.dir)] {
             if resolve_inside(&base, candidate).is_ok() {
                 return Ok(());
             }

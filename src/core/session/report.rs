@@ -238,25 +238,14 @@ impl Session {
     /// Set the Herdr pane title from the session title. In the TUI the record travels with the
     /// other status records and is written between paints; non-TUI paths write it here.
     /// A human-only line: it goes to the view, never to the durable log. The
-    /// log keeps facts, not every UI announcement (STEER-8's counts depend on
-    /// it), so this is a synthetic event with no sequence number.
+    /// log keeps facts, not every UI announcement (the existing log-count tests depend on it), so this is a synthetic event with no sequence number.
     pub(crate) fn ui_note(&mut self, text: impl Into<String>) {
         self.emit(crate::tui::View::Log(crate::tui::note_event(text)));
     }
 
     /// An error the UI must show, also without adding a log record.
     pub(crate) fn ui_error(&mut self, message: impl Into<String>) {
-        self.emit(crate::tui::View::Log(crate::event::LogEvent::new(
-            0,
-            EventBody::Error {
-                location: "ui".into(),
-                message: message.into(),
-                retryable: false,
-                status: None,
-                attempt: None,
-                retry_in_ms: None,
-            },
-        )));
+        self.emit(crate::tui::View::Log(crate::tui::error_event(message)));
     }
 
     pub(crate) fn report_title(&mut self, title: &str) {

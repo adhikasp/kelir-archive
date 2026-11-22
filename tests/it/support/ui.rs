@@ -209,7 +209,8 @@ impl ApplyEv for App {
                         lines: Some(lines),
                         spilled: Some(spilled),
                         out_path: Some(out_path),
-                        result: Some(Payload::text(tail)),
+                        result: Some(Payload::text(format!("{tail}\n[ END OF RESULT ]"))),
+                        tail: Some(tail),
                         ..CallSettle::default()
                     }),
                 )));

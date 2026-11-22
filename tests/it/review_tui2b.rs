@@ -639,3 +639,71 @@ fn the_media_type_follows_the_bytes_not_the_extension() {
     assert_eq!(sniffed.map(|(format, _)| format), Some("gif"));
     assert_eq!(mime, "image/gif", "declared type must follow the bytes");
 }
+
+/// B1 regression: a failed call's diagnostic line comes from `CallSettle.tail`,
+/// not from the last line of the (head/tail-wrapped) result blob. Both the live
+/// TUI and `attach` read the same event, so one assertion covers both paths.
+#[test]
+fn a_failed_call_keeps_the_diagnostic_tail_from_the_settled_event() {
+    let mut app = app(80);
+    app.push(Ev::ToolStarted {
+        name: "bash".into(),
+        input: json!({"command": "cargo build"}),
+    });
+    app.push(Ev::ToolSettled {
+        name: "bash".into(),
+        input: json!({"command": "cargo build"}),
+        outcome: "error".into(),
+        exit_code: Some(101),
+        elapsed_ms: 10,
+        bytes: 40,
+        lines: 2,
+        spilled: false,
+        out_path: String::new(),
+        tail: "error[E0432]: unresolved import `missing_crate`".into(),
+    });
+    let rows = scroll(&mut app);
+    assert!(
+        rows.iter()
+            .any(|r| r.contains("error[E0432]: unresolved import `missing_crate`")),
+        "the diagnostic line must be on the transcript: {rows:#?}"
+    );
+    assert!(
+        !rows.iter().any(|r| r.contains("[ END OF RESULT ]")),
+        "the row must come from CallSettle.tail, not the result blob: {rows:#?}"
+    );
+}
+
+/// N3 regression: two local echoes must each be matched to their own log
+/// event, even when an unrelated event lands between them.
+#[test]
+fn two_queued_echoes_match_by_text_not_by_position() {
+    let mut app = app(80);
+    app.push_user("FIRST_ECHO");
+    app.push_user("SECOND_ECHO");
+    let user = |text: &str| {
+        kelir::tui::View::Log(kelir::event::LogEvent::new(
+            1,
+            kelir::event::EventBody::User {
+                text: kelir::event::Payload::text(text),
+                from: "test".into(),
+                delivery: "test".into(),
+                attachments: Vec::new(),
+            },
+        ))
+    };
+    app.apply(user("SECOND_ECHO"));
+    app.push(Ev::Info("an unrelated announcement".into()));
+    app.apply(user("FIRST_ECHO"));
+    let rows = scroll(&mut app);
+    assert_eq!(
+        rows.iter().filter(|r| r.contains("FIRST_ECHO")).count(),
+        1,
+        "the first echo must not be duplicated or swallowed: {rows:#?}"
+    );
+    assert_eq!(
+        rows.iter().filter(|r| r.contains("SECOND_ECHO")).count(),
+        1,
+        "the second echo must not be duplicated or swallowed: {rows:#?}"
+    );
+}

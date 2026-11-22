@@ -285,6 +285,16 @@ impl Session {
                         crate::util::truncate_bytes(result, self.cfg.spill_limit.max(1024));
                 }
             }
+            // A failed call's tail row: the last line it printed, so the
+            // transcript says *why* without unfolding anything. It is written
+            // into the event, not recomputed by the view from the result blob.
+            let tail = if outcome.outcome == "ok" && outcome.exit_code.unwrap_or(0) == 0 {
+                String::new()
+            } else {
+                call_tail(&outcome)
+                    .or_else(|| last_result_line(&outcome.result))
+                    .unwrap_or_default()
+            };
             self.record(crate::event::call_settle(
                 &call.id,
                 "tool",
@@ -295,7 +305,8 @@ impl Session {
                     .lines(outcome.lines)
                     .out_path(&outcome.out_path)
                     .spilled(outcome.spilled)
-                    .result(outcome.result.clone().into()),
+                    .result(outcome.result.clone().into())
+                    .tail(tail),
             ))?;
             // A promoted call became a background job at this instant: a reader of the log should see the job, not
             // have to infer it from the `promoted` outcome.
@@ -321,15 +332,6 @@ impl Session {
                     println!("{line}");
                 }
             }
-            // A failed call's tail row: the last line it printed, so the
-            // transcript says *why* without unfolding anything.
-            let _tail = if outcome.outcome == "ok" && outcome.exit_code.unwrap_or(0) == 0 {
-                String::new()
-            } else {
-                call_tail(&outcome)
-                    .or_else(|| last_result_line(&outcome.result))
-                    .unwrap_or_default()
-            };
         }
         self.sync();
         // Now that the batch's results are all in the log, a promoted call's job can be recorded

@@ -90,7 +90,9 @@ pub struct App {
     /// The call intents already painted, keyed by id, so a settlement can reuse their names.
     call_starts: HashMap<String, (String, serde_json::Value)>,
     /// User prompts echoed locally and not yet matched to their log event.
-    own_user_echoes: usize,
+    /// Matched by text, not by position: a gate or child message between the
+    /// echo and its log event must not swallow the wrong row.
+    own_user_echoes: Vec<String>,
     turn_steps: u32,
     turn_tokens: u64,
     /// Index of the paused/error summary row; it belongs to one turn only.
@@ -139,7 +141,7 @@ impl App {
             call_ordinal: 0,
             calls: HashMap::new(),
             call_starts: HashMap::new(),
-            own_user_echoes: 0,
+            own_user_echoes: Vec::new(),
             turn_steps: 0,
             turn_tokens: 0,
             summary_entry: None,
@@ -375,7 +377,7 @@ impl App {
     }
 
     pub fn push_user(&mut self, text: &str) {
-        self.own_user_echoes += 1;
+        self.own_user_echoes.push(text.to_string());
         self.push_user_row(text);
     }
 
@@ -531,13 +533,11 @@ impl App {
                 self.status.model = model.clone();
             }
             EventBody::User { text, .. } => {
-                if self.own_user_echoes > 0 {
-                    self.own_user_echoes -= 1;
-                } else {
-                    let text = payload_text(text);
-                    if !text.is_empty() {
-                        self.push_user_row(&text);
-                    }
+                let text = payload_text(text);
+                if let Some(index) = self.own_user_echoes.iter().position(|echo| echo == &text) {
+                    self.own_user_echoes.remove(index);
+                } else if !text.is_empty() {
+                    self.push_user_row(&text);
                 }
             }
             EventBody::StepStarted {
@@ -603,11 +603,13 @@ impl App {
                 self.status.running = self.status.running.saturating_sub(1);
                 self.activity.tool_settled(now);
                 self.call_ordinal += 1;
-                let tail = settle
-                    .result
-                    .as_ref()
-                    .map(|value| crate::tui::last_line(&payload_text(value)))
-                    .unwrap_or_default();
+                let tail = settle.tail.clone().unwrap_or_else(|| {
+                    settle
+                        .result
+                        .as_ref()
+                        .map(|value| crate::tui::last_line(&payload_text(value)))
+                        .unwrap_or_default()
+                });
                 let call = CallLine {
                     ordinal: self.call_ordinal,
                     name: name.clone(),

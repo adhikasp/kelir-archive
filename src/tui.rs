@@ -34,6 +34,22 @@ pub fn note_event(text: impl Into<String>) -> crate::event::LogEvent {
     )
 }
 
+/// The error counterpart of [`note_event`]: a view-only diagnostic, never a
+/// record in `events.jsonl`.
+pub fn error_event(message: impl Into<String>) -> crate::event::LogEvent {
+    crate::event::LogEvent::new(
+        0,
+        crate::event::EventBody::Error {
+            location: "ui".into(),
+            message: message.into(),
+            retryable: false,
+            status: None,
+            attempt: None,
+            retry_in_ms: None,
+        },
+    )
+}
+
 pub use view::{
     PROMPT_WIDTH, call_head, call_label, facts_for_width, fit, last_line, read_tail, render,
     status_text, tokens, tui_wait_line,
@@ -110,7 +126,6 @@ impl Phase {
 pub struct Status {
     pub provider: String,
     pub model: String,
-    pub turn: u32,
     pub step: u32,
     pub prompt_tokens: u64,
     pub last_prompt_tokens: u64,
@@ -129,7 +144,6 @@ impl Default for Status {
         Self {
             provider: String::new(),
             model: String::new(),
-            turn: 0,
             step: 0,
             prompt_tokens: 0,
             last_prompt_tokens: 0,

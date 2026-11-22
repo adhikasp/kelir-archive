@@ -2242,7 +2242,7 @@ async fn full_screen_scroll_resize_and_restore_in_a_real_pty() {
     let replies: Vec<_> = turns
         .iter()
         .map(|(_, answer)| {
-            let body = format!("{answer} {}", "word ".repeat(120));
+            let body = format!("{answer} {}", "word ".repeat(220));
             Reply::Sse(sse(&text_turn(&body, 0)))
         })
         .collect();
@@ -2399,12 +2399,28 @@ fn drive_full_screen_pty(
         );
     }
 
-    // One PageUp shows the previous page (turn two), not the tail.
+    // One PageUp shows the previous page (turn two), not the tail. Poll for
+    // both halves of that state: the repaint is asynchronous, so a single
+    // snapshot can still be the old frame.
     send(b"\x1b[5~");
-    let up_one = wait_screen(0, 30, 90, "SECOND_ANSWER");
+    let deadline = Instant::now() + crate::support::CEILING;
+    let up_one = loop {
+        let view = screen_text(&raw(), 0, 30, 90);
+        if view.contains("SECOND_ANSWER")
+            && view.contains("SECOND_PROMPT")
+            && !view.contains("THIRD_ANSWER")
+        {
+            break view;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "PageUp did not reach turn two: {view:?}"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    };
     assert!(
-        up_one.contains("SECOND_PROMPT"),
-        "second prompt not visible: {up_one:?}"
+        !up_one.contains("THIRD_ANSWER"),
+        "PageUp did not reach turn two: {up_one:?}"
     );
 
     // Home jumps to the oldest turn.
@@ -2449,8 +2465,15 @@ fn drive_full_screen_pty(
     send(b"\x1b[5~");
     let up_again = wait_screen(resize_at, 24, 60, "SECOND_ANSWER");
     assert!(
-        up_again.contains("SECOND_PROMPT"),
+        !up_again.contains("THIRD_ANSWER"),
         "resize lost the scroll position: {up_again:?}"
+    );
+    // The prompt for that answer is one page further up at this width.
+    send(b"\x1b[5~");
+    let up_prompt = wait_screen(resize_at, 24, 60, "SECOND_PROMPT");
+    assert!(
+        !up_prompt.contains("THIRD_ANSWER"),
+        "the second prompt must be reachable after resize: {up_prompt:?}"
     );
     send(b"\x1b[H");
     let top_again = wait_screen(resize_at, 24, 60, "FIRST_ANSWER");

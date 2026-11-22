@@ -20,11 +20,11 @@ that appends an event; the loop applies verbs at named boundaries.
   events.jsonl            # append-only, fsync'd per batch, monotonic seq; the only source of truth
   calls/<call-id>/out     # one dir per tool/MCP/child call; the `out` file holds the full
                           #   tool output, never truncated, and is also the >10 KB spill file
-  bg/<bg-id>.status       # written by the bg shim; survives kelir exiting; the dir is 0700
+  calls/<bg-id>/<bg-id>.status  # written by the bg shim; one dir per job; survives kelir exiting
   sock                    # the session socket (a named pipe on Windows)
   token                   # this session's secret, owner-only (0600), removed when the session ends;
                           # `kelir ctl` reads it while it lives
-  bg/<bg-id>.cancel       # exists only while a `cancel` is in flight (so a reader says
+  calls/<bg-id>/<bg-id>.cancel  # exists only while a `cancel` is in flight (so a reader says
                           # "running", not "lost", between the kill and the status write)
 ```
 
@@ -45,7 +45,7 @@ that appends an event; the loop applies verbs at named boundaries.
   as `stop`. Background jobs are the exception (they are detached on purpose, below). Picking a
   session up again is `kelir resume <id>`.
 - **A bg job that finishes while its session is not running** is only recorded: its shim writes
-  `bg/<id>.status`, and the next `resume` folds it into the log as a `call_settled` with `kind: "bg"`. Nothing wakes a
+  `calls/<id>/<id>.status`, and the next `resume` folds it into the log as a `call_settled` with `kind: "bg"`. Nothing wakes a
   stopped session.
 - **Children are separate OS processes** the model starts from `bash` (`kelir run --child`,
   `kelir brief`; there is no spawn tool), each owning its own session dir. They live inside the parent's process group (Unix) or Job Object (Windows), so
@@ -72,7 +72,7 @@ so a check against same-user code cannot hold.
   from the log on resume. `bg` reports, `cancel` and `bg-spawn` are refused when they name an id
   this session did not start, and the refusal is a `verb` event with boundary `rejected` (at most
   `32` per session). A settled job is accepted **once**: later reports for that id write no second
-  `call_settled{kind:"bg"}` event and wake the model no second time. A final record in `bg/<id>.final` wins over
+  `call_settled{kind:"bg"}` event and wake the model no second time. A final record in `calls/<id>/<id>.final` wins over
   the status file, so an older `running` record written back later cannot un-settle a job. A child
   holding the token can report on a job this session owns; that is the same-user trust boundary.
 - **Other checks that still apply.** A `bg-spawn` honours only `cmd`, `shell`, `cwd` and `env`
@@ -393,7 +393,7 @@ snapshot of the parent's context, `edit`/`compact` refused, history untouched. D
 ## Background
 
 `kelir bg run|ls|out|wait|cancel`. A job runs under a small shim (`kelir bg-shim`, the same
-binary) that waits for the command, tees its output and writes `bg/<id>.status`, so it outlives
+binary) that waits for the command, tees its output and writes `calls/<id>/<id>.status`, so it outlives
 the session. Completion while the session runs appends `call_settled{kind:"bg"}` and admits a message at the
 next boundary so the agent wakes; while it does not, see *Process model*.
 

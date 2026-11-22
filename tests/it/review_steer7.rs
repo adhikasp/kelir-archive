@@ -78,7 +78,7 @@ async fn a_child_cannot_invent_a_job_by_dropping_a_status_file() {
     let mut session = LiveSession::start(&mock, &["run", "--keep", "--json", "go"], "").await;
     session.wait_for("turn_ended").await;
     let token = kelir::trust::read_token(&session.session_dir).unwrap();
-    let bg = session.session_dir.join("bg");
+    let bg = job_root(&session.session_dir);
     let status = json!({"id": "bg_fake_status", "state": "exited", "exit_code": 7,
         "started": "2026-01-01T00:00:00Z", "finished": "2026-01-01T00:00:01Z", "cmd": "forged",
         "out": kelir::util::path_string(&bg.join("bg_fake_status.out")), "kind": "job"});

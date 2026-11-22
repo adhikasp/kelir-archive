@@ -69,7 +69,7 @@ The model does not have to look: that is the point of the pointer.
 ## `kelir bg run|ls|out|wait|cancel`
 
 Background jobs (`docs/reference/verbs.md` has the events). A job outlives the
-session on purpose: its shim writes `bg/<id>.status`, and the next `resume`
+session on purpose: its shim writes `calls/<id>/<id>.status`, and the next `resume`
 folds a job that settled meanwhile into the log.
 
 ## `kelir doctor [--json] [--provider <name>]`

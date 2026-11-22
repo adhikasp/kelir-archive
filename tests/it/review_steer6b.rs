@@ -535,6 +535,17 @@ async fn n1_marker_in_ordinary_output_is_quiet_and_a_real_cut_is_not() {
         )
         .unwrap_or_default(),
     );
+    let probe = std::process::Command::new("bash")
+        .arg("-c")
+        .arg("cat <<'WANTED'\nline one\nWRONG\n")
+        .output()
+        .unwrap();
+    eprintln!(
+        "mac-diag probe: rc={:?} stdout={:?} stderr={:?}",
+        probe.status.code(),
+        String::from_utf8_lossy(&probe.stdout),
+        String::from_utf8_lossy(&probe.stderr),
+    );
     eprintln!(
         "marker at the end, exit 0 -> notice: {}",
         result_of(&run, "t").contains(notice)

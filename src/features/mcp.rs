@@ -3,7 +3,7 @@
 //! call: the `mcp_started` record, the pending client reply, and the matching
 //! `mcp_settled` record. Nothing here talks to the model.
 //!
-//! The session implements [`McpCore`] for the narrow set of core operations this feature
+//! The session implements `McpCore` for the narrow set of core operations this feature
 //! needs (record, sync, gate-run logging, disabled tools, live-call ids, turn). The feature
 //! never holds the event writer.
 

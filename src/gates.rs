@@ -132,10 +132,11 @@ pub mod reap {
                     }
                 }
             }
-            // macOS `ps` can lag a freshly forked child; `/proc` on Linux is
-            // immediate. Only the former needs a delay between sweeps.
+            // macOS `ps` can lag a freshly forked child, and a daemon that forks just after the
+            // gate exits may only appear after a few sweeps; `/proc` on Linux is immediate.
+            // Give macOS 20 x 50 ms = 1 s of scanning before the reaper gives up.
             #[cfg(target_os = "macos")]
-            std::thread::sleep(std::time::Duration::from_millis(25));
+            std::thread::sleep(std::time::Duration::from_millis(50));
         }
     }
 
@@ -185,21 +186,30 @@ pub mod reap {
             .collect()
     }
 
-    /// macOS: one `ps axww -E` gives both pids and their environments.
+    /// macOS: one `ps` call lists both pids and their environments. Try both BSD spellings:
+    /// older macOS rejects a combined `axwwe`, while newer one rejects the separate `e` argument.
     #[cfg(target_os = "macos")]
     fn marked_pids(needle: &str) -> std::collections::BTreeSet<u32> {
-        // BSD `ps` lists the environment with the `e` keyword; `-E` is a GNU spelling and
-        // silently prints no environment on macOS, so token-marked descendants were invisible.
-        let Ok(output) = crate::sys::runner::std_command_name("ps")
-            .args(["axww", "e", "-o", "pid=,command="])
-            .output()
-        else {
-            return std::collections::BTreeSet::new();
-        };
-        if !output.status.success() {
-            return std::collections::BTreeSet::new();
+        let mut found = std::collections::BTreeSet::new();
+        for args in [
+            &["axww", "-E", "-o", "pid=,command="][..],
+            &["axww", "e", "-o", "pid=,command="][..],
+            &["axwwe", "-o", "pid=,command="][..],
+        ] {
+            let Ok(output) = crate::sys::runner::std_command_name("ps")
+                .args(args)
+                .output()
+            else {
+                continue;
+            };
+            if output.status.success() {
+                found.extend(parse_marked_pids(
+                    &String::from_utf8_lossy(&output.stdout),
+                    needle,
+                ));
+            }
         }
-        parse_marked_pids(&String::from_utf8_lossy(&output.stdout), needle)
+        found
     }
 
     /// Pure parser for the `ps` output: a line starts with the pid, the rest

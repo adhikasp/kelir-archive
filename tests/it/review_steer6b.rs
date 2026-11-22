@@ -532,8 +532,15 @@ async fn n1_marker_in_ordinary_output_is_quiet_and_a_real_cut_is_not() {
     );
     assert!(
         result_of(&run, "cut").contains(notice),
-        "{}",
-        result_of(&run, "cut")
+        "result: {:?}; out file: {:?}",
+        result_of(&run, "cut"),
+        std::fs::read_to_string(
+            settled(&run, "cut")["out_path"]
+                .as_str()
+                .map(std::path::PathBuf::from)
+                .unwrap_or_default()
+        )
+        .unwrap_or_default()
     );
 }
 

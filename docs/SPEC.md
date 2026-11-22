@@ -290,8 +290,9 @@ backlog and reply/fallback counts. See `docs/reference/channels.md`.
 - **Skills** use the [Agent Skills](https://agentskills.io/specification) format; the
   `description` is the "when". **Pull:** the model reads a skill with bash; the base prompt names
   the skills directories and `kelir mcp ls`, and carries no listing. **Pushed hint:** the built-in
-  `hint` gate (off unless declared in `[gates]`) makes one scoring call per user prompt over skills
-  and MCP servers; kelir appends "might be relevant: name — description" (never a body) as a
+  `hint` gate (off unless declared in `[gates]`) makes one scoring call per user prompt over
+discovered skills (not MCP servers: those are named in the base prompt and pulled by the model);
+  kelir appends "might be relevant: name — description" (never a body) as a
   `source` message through the gates' shared `context` path. It fails open on a missing key or a
   timeout.
 - **Herdr awareness (source, M5)**: herdr-core sets `HC_TERMINAL_ID`, `HC_TERMINAL_SOCKET` and `HC_SCOPE` in every

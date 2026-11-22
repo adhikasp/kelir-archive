@@ -1794,6 +1794,51 @@ hint = { builtin = "hint", model = "cheap/model", timeout_ms = 400, max_names = 
     }
 
     #[test]
+    fn builtin_integer_options_cannot_be_strings() {
+        for (text, key) in [
+            (
+                "hint = { builtin = 'hint', model = 'm', max_names = \"3\" }",
+                "max_names",
+            ),
+            (
+                "hint = { builtin = 'hint', model = 'm', timeout_ms = \"400\" }",
+                "timeout_ms",
+            ),
+            (
+                "hint = { builtin = 'hint', model = 'm', timeout = 0 }",
+                "timeout",
+            ),
+            (
+                "hint = { builtin = 'hint', model = 'm', max_names = -1 }",
+                "max_names",
+            ),
+        ] {
+            let value: toml::Value = toml::from_str(text).unwrap();
+            let error = from_toml(&value).unwrap_err();
+            assert!(error.contains(key), "{text}: {error}");
+            assert!(error.contains("positive integer"), "{text}: {error}");
+        }
+        let value: toml::Value =
+            toml::from_str("hint = { builtin = 'hint', model = 'm', max_names = 10 }").unwrap();
+        assert!(from_toml(&value).is_ok());
+    }
+
+    /// The note location is part of the event contract: keep the reference in
+    /// step with the `gate` location every gate failure records.
+    #[test]
+    fn the_reference_documents_the_builtin_note_location() {
+        let reference = include_str!("../docs/reference/sources-and-skills.md");
+        assert!(
+            reference.contains("(`gate` location"),
+            "the hint failure note's `where` must be documented as `gate`"
+        );
+        assert!(
+            !reference.contains("(`source` location"),
+            "stale `source` note-location claim"
+        );
+    }
+
+    #[test]
     fn a_bad_builtin_declaration_says_what_is_wrong() {
         for (text, needle) in [
             (

@@ -204,7 +204,8 @@ fn newest_prompt(events: &[crate::event::LogEvent]) -> Option<(u64, String)> {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Candidate {
-    /// `skill` (or, from, `mcp`).
+    /// `skill`: the only kind of catalogue candidate today (MCP servers are
+    /// pulled by name in the base prompt, not scored by the hint).
     pub kind: &'static str,
     pub name: String,
     pub description: String,
@@ -385,114 +386,38 @@ pub fn same_origin(a: &str, b: &str) -> bool {
 
 // ---------------------------------------------------------------- the real one
 
-pub struct Chat {
-    http: reqwest::Client,
-    url: String,
-    key: Option<String>,
-    model: String,
-    usage: std::sync::Mutex<Option<crate::stream::Usage>>,
-}
-
 /// Room for a reasoning model to think and still answer: the answer itself is a few names,
 /// but a reasoning scorer spent 39-111 tokens on thinking against the old cap of 120.
 pub const SCORER_MAX_TOKENS: u64 = 600;
 
-impl Chat {
-    /// `base_url` is the provider's (or the configured `endpoint`); `key` is
-    /// sent as a bearer token, in memory only.
-    pub fn new(base_url: &str, key: Option<String>, model: &str) -> Result<Chat, String> {
-        let http = reqwest::Client::builder()
-            .connect_timeout(Duration::from_secs(5))
-            .build()
-            .map_err(|error| format!("http client: {error}"))?;
-        Ok(Chat {
-            http,
-            url: crate::provider::chat_completions_url(base_url),
-            key: key.filter(|key| !key.is_empty()),
-            model: model.to_string(),
-            usage: std::sync::Mutex::new(None),
-        })
+/// The request body. Public so a test can see exactly what the scorer is
+/// shown: the prompt and `name - description` lines, never a skill body.
+pub fn body(model: &str, prompt: &str, candidates: &[Candidate]) -> Value {
+    let mut catalogue = String::new();
+    for candidate in candidates {
+        catalogue.push_str(&format!(
+            "- {} ({}): {}\n",
+            candidate.name, candidate.kind, candidate.description
+        ));
     }
-
-    /// The request body. Public so a test can see exactly what the scorer is
-    /// shown: the prompt and `name - description` lines, never a skill body.
-    pub fn body(model: &str, prompt: &str, candidates: &[Candidate]) -> Value {
-        let mut catalogue = String::new();
-        for candidate in candidates {
-            catalogue.push_str(&format!(
-                "- {} ({}): {}\n",
-                candidate.name, candidate.kind, candidate.description
-            ));
-        }
-        json!({
-            "model": model,
-            "stream": false,
-            "temperature": 0,
-            "max_tokens": SCORER_MAX_TOKENS,
-            "messages": [
-                {
-                    "role": "system",
-                    "content": "You pick which of the listed skills could help with the user's message. \
-                                Answer with a JSON array of at most 3 names from the list, best first, \
-                                and nothing else. Answer [] when none clearly helps."
-                },
-                {
-                    "role": "user",
-                    "content": format!("Skills:\n{catalogue}\nMessage:\n{prompt}")
-                }
-            ]
-        })
-    }
-}
-
-impl Scorer for Chat {
-    fn score<'a>(
-        &'a self,
-        prompt: &'a str,
-        candidates: &'a [Candidate],
-    ) -> BoxFuture<'a, Result<Vec<String>, String>> {
-        Box::pin(async move {
-            let mut request = self
-                .http
-                .post(&self.url)
-                .header("content-type", "application/json")
-                .header("user-agent", format!("kelir/{}", crate::VERSION))
-                .json(&Self::body(&self.model, prompt, candidates));
-            if let Some(key) = &self.key {
-                request = request.bearer_auth(key);
-            }
-            let response = request
-                .send()
-                .await
-                .map_err(|_| "the scorer could not be reached".to_string())?;
-            let status = response.status();
-            if !status.is_success() {
-                // The body is not read into a message: a gateway may quote the
-                // request, and the request carried a key.
-                return Err(format!("the scorer answered http {}", status.as_u16()));
-            }
-            let text = response
-                .text()
-                .await
-                .map_err(|_| "the scorer's answer was cut off".to_string())?;
-            let value: Value = serde_json::from_str(&text)
-                .map_err(|_| "the scorer's answer was not JSON".to_string())?;
-            if let Some(usage) = value.get("usage").filter(|usage| usage.is_object())
-                && let Ok(mut slot) = self.usage.lock()
+    json!({
+        "model": model,
+        "stream": false,
+        "temperature": 0,
+        "max_tokens": SCORER_MAX_TOKENS,
+        "messages": [
             {
-                *slot = Some(crate::stream::parse_usage(usage));
+                "role": "system",
+                "content": "You pick which of the listed skills could help with the user's message. \
+                            Answer with a JSON array of at most 3 names from the list, best first, \
+                            and nothing else. Answer [] when none clearly helps."
+            },
+            {
+                "role": "user",
+                "content": format!("Skills:\n{catalogue}\nMessage:\n{prompt}")
             }
-            let content = value["choices"][0]["message"]["content"]
-                .as_str()
-                .ok_or_else(|| "the scorer's answer had no text".to_string())?;
-            parse_reply(content)
-                .ok_or_else(|| "the scorer's answer was not a list of names".to_string())
-        })
-    }
-
-    fn take_usage(&self) -> Option<crate::stream::Usage> {
-        self.usage.lock().ok().and_then(|mut slot| slot.take())
-    }
+        ]
+    })
 }
 
 /// The real scorer: one non-streaming chat call on the configured endpoint.
@@ -547,7 +472,7 @@ impl Scorer for ProviderScorer {
                 request = request.header(name.as_str(), value.as_str());
             }
             let response = request
-                .json(&Chat::body(&self.model, prompt, candidates))
+                .json(&body(&self.model, prompt, candidates))
                 .send()
                 .await
                 .map_err(|_| "the scorer could not be reached".to_string())?;
@@ -678,7 +603,7 @@ mod tests {
 
     #[test]
     fn the_scorer_is_shown_names_and_descriptions_only() {
-        let body = Chat::body("m", "find the error in my log", &catalogue_of_three());
+        let body = body("m", "find the error in my log", &catalogue_of_three());
         let user = body["messages"][1]["content"].as_str().unwrap();
         assert!(user.contains("- sift (skill): find the needle"));
         assert!(user.contains("find the error in my log"));
@@ -742,7 +667,7 @@ mod tests {
 
     #[test]
     fn the_scorer_cap_leaves_room_to_think() {
-        let body = Chat::body("m", "p", &catalogue_of_three());
+        let body = body("m", "p", &catalogue_of_three());
         assert_eq!(body["max_tokens"], SCORER_MAX_TOKENS);
         const { assert!(SCORER_MAX_TOKENS >= 400) };
     }

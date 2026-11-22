@@ -1894,3 +1894,6 @@ minting a session. The emptiness guards in `src/trust.rs` are live on that path.
 - A built-in's non-streaming scorer call uses its own `reqwest::Client` (the
   session client's stream future is `!Send`). `endpoint` overrides the base URL
   before the scorer is built; a foreign origin drops the key, as before.
+- The hint catalogue scores skills only. MCP servers are named in the base
+  prompt for the model to pull with `kelir mcp`; they are not candidates for
+  the built-in scorer (this narrows the issue #13 wording "skills + MCP").

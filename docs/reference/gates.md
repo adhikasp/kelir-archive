@@ -78,8 +78,8 @@ is ignored with a warning).
    model = "some/cheap-model"  # required
    # provider = "openrouter"  # default: the session's provider
    # endpoint = "http://127.0.0.1:8080/v1"
-   # timeout_ms = 2000
-   # max_names = 3
+   # timeout_ms = 2000  # positive integer; `timeout` is an alias, not documented
+   # max_names = 3      # positive integer
    ```
 
    Built-ins fail open like external gates: an error or timeout is logged and

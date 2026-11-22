@@ -20,6 +20,8 @@ ids, reviewer verdicts) is in `docs/PROGRESS.md`.
 - Gates may answer with `context` (and `kind`): built-in and external gates
   share the append path into a `source` event at the tail. A built-in's own
   provider spend is a `usage` event named after the gate (`kind: "hint"`).
+  A failed built-in's note is an `error` event with `where: "gate"` (the old
+  core hint used `where: "source"`).
 
 ### Added (milestones M0 – M11, in landed order)
 

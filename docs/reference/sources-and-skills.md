@@ -179,7 +179,7 @@ hit ratio is not disturbed. An external gate's `context` takes the same path.
 
 It fails open: no key (for a provider endpoint), a timeout, a non-2xx, garbage, or
 names that are not in the catalogue mean no hint and at most one `error` note
-(`source` location). Names the scorer invents are dropped. The key is held in
+(`gate` location, like every gate failure, built-in or external). Names the scorer invents are dropped. The key is held in
 memory only, like the session's, and goes **only to the provider's own origin**:
 with an `endpoint` on a different scheme, host or port the call is made without a
 key (fine for a local server). The failure note is an `error` event, so the hint

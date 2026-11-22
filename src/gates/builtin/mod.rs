@@ -54,25 +54,22 @@ pub fn validate_options(name: &str, options: &toml::Table, at: &str) -> Result<(
             .filter(|m| !m.trim().is_empty())
             .ok_or_else(|| format!("{at}: a built-in `hint` needs a `model` string"))?;
         let _ = model;
-        for key in ["timeout", "timeout_ms"] {
-            if let Some(value) = options.get(key).and_then(toml::Value::as_integer)
-                && value <= 0
-            {
-                return Err(format!("{at}: `{key}` must be above 0"));
-            }
-        }
-        if let Some(value) = options.get("max_names").and_then(toml::Value::as_integer)
-            && value <= 0
-        {
-            return Err(format!("{at}: `max_names` must be above 0"));
-        }
-        for key in ["provider", "endpoint", "timeout", "timeout_ms", "max_names"] {
+        for key in ["timeout", "timeout_ms", "max_names"] {
             if let Some(value) = options.get(key)
-                && !value.is_str()
-                && !value.is_integer()
+                && (!value.is_integer() || value.as_integer().is_none_or(|v| v <= 0))
             {
-                return Err(format!("{at}: `{key}` is a string or a number"));
+                return Err(format!("{at}: `{key}` must be a positive integer"));
             }
+        }
+        if let Some(value) = options.get("provider")
+            && !value.is_str()
+        {
+            return Err(format!("{at}: `provider` is a string"));
+        }
+        if let Some(value) = options.get("endpoint")
+            && !value.is_str()
+        {
+            return Err(format!("{at}: `endpoint` is a string"));
         }
     }
     Ok(())

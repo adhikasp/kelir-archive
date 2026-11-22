@@ -381,6 +381,8 @@ struct Reopened {
 struct Session {
     id: String,
     dir: PathBuf,
+    /// Machine config dir, passed to built-in gates for machine-level skills.
+    config_dir: PathBuf,
     writer: EventLog,
     blobs: Blobs,
     events: Vec<LogEvent>,
@@ -1756,6 +1758,7 @@ impl Session {
         let mut session = Session {
             id: prepared.id.clone(),
             dir: prepared.dir.clone(),
+            config_dir: crate::paths::config_dir(),
             writer,
             blobs: Blobs::new(&prepared.dir),
             events: prepared
@@ -2254,6 +2257,8 @@ impl Session {
 
     /// The read-only view a built-in gate gets of this session.
     fn gate_ctx(&self) -> crate::gates::GateCtx<'_> {
+        // The built-in hint must see machine-level skills, just as the old
+        // core hint did (`places(&ctx.cwd, &cfg.skills_dirs, Some(config_dir()))`).
         crate::gates::GateCtx {
             client: &self.client,
             provider: &self.active_provider,
@@ -2263,7 +2268,7 @@ impl Session {
             events: &self.events,
             dir: &self.dir,
             skills_dirs: &self.cfg.skills_dirs,
-            config_dir: None,
+            config_dir: Some(&self.config_dir),
             cwd: &self.ctx.cwd,
         }
     }
@@ -5946,6 +5951,22 @@ mod tests {
         );
     }
 
+    /// Regression: the ported hint must see the same skill layers as the old
+    /// core hint, including `<config>/skills` (issue #13 review).
+    #[test]
+    fn gate_ctx_offers_the_machine_config_dir() {
+        let session = test_session("test/model");
+        let ctx = session.gate_ctx();
+        assert_eq!(ctx.config_dir, Some(crate::paths::config_dir().as_path()));
+        let places =
+            crate::sources::places(ctx.cwd, ctx.skills_dirs, ctx.config_dir.map(PathBuf::from));
+        assert!(
+            places
+                .skills_directories()
+                .contains(&crate::paths::config_dir().join("skills"))
+        );
+    }
+
     #[test]
     fn a_pause_says_what_happened_and_how_to_go_on() {
         let report = PauseReport {
@@ -6021,6 +6042,7 @@ mod tests {
         Session {
             id: "ses_1".into(),
             dir: dir.clone(),
+            config_dir: crate::paths::config_dir(),
             writer,
             blobs: Blobs::new(&dir),
             events: Vec::new(),

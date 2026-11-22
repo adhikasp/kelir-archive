@@ -345,9 +345,6 @@ pub async fn wait_outstanding(limit: Duration) {
     .await;
 }
 
-/// One `notify` event's fields, for the session to record.
-impl Dispatch {}
-
 #[cfg(test)]
 mod m11_tests {
     use super::*;

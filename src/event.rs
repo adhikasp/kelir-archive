@@ -527,6 +527,10 @@ pub struct CallSettle {
 pub struct Note {
     pub kind: String,
     pub text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub event: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -1103,10 +1107,14 @@ mod tests {
             EventBody::Note(Note {
                 kind: "warn_prompt_tokens".into(),
                 text: "too long".into(),
+                value: Some(200_000.0),
+                event: None,
             }),
             EventBody::Note(Note {
                 kind: "notify".into(),
                 text: String::new(),
+                value: None,
+                event: Some("error".into()),
             }),
             EventBody::TurnEnded {
                 outcome: "done".into(),

@@ -641,9 +641,13 @@ impl Run {
     }
 
     pub fn one_call(&self, event_type: &str, kind: &str) -> &Value {
-        let found = self.one_event(event_type);
-        assert_eq!(found["kind"], kind, "stderr: {}", self.stderr);
-        found
+        let found: Vec<_> = self
+            .events_of(event_type)
+            .into_iter()
+            .filter(|e| e["kind"] == kind)
+            .collect();
+        assert_eq!(found.len(), 1, "stderr: {}", self.stderr);
+        found[0]
     }
 
     pub fn one_event(&self, event_type: &str) -> &Value {

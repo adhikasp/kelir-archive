@@ -147,6 +147,8 @@ impl Session {
             let _ = self.record(EventBody::Note(crate::event::Note {
                 kind: warning.kind.to_string(),
                 text: warning.message.clone(),
+                value: Some(warning.value),
+                event: None,
             }));
             self.emit(UiEvent::Info(format!("» warning: {}", warning.message)));
             if !self.out.json && !self.out.tui {
@@ -264,6 +266,8 @@ impl Session {
             let _ = self.record(EventBody::Note(crate::event::Note {
                 kind: "notify".into(),
                 text: dispatch.error.unwrap_or_default(),
+                event: Some(dispatch.kind),
+                value: None,
             }));
         }
     }
@@ -283,8 +287,7 @@ impl Session {
             _ => HerdrState::Idle,
         };
         self.report(state);
-        // Notifications are last: the log already has the outcome, so a hook that reads it sees a
-        // complete turn. Clone the detail first: `notify` records an event, which needs `&mut self`.
+        // Notifications are last; clone the detail before the event write borrows `self`.
         let detail = self.run.final_text.clone();
         match outcome {
             "done" => self.notify("turn_done", &detail),

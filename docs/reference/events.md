@@ -42,7 +42,7 @@ resume: `src/fold.rs` renders the frozen system message, then `user`,
 | `call_settled` | `id`, `kind`, `outcome`, `exit_code?`, `bytes?`, `lines?`, `out_path?`, `spilled?`, `result?`, `state?`, `info?` | the call's one commit; `outcome` includes `ok`, `error`, `stopped`, `skipped`, `denied`, `disabled`, `promoted`, `timeout`, `unavailable`, `unknown`, `done`, `paused`, `killed`, `lost`; `result` is what the model sees; for MCP and bg calls the result is in the file `out_path` names |
 
 | `gate` | `gate`, `event`, `decision`, `reason`, `ms`, `rewritten?`, `error?` | every gate run, including the ones that failed open (`error` says why: crash, timeout, garbage) |
-| `note` | `note.kind`, `note.text` | a threshold crossing (`warn_prompt_tokens`) or a notification hook outcome (`notify`); never part of the conversation the model reads |
+| `note` | `note.kind`, `note.text`, `note.value?`, `note.event?` | a threshold crossing (`warn_prompt_tokens`) or a notification hook outcome (`notify`); never part of the conversation the model reads |
 | `compacted` | `through_seq`, `summary`, `pinned_seqs[]`, `by`, `tokens_before`, `tokens_after`, `cache_restart` | a compaction; the fold replaces everything up to `through_seq` except the pins |
 
 | `session_ended` | `reason` | the end of the session |

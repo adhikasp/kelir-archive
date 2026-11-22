@@ -301,7 +301,7 @@ pub fn cancelling(dir: &Path, id: &str) -> bool {
     }
 }
 
-/// A status as a reader should understand it, given the `bg/` directory it was read from:
+/// A status as a reader should understand it, given the job root it was read from:
 /// [`Status::observed`], except that a job whose `cancel` marker is present is still `running` (it is
 pub fn observed_in(dir: &Path, status: &Status) -> Status {
     if status.state == STATE_RUNNING && cancelling(dir, &status.id) {
@@ -346,7 +346,7 @@ pub fn list(dir: &Path) -> Vec<Status> {
     out
 }
 
-/// Find a job by id: the session's own `bg/` first, then any session's (so
+/// Find a job by id: this session's calls root first, then any session's (so
 /// `kelir bg out <id>` works after kelir exited, with no session env at all).
 pub fn find(id: &str) -> Option<(PathBuf, Status)> {
     let id = id.trim();
@@ -376,7 +376,7 @@ pub fn mark_promoted(dir: &Path, id: &str) -> std::io::Result<()> {
 
 /// What the session (or `kelir bg run`) tells the shim.
 pub struct Launch<'a> {
-    /// The `bg/` directory the status file lives in.
+    /// The job root (`calls/` or the global `bg/`) the status file lives under.
     pub dir: PathBuf,
     /// The job id (the call's output dir name, or `bg_<ulid>`).
     pub id: String,
@@ -698,7 +698,9 @@ pub fn spawn_shim_for_client(
     let id = trust.claim(spawn.call.as_deref())?;
     let dir = trust.bg_dir();
     let shell_args: Vec<String> = spawn.shell.iter().skip(1).cloned().collect();
-    let cmd_file = match crate::shellcmd::input(&spawn.cmd, &shell_args, &dir, &id) {
+    // A job owns exactly one directory: its script goes there with its status and output.
+    let script_dir = job_dir(&dir, &id);
+    let cmd_file = match crate::shellcmd::input(&spawn.cmd, &shell_args, &script_dir, &id) {
         Ok(crate::shellcmd::ShellInput::Argument(_)) => None,
         Ok(crate::shellcmd::ShellInput::Script { path, .. }) => Some(path),
         Err(error) => {
@@ -1276,7 +1278,8 @@ async fn run(args: BgRunArgs) -> u8 {
         let id = new_id();
         let out = out_path(&dir, &id);
         let shell_args: Vec<String> = shell.iter().skip(1).cloned().collect();
-        let cmd_file = match crate::shellcmd::input(&command, &shell_args, &dir, &id) {
+        let script_dir = job_dir(&dir, &id);
+        let cmd_file = match crate::shellcmd::input(&command, &shell_args, &script_dir, &id) {
             Ok(crate::shellcmd::ShellInput::Argument(_)) => None,
             Ok(crate::shellcmd::ShellInput::Script { path, .. }) => Some(path),
             Err(error) => {
@@ -1610,7 +1613,7 @@ impl CancelOut for Console {
     }
 }
 
-/// The kill itself, for one job in one `bg/` directory.
+/// The kill itself, for one job in one job root.
 async fn cancel_at(dir: &Path, id: &str, out: &mut dyn CancelOut) -> u8 {
     let Some(status) = Status::read(&status_path(dir, id)) else {
         out.fail(format!("no background job `{id}`"));

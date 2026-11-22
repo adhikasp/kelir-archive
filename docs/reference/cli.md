@@ -316,4 +316,6 @@ unavailable, 4 timeout (unknown outcome, never retried). The whole story —
 ## `kelir bg-shim`
 
 Internal (hidden): the detachable job shim. Not for humans, so it is not in the
-table above.
+table above. `--dir` is the job root (`calls/` or the global `bg/`); the job owns
+`<root>/<id>/`. `--session-dir` names the owning session for a session-less
+`bg run` job, so its command can still reach `kelir bg`.

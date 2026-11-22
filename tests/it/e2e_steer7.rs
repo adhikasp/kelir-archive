@@ -195,8 +195,9 @@ async fn a_bg_spawn_outside_the_sessions_bg_dir_is_refused() {
             .contains("not inside this session"),
         "{answer}"
     );
-    // Nothing was started: no status file appeared anywhere.
-    assert!(!other.join("bg_1.status").exists());
+    // Nothing was started: neither the nested status nor the nested out file appeared.
+    assert!(!kelir::bg::status_path(&other, "bg_1").exists());
+    assert!(!kelir::bg::out_path(&other, "bg_1").exists());
     let refused = verb_events(&session)
         .into_iter()
         .find(|event| event["name"] == "bg-spawn")

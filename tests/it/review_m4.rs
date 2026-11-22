@@ -262,17 +262,32 @@ async fn r5_cancel_does_not_kill_an_unrelated_process_with_a_recycled_pid() {
         .expect("spawn the victim");
     let pid = victim.id();
     let bg = global_job_root(&sandbox.state);
-    std::fs::create_dir_all(&bg).unwrap();
+    let status = kelir::bg::status_path(&bg, "bg_stale");
+    std::fs::create_dir_all(status.parent().unwrap()).unwrap();
     let stale = json!({
         "id": "bg_stale", "state": "running", "pid": pid, "shim": pid,
         "started": "2026-01-01T00:00:00Z", "cmd": "long gone",
-        "out": bg.join("bg_stale.out").to_str().unwrap().replace('\\', "/"),
+        "out": kelir::bg::out_path(&bg, "bg_stale").to_str().unwrap().replace('\\', "/"),
         "kind": "job"
     });
-    std::fs::write(bg.join("bg_stale.status"), stale.to_string()).unwrap();
+    std::fs::write(&status, stale.to_string()).unwrap();
+    // A fixture the reader cannot see would make this guard vacuous.
+    assert!(
+        status == kelir::bg::status_path(&bg, "bg_stale")
+            && status.is_file()
+            && kelir::bg::Status::read(&status).is_some_and(|s| s.id == "bg_stale" && !s.settled()),
+        "the cancel path cannot see the fixture; its guard would be vacuous"
+    );
     let cancelled = sandbox
         .kelir(NO_PROVIDER, &["bg", "cancel", "bg_stale"], &[])
         .await;
+    assert!(
+        cancelled.code != 99,
+        "R5 cancel: code={} out={:?} err={:?}",
+        cancelled.code,
+        cancelled.stdout,
+        cancelled.stderr
+    );
     tokio::time::sleep(Duration::from_millis(300)).await;
     let alive = victim.try_wait().unwrap().is_none();
     let _ = victim.kill();
@@ -659,12 +674,45 @@ async fn r14_run_json_does_not_hold_the_pipe_open_for_a_background_child() {
 async fn r15_garbage_in_the_bg_directory_is_survivable() {
     let sandbox = Sandbox::new("");
     let bg = global_job_root(&sandbox.state);
-    std::fs::create_dir_all(&bg).unwrap();
-    std::fs::write(bg.join("torn.status"), "{\"id\":\"torn\",\"sta").unwrap();
-    std::fs::write(bg.join("empty.status"), "").unwrap();
-    std::fs::write(bg.join("binary.status"), [0xffu8, 0xfe, 0x00, 0x01]).unwrap();
-    std::fs::write(bg.join("wrongtype.status"), "[1,2,3]").unwrap();
-    std::fs::write(bg.join("nulls.status"), "{\"id\":null,\"state\":5}").unwrap();
+    // One job dir per fixture, with the nested path the real reader opens. Keeping the
+    // fixtures flat would let `list` skip them and this test prove nothing.
+    for (id, bytes) in [
+        ("torn", &b"{\"id\":\"torn\",\"sta"[..]),
+        ("empty", &b""[..]),
+        ("binary", &[0xffu8, 0xfe, 0x00, 0x01][..]),
+        ("wrongtype", &b"[1,2,3]"[..]),
+        ("nulls", &b"{\"id\":null,\"state\":5}"[..]),
+    ] {
+        let path = kelir::bg::status_path(&bg, id);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, bytes).unwrap();
+    }
+    // Each malformed file must sit at the path the reader opens: a flat fixture would be
+    // skipped without the parser ever seeing it, and this test would prove nothing.
+    for id in ["torn", "empty", "binary", "wrongtype", "nulls"] {
+        assert!(
+            kelir::bg::status_path(&bg, id).is_file(),
+            "the {id} fixture is not at a path the reader opens"
+        );
+    }
+    // One well-formed job beside the garbage: `list` must see exactly that one.
+    let good = kelir::bg::Status::new(
+        "bg_good",
+        kelir::bg::KIND_JOB,
+        "echo ok",
+        &kelir::bg::out_path(&bg, "bg_good"),
+    );
+    let good_path = kelir::bg::status_path(&bg, "bg_good");
+    std::fs::create_dir_all(good_path.parent().unwrap()).unwrap();
+    good.write(&good_path).unwrap();
+    assert_eq!(
+        kelir::bg::list(&bg)
+            .iter()
+            .map(|s| s.id.as_str())
+            .collect::<Vec<_>>(),
+        vec!["bg_good"],
+        "the malformed fixtures were not at paths the reader opens"
+    );
     let listed = sandbox.kelir(NO_PROVIDER, &["bg", "ls"], &[]).await;
     assert_eq!(listed.code, 0, "{}", listed.stderr);
     for id in [

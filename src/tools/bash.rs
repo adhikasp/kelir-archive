@@ -1,7 +1,7 @@
 //! `bash`: run a command in the configured shell.
 //! Every call runs under `kelir bg-shim` (this same binary,).
 //! The shim is the call's process owner: it spawns the shell, hands it the output file directly,
-//! and writes `bg/<dir>.status` (running, then exited).
+//! and writes `calls/<dir>/<dir>.status` (running, then exited).
 //! This module only tails that file for the inline result and waits for the shim.
 
 use std::path::{Path, PathBuf};

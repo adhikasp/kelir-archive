@@ -54,14 +54,11 @@ pub fn status_files(root: &Path) -> Vec<PathBuf> {
     let mut out = Vec::new();
     for entry in std::fs::read_dir(root).into_iter().flatten().flatten() {
         let path = entry.path();
-        let name = entry.file_name().to_string_lossy().into_owned();
-        let file = if path.is_dir() {
-            path.join(format!("{name}.status"))
-        } else if name.ends_with(".status") {
-            path
-        } else {
+        if !path.is_dir() {
             continue;
-        };
+        }
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let file = path.join(format!("{name}.status"));
         if file.is_file() {
             out.push(file);
         }

@@ -391,11 +391,7 @@ impl Gates {
     }
 }
 
-impl Feature for Gates {
-    fn name(&self) -> &'static str {
-        "gates"
-    }
-}
+impl Feature for Gates {}
 
 pub(crate) fn apply_turn_verdict(
     session: &mut crate::core::session::types::Session,

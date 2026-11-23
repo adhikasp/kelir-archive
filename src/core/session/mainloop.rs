@@ -224,7 +224,7 @@ impl Session {
                             governor,
                             ..
                         },
-                    out: Out { ui, json, tui, .. },
+                    out: Out { ui, json, .. },
                     cfg,
                     ctx,
                     tally,
@@ -247,7 +247,6 @@ impl Session {
                     ctx,
                     tally,
                     json: *json,
-                    tui: *tui,
                 };
                 features.models.apply_list(list, &mut cx);
                 continue;

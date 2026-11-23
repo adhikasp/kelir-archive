@@ -314,11 +314,7 @@ impl Mcp {
     }
 }
 
-impl Feature for Mcp {
-    fn name(&self) -> &'static str {
-        "mcp"
-    }
-}
+impl Feature for Mcp {}
 /// Run the `before_tool`/`after_tool` gates around one MCP call. The gates run off
 /// the loop; their log records are written by the loop when the call settles.
 async fn gated_mcp_call(

@@ -447,7 +447,7 @@ fn a_window_that_changes_after_a_swap_is_announced_once() {
                 governor,
                 ..
             },
-        out: Out { ui, json, tui, .. },
+        out: Out { ui, json, .. },
         cfg,
         ctx,
         tally,
@@ -470,7 +470,6 @@ fn a_window_that_changes_after_a_swap_is_announced_once() {
         ctx,
         tally,
         json: *json,
-        tui: *tui,
     };
     features.models.apply_list(
         ModelList {
@@ -518,7 +517,7 @@ fn a_window_that_changes_after_a_swap_is_announced_once() {
                 governor,
                 ..
             },
-        out: Out { ui, json, tui, .. },
+        out: Out { ui, json, .. },
         cfg,
         ctx,
         tally,
@@ -541,7 +540,6 @@ fn a_window_that_changes_after_a_swap_is_announced_once() {
         ctx,
         tally,
         json: *json,
-        tui: *tui,
     };
     features.models.apply_list(
         ModelList {

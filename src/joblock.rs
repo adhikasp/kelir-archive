@@ -363,6 +363,23 @@ mod tests {
     }
 
     #[test]
+    fn release_leaves_a_lock_that_is_no_longer_ours() {
+        let (_temp, path) = scratch();
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let mut mine = held(try_acquire(&path, "x"));
+        let theirs = Record {
+            token: "theirs".into(),
+            pid: 1,
+            start: None,
+            cmd: "other".into(),
+            started: "now".into(),
+        };
+        std::fs::write(&path, serde_json::to_vec(&theirs).unwrap()).unwrap();
+        assert!(!mine.release(), "must not remove a lock with another token");
+        assert_eq!(read(&path).unwrap().token, "theirs");
+    }
+
+    #[test]
     fn a_reused_pid_is_not_a_live_holder() {
         let (_temp, path) = scratch();
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();

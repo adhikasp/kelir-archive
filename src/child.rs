@@ -1196,6 +1196,17 @@ mod tests {
     }
 
     #[test]
+    fn a_live_process_is_not_its_recycled_pid() {
+        let me = std::process::id();
+        let started = start_ms(me);
+        assert!(process_alive(me, started));
+        if let Some(started) = started {
+            assert!(!process_alive(me, Some(started + 60_000)), "a recycled pid");
+        }
+        assert!(!process_alive(0, None));
+    }
+
+    #[test]
     fn outcomes_follow_the_exit() {
         assert_eq!(outcome_of(0, false), "done");
         assert_eq!(outcome_of(1, false), "error");

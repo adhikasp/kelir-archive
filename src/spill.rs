@@ -365,6 +365,28 @@ mod tests {
     }
 
     #[test]
+    fn empty_failing_and_just_over_limit_outputs_render_as_before() {
+        let (result, spilled) = capture(10_240, b"").render(Some(0), &path());
+        assert_eq!(result, "[no output]");
+        assert!(!spilled);
+        let exact = capture(10_240, &vec![b'x'; 10_240]);
+        assert!(!exact.spilled(), "exactly at the limit does not spill");
+        let (result, spilled) = capture(10_240, b"boom\n").render(Some(3), &path());
+        assert_eq!(result, "[exit code 3]\nboom\n");
+        assert!(!spilled);
+        let bytes = vec![b'a'; 10_241];
+        let capture = capture(10_240, &bytes);
+        assert!(capture.spilled());
+        let (result, spilled) = capture.render(Some(0), &path());
+        assert!(spilled);
+        assert!(result.contains("output spilled") && result.contains("10241 bytes"));
+        assert!(result.contains("first 1024 bytes") && result.contains("last 1024 bytes"));
+        assert!(!result.contains('\\'), "{result}");
+        assert!(result.contains("state/sessions/ses_1/out"));
+        assert!(result.find("sed -n").unwrap() < result.find("rg -n").unwrap());
+    }
+
+    #[test]
     fn a_big_labelled_batch_lists_every_section_with_its_offset() {
         let mut capture = Capture::new(10 * 1024);
         let mut total = 0u64;

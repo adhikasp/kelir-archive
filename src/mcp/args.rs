@@ -387,6 +387,25 @@ mod tests {
     }
 
     #[test]
+    fn usage_errors_say_what_was_wrong_and_call_reaches_named_tools() {
+        for (text, needle) in [
+            ("", "missing"),
+            ("demo", "missing tool"),
+            ("--wat", "unknown flag"),
+            ("ls extra", "does not take"),
+            ("demo ls --detail loud", "name, desc or full"),
+            ("demo ls --detail", "needs"),
+        ] {
+            let error = parse(&words(text)).unwrap_err();
+            assert!(error.contains(needle), "{text:?}: {error}");
+        }
+        let Command::Call(call) = parse(&words("demo call ls")).unwrap() else {
+            panic!("a call")
+        };
+        assert_eq!(call.tool, "ls");
+    }
+
+    #[test]
     fn the_three_shapes_parse() {
         assert_eq!(
             parse(&words("ls")).unwrap(),

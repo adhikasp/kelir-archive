@@ -223,6 +223,15 @@ mod tests {
     }
 
     #[test]
+    fn state_dir_ends_with_kelir_or_override() {
+        let dir = state_dir();
+        assert!(dir.is_absolute() || dir.starts_with("."));
+        if crate::envs::var_os("KELIR_STATE_DIR").is_none() {
+            assert_eq!(dir.file_name().unwrap(), "kelir");
+        }
+    }
+
+    #[test]
     fn resume_resolves_one_session_and_refuses_an_ambiguous_prefix() {
         let base = temp_sessions("resume", &["ses_aaa1", "ses_aaa2", "ses_bbb"]);
         assert_eq!(

@@ -828,6 +828,34 @@ mod tests {
     /// A key helper gets the one allow-list: a provider key or a session token set in the
     /// parent cannot reach it, even when another command asks for a key.
     #[test]
+    fn helper_errors_name_the_program_and_never_the_secret() {
+        let argv =
+            |parts: &[&str]| -> Vec<String> { parts.iter().map(|s| s.to_string()).collect() };
+        assert_eq!(program_name(&argv(&["/private/bin/pass", "show"])), "pass");
+        assert_eq!(program_name(&argv(&[])), "<empty>");
+        let cfg = provider(ProviderKind::OpenRouter, None, Some(&["pass", "show"]));
+        let error =
+            resolve_with(&cfg, &env_of(&[]), &|_| Err("exited with status 2".into())).unwrap_err();
+        assert!(error.contains("key_cmd pass"), "{error}");
+        let error = resolve_with(&cfg, &env_of(&[]), &|_| Ok("\n  \n".into())).unwrap_err();
+        assert!(error.contains("printed nothing"), "{error}");
+        let cfg = provider(ProviderKind::OpenRouter, None, None);
+        let error = resolve_with(&cfg, &env_of(&[]), &|_| Ok(String::new())).unwrap_err();
+        assert!(
+            error.contains("OPENROUTER_API_KEY") && !error.contains("sk-"),
+            "{error}"
+        );
+        // Only the active store entry counts, and a string expiry is accepted too.
+        let inactive = r#"[{"integrationID":"opencode","active":false,"value":{"access":"sk-live","expires":1}}]"#;
+        assert!(parse_auth_export(inactive).is_err());
+        let string_expiry = r#"[{"integrationID":"opencode","active":true,"value":{"access":"sk-live","expires":"1795513914282"}}]"#;
+        assert_eq!(
+            parse_auth_export(string_expiry).unwrap().expires_at_ms,
+            Some(1_795_513_914_282)
+        );
+    }
+
+    #[test]
     fn a_helper_gets_no_provider_key_or_session_token() {
         let env = crate::sys::runner::scrubbed_env([]);
         for secret in [

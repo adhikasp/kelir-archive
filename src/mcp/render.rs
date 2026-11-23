@@ -216,6 +216,18 @@ mod tests {
     }
 
     #[test]
+    fn text_blocks_are_joined_with_newlines() {
+        let result = json!({"content": [
+            {"type": "text", "text": "one "},
+            {"type": "text", "text": "two"}
+        ]});
+        let out = render(&result, &dir("texts"), false);
+        assert_eq!(out.stdout, "one \ntwo");
+        let empty = render(&json!({"content": []}), &dir("empty"), false);
+        assert!(empty.stdout.is_empty());
+    }
+
+    #[test]
     fn structured_content_wins_and_is_compact_json() {
         let result = json!({
             "content": [{"type": "text", "text": "{\"a\": 1}"}],

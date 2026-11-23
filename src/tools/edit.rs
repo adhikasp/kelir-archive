@@ -642,4 +642,46 @@ mod tests {
             }
         }
     }
+
+    /// An empty `edits` array is refused rather than silently doing nothing.
+    #[test]
+    fn an_empty_edits_array_is_refused() {
+        let f = fixture();
+        let outcome = run(
+            &serde_json::json!({"path": "a.txt", "edits": []}),
+            &f.ctx,
+            "m",
+        );
+        assert_eq!(outcome.outcome, "error");
+        assert!(
+            outcome.result.contains("`edits` is empty"),
+            "{}",
+            outcome.result
+        );
+    }
+
+    /// A single change keeps the one-line `edited ...` headline.
+    #[test]
+    fn a_single_edit_keeps_the_edited_headline() {
+        let report = join_report("a.txt", &["one change".to_string()]);
+        assert_eq!(report, "edited a.txt: one change");
+    }
+
+    /// `old`/`new` and `edits` in one call is refused, not silently merged.
+    #[test]
+    fn a_call_with_both_forms_is_refused() {
+        let f = fixture();
+        let outcome = run(
+            &serde_json::json!({
+                "path": "a.txt",
+                "old": "x",
+                "new": "y",
+                "edits": [{"old": "x", "new": "y"}]
+            }),
+            &f.ctx,
+            "m",
+        );
+        assert_eq!(outcome.outcome, "error");
+        assert!(outcome.result.contains("not both"), "{}", outcome.result);
+    }
 }

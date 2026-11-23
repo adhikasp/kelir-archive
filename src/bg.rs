@@ -2162,4 +2162,28 @@ mod tests {
         status.pid = Some(0);
         assert_eq!(pid_identity(&status), ShimIdentity::NoRecord);
     }
+
+    #[test]
+    fn ids_and_wake_text_are_stable() {
+        let id = new_id();
+        assert!(id.starts_with("bg_"), "{id}");
+        let body = &id["bg_".len()..];
+        assert_eq!(body.len(), 26);
+        assert!(
+            body.chars()
+                .all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit())
+        );
+        assert_ne!(new_id(), new_id());
+        let dir = temp_dir("wake-pins");
+        let out = out_path(&dir, "bg_1");
+        std::fs::create_dir_all(out.parent().unwrap()).unwrap();
+        std::fs::write(&out, "hello from the job\n").unwrap();
+        let mut status = sample();
+        status.id = "bg_1".into();
+        status.out = path_string(&out);
+        status.state = STATE_CANCELLED.into();
+        let text = wake_text(&status);
+        assert!(text.starts_with("[bg job bg_1 was cancelled"), "{text}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

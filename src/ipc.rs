@@ -676,6 +676,30 @@ mod tests {
     /// Both wire directions reject unknown fields: a typo must not be read as
     /// a valid request or answer.
     #[test]
+    fn the_address_is_a_path_on_unix_and_a_pipe_name_on_windows() {
+        let value = value(Path::new("state/sessions/ses_1"), "ses_1");
+        if cfg!(windows) {
+            assert_eq!(value, r"\\.\pipe\kelir-ses_1");
+        } else {
+            assert!(value.ends_with("sessions/ses_1/sock"), "{value}");
+        }
+    }
+
+    #[test]
+    fn a_request_defaults_its_sender_and_answers_are_one_line() {
+        let request: Request = serde_json::from_str(r#"{"verb":"end"}"#).unwrap();
+        assert_eq!(request.from, "ctl");
+        assert_eq!(request.args, Value::Null);
+        let ok = Response::ok("say", 7, "now", json!({"step": 2}));
+        let line = ok.line();
+        assert!(!line.contains('\n'), "{line}");
+        let back: Response = serde_json::from_str(&line).unwrap();
+        assert_eq!(back, ok);
+        let error = Response::error("unknown verb `x`");
+        assert!(!error.ok && !error.line().contains("verb\":"));
+    }
+
+    #[test]
     fn a_wire_envelope_refuses_unknown_fields() {
         assert!(serde_json::from_str::<Request>(r#"{"verb":"end","verbx":"end"}"#).is_err());
         let mut value: serde_json::Value =
@@ -842,6 +866,57 @@ mod tests {
         ));
     }
 
+    /// Bind, answer one request, and return the answer.
+    #[cfg(unix)]
+    async fn round_trip(dir: &Path, id: &str) -> Response {
+        let trust = Arc::new(crate::trust::Trust::create(dir.to_path_buf()).unwrap());
+        let token = trust.token().to_string();
+        let listener = bind(dir, id).unwrap();
+        let (tx, mut rx) = mpsc::unbounded_channel::<Incoming>();
+        serve(listener, trust, tx);
+        tokio::spawn(async move {
+            let incoming = rx.recv().await.unwrap();
+            assert_eq!(incoming.request.verb, "say");
+            incoming
+                .reply
+                .send(Response::ok("say", 3, "queued", json!({})))
+                .unwrap();
+        });
+        request_with_token_file(dir, id, &Request::new("say", json!({"text": "hi"}), "ctl"))
+            .await
+            .unwrap_or_else(|_| {
+                assert_eq!(
+                    crate::trust::read_token(dir).as_deref(),
+                    Some(token.as_str())
+                );
+                panic!("round trip failed")
+            })
+    }
+
+    /// A state dir deeper than `sun_path` still gets a working socket: the
+    /// session binds a short recorded path, and the client reads the record.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_too_long_session_dir_binds_a_short_recorded_socket() {
+        let parent = temp_dir("long");
+        let id = "ses_ipc_long";
+        let dir = parent.join("d".repeat(MAX_SOCKET_PATH));
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(!fits(&dir.join(SOCKET_FILE)), "the dir is not long enough");
+        if !fits(&fallback_path(id)) {
+            let _ = std::fs::remove_dir_all(&parent);
+            return;
+        }
+
+        let response = round_trip(&dir, id).await;
+        assert!(response.ok);
+        let recorded = std::fs::read_to_string(dir.join(SOCKET_POINTER_FILE)).unwrap();
+        assert!(fits(Path::new(recorded.trim())), "{recorded}");
+        assert_eq!(value(&dir, id), recorded.trim(), "clients read the record");
+        let _ = std::fs::remove_file(recorded.trim());
+        let _ = std::fs::remove_dir_all(&parent);
+    }
+
     /// The socket half of: a request with no token, or another session's, is answered and refused
     /// at the listener — the session never sees it, so it cannot act on it or log it.
     #[tokio::test]
@@ -876,5 +951,23 @@ mod tests {
         }
         assert_eq!(seen.await.unwrap(), None, "the session saw the request");
         let _ = std::fs::remove_dir_all(dir.parent().unwrap());
+    }
+
+    /// The Windows pipe name keeps the session prefix: a bare id would let a
+    /// client name another program's pipe with the same id.
+    #[cfg(windows)]
+    #[test]
+    fn a_pipe_address_keeps_the_kelir_prefix() {
+        let address = super::value(std::path::Path::new("state"), "ses_example");
+        assert_eq!(address, r"\\.\pipe\kelir-ses_example");
+    }
+
+    /// A malformed address is refused with a message that names the socket,
+    /// not a generic failure.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn an_unnameable_socket_address_names_the_socket_in_the_error() {
+        let error = super::connect_value("abc\0def").await.unwrap_err();
+        assert!(error.contains("cannot name the session socket"), "{error}");
     }
 }

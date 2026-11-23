@@ -1709,6 +1709,24 @@ mod tests {
     // ------------------------------------------------------- decision parsing
 
     #[test]
+    fn duplicate_gate_names_get_distinct_suffixes_and_names_are_validated() {
+        let mut defs = Vec::new();
+        push_unique(&mut defs, def(Event::TurnEnd, "sh check.sh"));
+        push_unique(&mut defs, def(Event::BeforeTool, "sh check.sh"));
+        assert_eq!(defs[0].name, "check");
+        assert_eq!(defs[1].name, "check-2");
+        assert!(valid_name("ok-1_2.3"));
+        assert!(!valid_name(""));
+        assert!(!valid_name(&"x".repeat(65)));
+        assert!(!valid_name("bad name"));
+        let token = run_token();
+        assert!(
+            token.contains('-') && !token.starts_with("fixed-"),
+            "{token}"
+        );
+    }
+
+    #[test]
     fn parse_decision_accepts_allow_deny_rewrite_and_context() {
         let cases: [(&str, Parsed); 5] = [
             (
@@ -1768,6 +1786,11 @@ mod tests {
             "x".repeat(OUTPUT_MAX)
         );
         let long = format!(r#"{{"decision":"deny","reason":"{}"}}"#, "y".repeat(10_000));
+        assert!(
+            parse_decision("[]")
+                .unwrap_err()
+                .contains("not a JSON object")
+        );
         for text in [
             huge.as_str(),
             "not JSON",

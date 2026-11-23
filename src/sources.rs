@@ -1421,4 +1421,75 @@ metadata:\n  owner: gates\n---\n\n# Sift\n\nRead the tail first.\n";
         assert_eq!(kind_of(&info("sift", None)), SourceKind::Skill);
         assert_eq!(SourceKind::Instruction.as_str(), "instruction");
     }
+
+    #[test]
+    fn decode_drops_bom_decodes_lossily_and_marks_truncation() {
+        let mut notes = Vec::new();
+        assert_eq!(decode(b"\xef\xbb\xbfA\r\nB", 4096, &mut notes), "A\r\nB");
+        assert!(notes.is_empty(), "{notes:?}");
+        notes.clear();
+        let text = decode(b"caf\xe9 rules", 4096, &mut notes);
+        assert!(text.contains('\u{fffd}'), "{text:?}");
+        assert!(notes[0].contains("not valid UTF-8"), "{notes:?}");
+        notes.clear();
+        let text = decode("ééééé".as_bytes(), 5, &mut notes);
+        assert!(text.starts_with("éé"), "{text:?}");
+        assert!(text.contains("[kelir: truncated"), "{text:?}");
+        assert!(text.contains("10 bytes on disk"), "{text:?}");
+
+        let places = Places::default();
+        let rendered = render_system(&Inputs {
+            herdr: None,
+            session_id: Some("ses_abc123"),
+            base: "BASE",
+            base_path: None,
+            places: &places,
+            cwd: &places.cwd,
+            date: "2026-11-19",
+        });
+        assert!(
+            rendered.text.contains("id: ses_abc123"),
+            "{}",
+            rendered.text
+        );
+        assert!(
+            rendered
+                .text
+                .contains("resume: kelir tui --resume ses_abc123")
+        );
+        assert!(!rendered.hash.is_empty());
+
+        let dir = temp_dir("stop-pins");
+        let mut places = places_in(&dir);
+        write(&dir.join("AGENTS.md"), "ABOVE THE REPO");
+        write(&dir.join("repo").join(".git").join("HEAD"), "ref");
+        write(&dir.join("repo").join("AGENTS.md"), "REPO ROOT");
+        write(
+            &dir.join("repo").join("sub").join("AGENTS.md"),
+            "IN THE SUB",
+        );
+        places.cwd = dir.join("repo").join("sub");
+        places.repo_root = Some(dir.join("repo"));
+        let texts: Vec<String> = discover(&places)
+            .into_iter()
+            .filter(|item| item.kind == SourceKind::Instruction)
+            .map(|item| item.text)
+            .collect();
+        assert_eq!(texts, vec!["IN THE SUB", "REPO ROOT"], "{texts:?}");
+
+        let bad = temp_dir("bad-skill-pins");
+        write(&bad.join("nofm").join("SKILL.md"), "just prose");
+        write(
+            &bad.join("noname").join("SKILL.md"),
+            "---\ndescription: d\n---\nbody",
+        );
+        let mut notes = Vec::new();
+        assert!(skills_in(&bad, &mut notes).is_empty());
+        assert_eq!(notes.len(), 2, "{notes:?}");
+        write(&dir.join("repo").join(".git").join("HEAD"), "ref");
+        assert_eq!(
+            repo_root_above(&dir.join("repo").join("sub")).as_deref(),
+            Some(dir.join("repo").as_path())
+        );
+    }
 }

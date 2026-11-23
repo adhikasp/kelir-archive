@@ -553,6 +553,13 @@ mod tests {
     }
 
     #[test]
+    fn the_scorer_cap_leaves_room_to_think() {
+        let body = body("m", "p", &catalogue_of_three());
+        assert_eq!(body["max_tokens"], SCORER_MAX_TOKENS);
+        const { assert!(SCORER_MAX_TOKENS >= 400) };
+    }
+
+    #[test]
     fn replies_parse_from_arrays_objects_fences_and_prose() {
         for (reply, want) in [
             (r#"["sift","lathe"]"#, Some(vec!["sift", "lathe"])),

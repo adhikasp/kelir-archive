@@ -524,6 +524,33 @@ mod tests {
     }
 
     #[test]
+    fn a_tree_renders_with_indent_and_every_json_column() {
+        let tree = build_tree(vec![node("a", None, 0), node("b", Some("a"), 1)]);
+        let text = render(&tree);
+        let lines: Vec<&str> = text.lines().collect();
+        assert!(lines[0].starts_with("a  running  d0"), "{text}");
+        assert!(lines[1].starts_with("  b  running  d1"), "{text}");
+        assert!(lines[1].contains("cache 50%"), "{text}");
+        assert_eq!(render(&[]), "no sessions\n");
+        let json = to_json(&tree);
+        assert_eq!(json[0]["children"][0]["id"], "b");
+        for key in [
+            "id",
+            "parent",
+            "depth",
+            "kind",
+            "state",
+            "model",
+            "cache_hit_ratio",
+            "task",
+            "children",
+        ] {
+            assert!(json[0].get(key).is_some(), "missing {key}");
+        }
+        assert_eq!(json[0]["cache_hit_ratio"], 0.5);
+    }
+
+    #[test]
     fn a_tree_is_built_from_parent_links_and_orphans_are_roots() {
         let tree = build_tree(vec![
             node("a", None, 0),

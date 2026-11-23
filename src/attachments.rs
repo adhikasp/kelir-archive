@@ -658,6 +658,46 @@ mod tests {
     }
 
     #[test]
+    fn session_copies_are_numbered_in_sequence() {
+        let session = tempfile::tempdir().unwrap();
+        assert_eq!(next_seq(session.path()), 1);
+        let attachments = dir(session.path());
+        std::fs::create_dir_all(&attachments).unwrap();
+        for name in ["1-a.png", "2-b.png", "notes.png"] {
+            std::fs::write(attachments.join(name), png_bytes(4, 3)).unwrap();
+        }
+        assert_eq!(next_seq(session.path()), 3);
+    }
+
+    #[test]
+    fn encodings_mimes_media_kinds_and_fingerprints_are_stable() {
+        for (bytes, encoded) in [
+            (b"".as_slice(), ""),
+            (b"f", "Zg=="),
+            (b"fo", "Zm8="),
+            (b"foo", "Zm9v"),
+            (b"foob", "Zm9vYg=="),
+            (b"fooba", "Zm9vYmE="),
+            (b"foobar", "Zm9vYmFy"),
+        ] {
+            assert_eq!(base64(bytes), encoded);
+        }
+        assert_eq!(data_url("image/png", b"foo"), "data:image/png;base64,Zm9v");
+        assert_eq!(mime_of(Path::new("a.png")), "image/png");
+        assert_eq!(mime_of(Path::new("a.JPG")), "image/jpeg");
+        assert_eq!(mime_from_extension(Path::new("a.JPG")), "image/jpeg");
+        assert_eq!(media_kind(Path::new("a/b.MP3")), Some("audio"));
+        assert_eq!(media_kind(Path::new("clip.webm")), Some("video"));
+        assert_eq!(media_kind(Path::new("pic.png")), None);
+        let note = media_note("audio", "attachments/1-memo.mp3", 2048);
+        assert!(note.contains("attachments/1-memo.mp3") && note.contains("2 KB"));
+        assert!(note.contains("not in this conversation"));
+        assert_eq!(fingerprint(&png_bytes(4, 4)), fingerprint(&png_bytes(4, 4)));
+        assert_ne!(fingerprint(&png_bytes(4, 4)), fingerprint(&png_bytes(4, 5)));
+        assert_ne!(fingerprint(b""), fingerprint(b"\0"));
+    }
+
+    #[test]
     fn wrappers_urls_and_escapes_are_unwrapped() {
         assert_eq!(clean("  /tmp/a.png  "), "/tmp/a.png");
         assert_eq!(clean("\"/tmp/with space.png\""), "/tmp/with space.png");

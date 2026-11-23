@@ -1591,6 +1591,49 @@ mod tests {
     }
 
     #[test]
+    fn session_names_are_safe_stable_and_length_bounded() {
+        let a = message("m1").session_name();
+        let b = message("m1").session_name();
+        assert_eq!(a, b);
+        crate::names::validate(&a).unwrap();
+        let odd = Message {
+            conversation: "Topic / with spaces!".into(),
+            ..message("m2")
+        }
+        .session_name();
+        crate::names::validate(&odd).unwrap();
+        let long = Message {
+            conversation: "x".repeat(100),
+            ..message("m3")
+        }
+        .session_name();
+        assert!(long.len() <= crate::names::MAX_LEN);
+        crate::names::validate(&long).unwrap();
+        assert_ne!(
+            message("m").session_name(),
+            Message {
+                server: "other".into(),
+                ..message("m")
+            }
+            .session_name(),
+            "different servers must not collide"
+        );
+        // Characters the slug drops must not collapse onto one name either.
+        assert_ne!(
+            Message {
+                conversation: "Topic / x".into(),
+                ..message("m")
+            }
+            .session_name(),
+            Message {
+                conversation: "Topic - x".into(),
+                ..message("m")
+            }
+            .session_name(),
+        );
+    }
+
+    #[test]
     fn a_torn_tail_states_survive_and_a_compacted_id_stays_deduped_across_restarts() {
         let dir = temp("states");
         let mut spool = Spool::open(&dir, "demo").unwrap();

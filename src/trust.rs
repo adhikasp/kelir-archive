@@ -571,6 +571,58 @@ mod tests {
     }
 
     #[test]
+    fn a_job_id_is_one_plain_path_component() {
+        for good in [
+            "bg_01j8",
+            "12-3-2",
+            "bg_01J8.X",
+            "a_b-c.d",
+            // Names that merely start with a device name are ordinary files.
+            "console",
+            "nullable",
+            "bg_com1",
+            "com10",
+            &"x".repeat(MAX_ID),
+        ] {
+            assert!(valid_job_id(good), "{good}");
+        }
+        for bad in [
+            "",
+            " ",
+            "..",
+            ".",
+            ".hidden",
+            "a/b",
+            "a\\b",
+            "a..b",
+            "a:b",
+            "C:\\x",
+            "\\\\host\\s",
+            "../up",
+            "a b",
+            "café",
+            "x/../../y",
+            // Windows resolves these to devices, whatever the extension, and
+            // drops a trailing dot or space.
+            "nul",
+            "NUL",
+            "nul.status",
+            "con",
+            "COM1",
+            "com0",
+            "lpt9.json",
+            "aux",
+            "prn",
+            "COM\u{b9}",
+            "bg_esc.",
+            "bg_esc ",
+            &"x".repeat(MAX_ID + 1),
+        ] {
+            assert!(!valid_job_id(bad), "{bad} was accepted");
+        }
+    }
+
+    #[test]
     fn exact_tokens_and_paths_stay_inside_the_base() {
         let token = "0123456789abcdef0123456789abcdef";
         assert!(same(token, token));

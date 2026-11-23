@@ -2173,6 +2173,27 @@ sleep 1
 
     // ------------------------------------------------ process sweep
 
+    /// under a POSIX shell on Windows the `/C` of `cmd /C` must survive MSYS.
+    #[test]
+    fn a_cmd_line_is_adapted_to_a_posix_shell_on_windows_only() {
+        let line = script_command(Path::new("C:/g/turn_end.cmd"));
+        assert_eq!(line, "cmd /C \"C:/g/turn_end.cmd\"");
+        let bash = adapt_for_shell(&line, "C:/Program Files/Git/bin/bash.exe");
+        if cfg!(windows) {
+            assert_eq!(bash, "cmd //C \"C:/g/turn_end.cmd\"");
+            assert_eq!(
+                adapt_for_shell("CMD.EXE /c x.bat", "sh"),
+                "CMD.EXE //C x.bat"
+            );
+        } else {
+            assert_eq!(bash, line);
+        }
+        // cmd and PowerShell take `/C` as is; other commands are never touched.
+        assert_eq!(adapt_for_shell(&line, "C:/Windows/System32/cmd.exe"), line);
+        assert_eq!(adapt_for_shell(&line, "pwsh"), line);
+        assert_eq!(adapt_for_shell("python x.py /C", "bash"), "python x.py /C");
+    }
+
     #[test]
     fn project_gates_are_recognised_and_dropped_when_untrusted() {
         let mut project = def(Event::TurnEnd, "echo a");

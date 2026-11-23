@@ -532,6 +532,43 @@ pub fn sessions_forget(args: &crate::cli::SessionsForgetArgs) -> u8 {
 mod tests {
     use super::*;
 
+    #[test]
+    fn names_validate_device_ids_and_session_ids() {
+        for good in ["a", "nightly", "a.b_c-d", "0day", "com10", &"x".repeat(64)] {
+            assert!(validate(good).is_ok(), "{good}");
+        }
+        for bad in [
+            "",
+            "Nightly",
+            "has space",
+            "a/b",
+            "a\\b",
+            "..",
+            ".hidden",
+            "-x",
+            "trailing.",
+            "naïve",
+            "con",
+            "nul.txt",
+            "com1",
+            "lpt9",
+            "nightly.status.json",
+            "nightly.lock",
+            "nightly.stale.123.01abc.456",
+            "nightly.lock.stale.deadbeef",
+            &"x".repeat(65),
+        ] {
+            assert!(validate(bad).is_err(), "{bad:?} should be refused");
+        }
+        assert!(valid_session_id("ses_01hzzz"));
+        for bad in ["", "ses_", "../x", "ses_a/b", "ses_A", "xses_1", "ses_a\\b"] {
+            assert!(!valid_session_id(bad), "{bad}");
+        }
+        assert!(parse(r#"{"session":"../../etc","created":"x","updated":"x"}"#).is_err());
+        assert!(parse("not json").is_err());
+        assert!(parse(r#"{"session":"ses_ok1","created":"a","updated":"b"}"#).is_ok());
+    }
+
     /// A job releases its session owner before its lock, so a waiter on that
     /// lock never sees a still-alive owner marker.
     #[test]

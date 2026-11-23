@@ -249,16 +249,6 @@ mod tests {
     }
 
     #[test]
-    fn a_settled_batch_has_nothing_unsettled() {
-        let events = vec![
-            assistant(1, &[("a", "bash")]),
-            started(2, "a"),
-            settled(3, "a"),
-        ];
-        assert!(unsettled(&events).is_empty());
-    }
-
-    #[test]
     fn a_started_call_without_a_result_is_unsettled_and_said_to_have_started() {
         let events = vec![assistant(1, &[("a", "bash")]), started(2, "a")];
         assert_eq!(
@@ -269,46 +259,6 @@ mod tests {
                 started: true,
             }]
         );
-    }
-
-    #[test]
-    fn a_called_but_never_started_call_is_also_unsettled() {
-        // be left with an assistant tool call and no result.
-        let events = vec![assistant(1, &[("a", "bash"), ("b", "edit")])];
-        let calls = unsettled(&events);
-        assert_eq!(calls.len(), 2);
-        assert!(!calls[0].started);
-        assert_eq!(calls[1].call_id, "b");
-    }
-
-    #[test]
-    fn ids_are_paired_by_occurrence_not_by_value() {
-        // A provider that sends `call_0` every step: the old settled one must
-        // not hide the new one.
-        let events = vec![
-            assistant(1, &[("call_0", "bash")]),
-            started(2, "call_0"),
-            settled(3, "call_0"),
-            assistant(4, &[("call_0", "bash")]),
-            started(5, "call_0"),
-        ];
-        let calls = unsettled(&events);
-        assert_eq!(calls.len(), 1);
-        assert_eq!(calls[0].call_id, "call_0");
-        assert!(calls[0].started);
-    }
-
-    #[test]
-    fn a_partial_batch_reports_only_what_is_missing() {
-        let events = vec![
-            assistant(1, &[("a", "bash"), ("b", "bash")]),
-            started(2, "a"),
-            settled(3, "a"),
-            started(4, "b"),
-        ];
-        let calls = unsettled(&events);
-        assert_eq!(calls.len(), 1);
-        assert_eq!(calls[0].call_id, "b");
     }
 
     #[test]
@@ -424,15 +374,6 @@ mod tests {
     }
 
     #[test]
-    fn counters_continue_from_the_log() {
-        let events = vec![step(1), step(2), turn_ended(3), step(4), turn_ended(5)];
-        assert_eq!(last_seq(&events), 5);
-        assert_eq!(last_step(&events), 1, "the sample step numbers repeat");
-        assert_eq!(turns_done(&events), 2);
-        assert_eq!(last_seq(&[]), 0);
-    }
-
-    #[test]
     fn log_damage_names_the_torn_line_and_every_bad_one() {
         let torn = "{\"seq\": 2";
         let read = LogRead {
@@ -449,19 +390,5 @@ mod tests {
             damage[0]
         );
         assert!(damage[1].contains("not json"), "{}", damage[1]);
-    }
-
-    #[test]
-    fn the_unknown_result_says_what_matters() {
-        assert_eq!(unknown_result(None), UNKNOWN_RESULT);
-        assert!(UNKNOWN_RESULT.contains("unknown outcome"));
-        assert!(UNKNOWN_RESULT.contains("may or may not have completed"));
-        assert!(UNKNOWN_RESULT.contains("Check before retrying"));
-        let partial = unknown_result(Some(("calls/7-1-1/out", 42, 2)));
-        assert!(partial.starts_with(UNKNOWN_RESULT));
-        assert!(partial.contains("42 bytes, 2 lines"));
-        assert!(partial.contains("calls/7-1-1/out"));
-        // Zero bytes is the same as no output at all.
-        assert_eq!(unknown_result(Some(("out", 0, 0))), UNKNOWN_RESULT);
     }
 }

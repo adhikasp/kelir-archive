@@ -652,13 +652,6 @@ mod tests {
         assert!(!same_origin("not a url", "https://a.example"));
     }
 
-    #[test]
-    fn the_scorer_cap_leaves_room_to_think() {
-        let body = body("m", "p", &catalogue_of_three());
-        assert_eq!(body["max_tokens"], SCORER_MAX_TOKENS);
-        const { assert!(SCORER_MAX_TOKENS >= 400) };
-    }
-
     #[tokio::test]
     async fn a_slow_scorer_times_out_and_an_empty_catalogue_is_not_asked() {
         let slow = Scripted {

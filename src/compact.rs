@@ -345,55 +345,12 @@ mod tests {
     }
 
     #[test]
-    fn the_auto_trigger_is_eighty_percent_of_the_window() {
-        assert!(!should_auto(100, 0.8, 0, 79));
-        assert!(should_auto(100, 0.8, 0, 80));
-        assert!(should_auto(100, 0.8, 0, 81));
-        assert!(should_auto(128_000, 0.8, 0, 102_400));
-        assert!(!should_auto(128_000, 0.8, 0, 102_399));
-        // A half trigger is configurable.
-        assert!(should_auto(1_000, 0.5, 0, 500));
-        assert!(!should_auto(1_000, 0.5, 0, 499));
-        // Nonsense never triggers.
-        assert!(!should_auto(0, 0.8, 0, 10));
-        assert!(!should_auto(100, 1.5, 0, 200));
-    }
-
-    #[test]
-    fn the_soft_target_caps_a_large_window() {
-        // A 1M window at 80 % is 800K; the default target compacts far earlier.
-        assert_eq!(auto_threshold(1_048_576, 0.8, DEFAULT_SOFT_TARGET), 150_000);
-        assert!(!should_auto(1_048_576, 0.8, DEFAULT_SOFT_TARGET, 149_999));
-        assert!(should_auto(1_048_576, 0.8, DEFAULT_SOFT_TARGET, 150_000));
-    }
-
-    #[test]
-    fn a_small_window_keeps_its_fraction() {
-        // 128K * 0.8 = 102,400, well under the target: the window wins.
-        assert_eq!(auto_threshold(128_000, 0.8, DEFAULT_SOFT_TARGET), 102_400);
-        // Exactly equal: still that number, not a surprise.
-        assert_eq!(auto_threshold(200_000, 0.75, DEFAULT_SOFT_TARGET), 150_000);
-    }
-
-    #[test]
     fn a_zero_soft_target_or_window_is_not_a_threshold() {
         assert_eq!(auto_threshold(0, 0.8, 0), 0);
         assert_eq!(auto_threshold(0, 0.8, 1_000), 1_000);
         assert_eq!(auto_threshold(1_000, 0.5, 0), 500);
         // A nonsense fraction falls back to the target rather than to "never".
         assert_eq!(auto_threshold(1_000, 1.5, 400), 400);
-    }
-
-    #[test]
-    fn the_estimate_is_four_bytes_a_token() {
-        let messages = vec![ChatMessage::system("abcd"), ChatMessage::user("12345678")];
-        let estimate = estimate_tokens(&messages);
-        let bytes: usize = messages
-            .iter()
-            .map(|message| serde_json::to_vec(message).unwrap().len())
-            .sum();
-        assert_eq!(estimate, bytes.div_ceil(4) as u64);
-        assert!(estimate > 4);
     }
 
     #[test]

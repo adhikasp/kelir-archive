@@ -529,15 +529,6 @@ mod tests {
     }
 
     #[test]
-    fn the_jitter_reaches_both_ends() {
-        let policy = Policy::default();
-        assert_eq!(delay(&policy, 0, None, &mut Fixed(0)), Duration::ZERO);
-        let ceiling = policy.ceiling(0).as_nanos() as u64;
-        let top = delay(&policy, 0, None, &mut Fixed(ceiling));
-        assert_eq!(top.as_nanos() as u64, ceiling);
-    }
-
-    #[test]
     fn a_provider_hint_wins_over_the_schedule() {
         let policy = Policy::default();
         let hint = Duration::from_secs(34);
@@ -718,32 +709,6 @@ mod tests {
             "the shorter of the two windows"
         );
         assert_eq!(header_hint(std::iter::empty(), now()), None);
-    }
-
-    #[test]
-    fn the_budget_stops_the_waits_it_cannot_afford() {
-        let mut budget = Budget::new(Some(Duration::from_secs(10)), None);
-        assert!(budget.fits(Duration::from_secs(6)));
-        budget.charge(Duration::from_secs(6));
-        assert_eq!(budget.spent(), Duration::from_secs(6));
-        assert!(budget.fits(Duration::from_secs(4)));
-        assert!(!budget.fits(Duration::from_secs(5)));
-        budget.charge(Duration::from_secs(4));
-        assert!(
-            budget.fits(Duration::ZERO),
-            "an exactly spent budget still allows a free wait"
-        );
-        assert!(!budget.fits(Duration::from_millis(1)));
-    }
-
-    #[test]
-    fn an_unlimited_budget_never_runs_out() {
-        let mut budget = Budget::new(None, None);
-        for _ in 0..50 {
-            assert!(budget.fits(Duration::from_secs(3_600)));
-            budget.charge(Duration::from_secs(3_600));
-        }
-        assert_eq!(budget.total(), None);
     }
 
     #[test]

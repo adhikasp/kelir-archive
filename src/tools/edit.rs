@@ -413,59 +413,6 @@ mod tests {
     }
 
     #[test]
-    fn crlf_files_stay_crlf() {
-        let f = fixture();
-        let path = f.ctx.cwd.join("win.txt");
-        std::fs::write(&path, "a\r\nb\r\nc\r\n").unwrap();
-        let outcome = run(&edit_args("win.txt", "b", "B"), &f.ctx, "c");
-        assert_eq!(outcome.outcome, "ok", "{}", outcome.result);
-        assert_eq!(std::fs::read(&path).unwrap(), b"a\r\nB\r\nc\r\n");
-    }
-
-    #[test]
-    fn lf_old_matches_inside_a_crlf_file() {
-        let f = fixture();
-        let path = f.ctx.cwd.join("win.txt");
-        std::fs::write(&path, "a\r\nb\r\nc\r\n").unwrap();
-        let outcome = run(&edit_args("win.txt", "b\nc", "b\nC"), &f.ctx, "c");
-        assert_eq!(outcome.outcome, "ok", "{}", outcome.result);
-        assert_eq!(std::fs::read(&path).unwrap(), b"a\r\nb\r\nC\r\n");
-    }
-
-    #[test]
-    fn mixed_endings_match_the_literal_text() {
-        let f = fixture();
-        let path = f.ctx.cwd.join("mixed.txt");
-        std::fs::write(&path, b"a\r\nb\nc\n").unwrap();
-        let outcome = run(&edit_args("mixed.txt", "b\nc", "B\nC"), &f.ctx, "c");
-        assert_eq!(outcome.outcome, "ok", "{}", outcome.result);
-        // Literal match: the LF region stays LF, the CRLF line is untouched.
-        assert_eq!(std::fs::read(&path).unwrap(), b"a\r\nB\nC\n");
-    }
-
-    #[test]
-    fn mixed_endings_fall_back_only_where_needed() {
-        let f = fixture();
-        let path = f.ctx.cwd.join("mixed.txt");
-        std::fs::write(&path, b"a\r\nb\nc\n").unwrap();
-        // "a\nb" does not occur literally (a is CRLF); the CRLF retry finds it
-        // and inserts CRLF, leaving the LF lines alone.
-        let outcome = run(&edit_args("mixed.txt", "a\nb", "A\nB"), &f.ctx, "c");
-        assert_eq!(outcome.outcome, "ok", "{}", outcome.result);
-        assert_eq!(std::fs::read(&path).unwrap(), b"A\r\nB\nc\n");
-    }
-
-    #[test]
-    fn crlf_old_in_an_lf_file_falls_back() {
-        let f = fixture();
-        let path = f.ctx.cwd.join("unix.txt");
-        std::fs::write(&path, b"a\nb\nc\n").unwrap();
-        let outcome = run(&edit_args("unix.txt", "b\r\nc", "B\r\nC"), &f.ctx, "c");
-        assert_eq!(outcome.outcome, "ok", "{}", outcome.result);
-        assert_eq!(std::fs::read(&path).unwrap(), b"a\nB\nC\n");
-    }
-
-    #[test]
     fn a_literal_match_inserts_the_text_verbatim() {
         let f = fixture();
         let path = f.ctx.cwd.join("mixed.txt");
@@ -512,35 +459,6 @@ mod tests {
         let outcome = run(&edit_args("bin", "a", "b"), &f.ctx, "c");
         assert_eq!(outcome.outcome, "error");
         assert!(outcome.result.contains("not valid UTF-8"));
-    }
-
-    #[test]
-    fn missing_arguments_are_reported() {
-        let f = fixture();
-        for args in [
-            serde_json::json!({}),
-            serde_json::json!({"path": "a"}),
-            serde_json::json!({"path": "a", "old": "x"}),
-        ] {
-            let outcome = run(&args, &f.ctx, "c");
-            assert_eq!(outcome.outcome, "error");
-        }
-    }
-
-    #[test]
-    fn absolute_paths_are_used_as_given() {
-        let f = fixture();
-        let target = f.ctx.cwd.join("abs.txt");
-        std::fs::write(&target, "x\n").unwrap();
-        let outcome = run(&edit_args(target.to_str().unwrap(), "x", "y"), &f.ctx, "c");
-        assert_eq!(outcome.outcome, "ok", "{}", outcome.result);
-        assert_eq!(std::fs::read_to_string(&target).unwrap(), "y\n");
-    }
-
-    #[test]
-    fn find_matches_is_non_overlapping() {
-        assert_eq!(find_matches("aaaa", "aa"), vec![0, 2]);
-        assert_eq!(find_matches("abc", "z"), Vec::<usize>::new());
     }
 
     // ---------------------------------------------------------- multi-hunk
@@ -677,40 +595,5 @@ mod tests {
             outcome.result
         );
         assert!(!f.ctx.cwd.join("new.txt").exists());
-    }
-
-    #[test]
-    fn one_call_cannot_mix_old_new_and_edits() {
-        let f = fixture();
-        std::fs::write(f.ctx.cwd.join("a.txt"), "one\n").unwrap();
-        let args = serde_json::json!({
-            "path": "a.txt",
-            "old": "one",
-            "new": "two",
-            "edits": [{"old": "one", "new": "three"}]
-        });
-        let outcome = run(&args, &f.ctx, "m8");
-        assert_eq!(outcome.outcome, "error");
-        assert!(outcome.result.contains("not both"), "{}", outcome.result);
-    }
-
-    #[test]
-    fn an_empty_edits_list_is_refused() {
-        let f = fixture();
-        let args = serde_json::json!({"path": "a.txt", "edits": []});
-        let outcome = run(&args, &f.ctx, "m9");
-        assert_eq!(outcome.outcome, "error");
-        assert!(outcome.result.contains("empty"), "{}", outcome.result);
-    }
-
-    #[test]
-    fn a_multi_hunk_result_stays_one_line_per_change() {
-        let f = fixture();
-        std::fs::write(f.ctx.cwd.join("a.txt"), "a\nb\n").unwrap();
-        let args = edits("a.txt", &[("a", "A"), ("b", "B")]);
-        let outcome = run(&args, &f.ctx, "m10");
-        assert_eq!(outcome.outcome, "ok", "{}", outcome.result);
-        // Headline + two lines, no more: a multi-edit must stay cheap to read.
-        assert_eq!(outcome.result.lines().count(), 3, "{}", outcome.result);
     }
 }

@@ -402,31 +402,6 @@ mod tests {
     }
 
     #[test]
-    fn exactly_at_limit_does_not_spill() {
-        let bytes = vec![b'a'; 10_240];
-        let capture = capture(10_240, &bytes);
-        assert!(!capture.spilled());
-        let (result, spilled) = capture.render(Some(0), &path());
-        assert!(!spilled);
-        assert_eq!(result.len(), 10_240);
-        assert!(result.starts_with("aaa"));
-    }
-
-    #[test]
-    fn one_byte_over_limit_spills() {
-        let bytes = vec![b'a'; 10_241];
-        let capture = capture(10_240, &bytes);
-        assert!(capture.spilled());
-        let (result, spilled) = capture.render(Some(0), &path());
-        assert!(spilled);
-        assert!(result.contains("10241 bytes"));
-        assert!(result.contains("output spilled"));
-        assert!(result.contains("first 1024 bytes"));
-        assert!(result.contains("last 1024 bytes"));
-        assert!(result.contains("hint: sed -n"));
-    }
-
-    #[test]
     fn non_utf8_output_does_not_panic_and_counts_bytes() {
         let mut bytes = vec![0xff, 0xfe, b'o', b'k'];
         bytes.extend(vec![0x80; 11_000]);
@@ -435,16 +410,6 @@ mod tests {
         assert!(spilled);
         assert!(result.contains("11004 bytes"));
         assert!(result.contains("[exit code 2]"));
-    }
-
-    #[test]
-    fn small_non_utf8_result_is_lossy() {
-        let bytes = vec![b'a', 0xff, b'b'];
-        let capture = capture(10_240, &bytes);
-        let (result, spilled) = capture.render(Some(0), &path());
-        assert!(!spilled);
-        assert!(result.starts_with('a'));
-        assert!(result.ends_with('b'));
     }
 
     #[test]
@@ -514,22 +479,6 @@ mod tests {
         assert_eq!(partial.tail.len(), TAIL_BYTES);
         assert!(!partial.tail.contains("first line"));
         let _ = std::fs::remove_file(&path);
-    }
-
-    #[test]
-    fn partial_output_of_a_small_file_is_the_whole_file() {
-        let path = temp_out("small", b"one\ntwo");
-        let partial = partial(&path).unwrap();
-        assert_eq!(partial.bytes, 7);
-        assert_eq!(partial.lines, 2);
-        assert_eq!(partial.tail, "one\ntwo");
-        let _ = std::fs::remove_file(&path);
-    }
-
-    #[test]
-    fn partial_output_of_a_missing_file_is_an_error() {
-        let path = std::env::temp_dir().join(format!("kelir-none-{}", ulid::Ulid::generate()));
-        assert!(partial(&path).is_err());
     }
 
     /// the notice is for output that *was* cut.

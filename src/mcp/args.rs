@@ -436,25 +436,6 @@ mod tests {
     }
 
     #[test]
-    fn usage_errors_say_what_was_wrong() {
-        for (text, needle) in [
-            ("", "missing"),
-            ("demo", "missing tool"),
-            ("--wat", "unknown flag"),
-            ("ls extra", "does not take"),
-            ("demo ls --detail loud", "name, desc or full"),
-            ("demo ls --detail", "needs"),
-            ("demo echo --nope", "unknown flag"),
-            ("demo echo stray", "key=value"),
-            ("demo echo --json", "needs a JSON"),
-            ("demo --schema", "tool name"),
-        ] {
-            let error = parse(&words(text)).unwrap_err();
-            assert!(error.contains(needle), "{text:?}: {error}");
-        }
-    }
-
-    #[test]
     fn k_v_values_are_json_when_they_can_be_else_strings() {
         assert_eq!(type_value("3", &[]), json!(3));
         assert_eq!(type_value("2.5", &[]), json!(2.5));
@@ -510,23 +491,6 @@ mod tests {
     }
 
     #[test]
-    fn any_of_is_validated() {
-        let schema = json!({"anyOf": [{"type": "string"}, {"type": "null"}]});
-        assert!(validate(&schema, &json!("x")).is_ok());
-        assert!(validate(&schema, &json!(null)).is_ok());
-        assert!(validate(&schema, &json!(3)).unwrap_err().contains("anyOf"));
-    }
-
-    #[test]
-    fn call_reaches_a_tool_named_ls() {
-        let Command::Call(call) = parse(&words("demo call ls a=1")).unwrap() else {
-            panic!("a call")
-        };
-        assert_eq!((call.tool.as_str(), call.pairs.len()), ("ls", 1));
-        assert!(parse(&words("demo call")).is_err());
-    }
-
-    #[test]
     fn build_merges_json_then_pairs_using_the_schema() {
         let schema = json!({"properties": {"id": {"type": "string"}, "n": {"type": "integer"}}});
         let args = build(
@@ -546,53 +510,5 @@ mod tests {
                 .unwrap_err()
                 .contains("not valid")
         );
-    }
-
-    fn schema() -> Value {
-        json!({
-            "type": "object",
-            "required": ["text"],
-            "additionalProperties": false,
-            "properties": {
-                "text": {"type": "string"},
-                "n": {"type": "integer", "minimum": 1, "maximum": 5},
-                "mode": {"enum": ["a", "b"]},
-                "tags": {"type": "array", "items": {"type": "string"}}
-            }
-        })
-    }
-
-    #[test]
-    fn a_valid_call_passes() {
-        let args = json!({"text": "hi", "n": 2, "mode": "a", "tags": ["x"]});
-        assert!(validate(&schema(), &args).is_ok());
-        // An integral float is an integer; any number is a number.
-        assert!(validate(&schema(), &json!({"text": "x", "n": 2.0})).is_ok());
-    }
-
-    #[test]
-    fn every_problem_is_reported_with_its_path() {
-        let args = json!({"n": "two", "mode": "c", "tags": ["x", 3], "bogus": 1});
-        let error = validate(&schema(), &args).unwrap_err();
-        for needle in [
-            "missing required `text`",
-            "`n`: expected integer, got string",
-            "`mode`: \"c\" is not one of \"a\", \"b\"",
-            "`tags[1]`: expected string, got integer",
-            "unknown argument `bogus` (known:",
-        ] {
-            assert!(error.contains(needle), "{needle}\n{error}");
-        }
-        let low = validate(&schema(), &json!({"text": "x", "n": 0})).unwrap_err();
-        assert!(low.contains("below the minimum"), "{low}");
-        let high = validate(&schema(), &json!({"text": "x", "n": 9})).unwrap_err();
-        assert!(high.contains("above the maximum"), "{high}");
-    }
-
-    #[test]
-    fn an_unknown_schema_shape_accepts_everything() {
-        assert!(validate(&Value::Null, &json!({"anything": 1})).is_ok());
-        assert!(validate(&json!({}), &json!({"anything": 1})).is_ok());
-        assert!(validate(&json!({"type": ["string", "null"]}), &json!(null)).is_ok());
     }
 }

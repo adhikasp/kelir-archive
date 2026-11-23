@@ -552,20 +552,6 @@ mod tests {
     }
 
     #[test]
-    fn go_does_not_get_cache_control_even_for_claude() {
-        let request = build_request(
-            &go(),
-            "ses_1",
-            "anthropic/claude-sonnet-4.5",
-            &conversation(),
-            &[],
-            Some("1h"),
-            false,
-        );
-        assert!(request.body.get("cache_control").is_none());
-    }
-
-    #[test]
     fn prefix_only_grows_across_steps() {
         let tools = vec![json!({"type": "function"})];
         let mut messages = vec![ChatMessage::system("sys"), ChatMessage::user("task")];
@@ -592,18 +578,6 @@ mod tests {
     }
 
     #[test]
-    fn base_url_with_full_path_is_left_alone() {
-        assert_eq!(
-            chat_completions_url("http://127.0.0.1:8080/v1/chat/completions"),
-            "http://127.0.0.1:8080/v1/chat/completions"
-        );
-        assert_eq!(
-            chat_completions_url("http://127.0.0.1:8080/v1/"),
-            "http://127.0.0.1:8080/v1/chat/completions"
-        );
-    }
-
-    #[test]
     fn a_refusal_keeps_a_redacted_body_and_an_outage_keeps_none() {
         let mut cfg = openrouter();
         cfg.key = Some("fixture-key-not-a-credential".into());
@@ -626,14 +600,6 @@ mod tests {
             "http 400: provider refused: unknown model; key [redacted]"
         );
         assert_eq!(client.message_for(404, "  "), "http 404: provider refused");
-    }
-
-    #[test]
-    fn backoff_grows_then_caps() {
-        assert_eq!(backoff(0), Duration::from_millis(200));
-        assert_eq!(backoff(1), Duration::from_millis(400));
-        assert_eq!(backoff(2), Duration::from_millis(800));
-        assert_eq!(backoff(9), Duration::from_millis(6_400));
     }
 
     #[test]

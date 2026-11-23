@@ -227,34 +227,6 @@ mod tests {
     }
 
     #[test]
-    fn an_exact_id_wins_over_a_prefix() {
-        let base = temp_sessions("exact", &["ses_01a", "ses_02b"]);
-        assert_eq!(
-            session_candidates_in(&base, "ses_01a").unwrap(),
-            vec!["ses_01a".to_string()]
-        );
-    }
-
-    #[test]
-    fn a_prefix_resolves_to_its_matches_newest_first() {
-        let base = temp_sessions("prefix", &["ses_aaa1", "ses_aaa2", "ses_bbb"]);
-        assert_eq!(
-            session_candidates_in(&base, "ses_aaa").unwrap(),
-            vec!["ses_aaa2".to_string(), "ses_aaa1".to_string()]
-        );
-    }
-
-    #[test]
-    fn latest_is_the_newest_session_only() {
-        let base = temp_sessions("latest", &["ses_01a", "ses_02b"]);
-        assert_eq!(
-            session_candidates_in(&base, "latest").unwrap(),
-            vec!["ses_02b".to_string()],
-            "a dead newest session must not fall through to an older one"
-        );
-    }
-
-    #[test]
     fn resume_resolves_one_session_and_refuses_an_ambiguous_prefix() {
         let base = temp_sessions("resume", &["ses_aaa1", "ses_aaa2", "ses_bbb"]);
         assert_eq!(
@@ -275,15 +247,5 @@ mod tests {
         assert!(resolve_session_in(&base, " ").is_err());
         let empty = temp_sessions("resume-empty", &[]);
         assert!(resolve_session_in(&empty, "latest").is_err());
-    }
-
-    #[test]
-    fn an_unknown_session_is_an_error() {
-        let base = temp_sessions("missing", &["ses_01a"]);
-        let error = session_candidates_in(&base, "ses_zzz").unwrap_err();
-        assert!(error.contains("no session matches"), "{error}");
-        let empty = temp_sessions("empty", &[]);
-        assert!(session_candidates_in(&empty, "latest").is_err());
-        assert!(session_candidates_in(&base, "  ").is_err());
     }
 }

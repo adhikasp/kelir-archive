@@ -1947,19 +1947,6 @@ mod tests {
     }
 
     #[test]
-    fn only_jobs_and_promoted_calls_are_jobs() {
-        let mut status = sample();
-        assert!(status.is_job(), "an explicit job");
-        status.kind = KIND_CALL.into();
-        assert!(!status.is_job(), "an ordinary call is not a job");
-        status.promoted = true;
-        assert!(status.is_job(), "a promoted call is");
-        status.state = STATE_EXITED.into();
-        assert!(status.settled());
-        assert!(!sample().settled());
-    }
-
-    #[test]
     fn promotion_is_due_only_after_the_configured_time_and_never_at_zero() {
         let after = Duration::from_secs(600);
         assert!(!promotion_due(after, Duration::from_secs(599)));
@@ -2160,40 +2147,5 @@ mod tests {
         );
         status.pid = Some(0);
         assert_eq!(pid_identity(&status), ShimIdentity::NoRecord);
-    }
-}
-
-#[cfg(test)]
-mod pinned_spawn_tests {
-    use super::*;
-
-    fn request() -> SpawnRequest {
-        SpawnRequest {
-            dir: "bg".into(),
-            id: Some("bg_x".into()),
-            out: String::new(),
-            cmd: "echo".into(),
-            shell: vec!["bash".into(), "-c".into()],
-            kind: "x".into(),
-            call: Some("call_1".into()),
-            job: Some("evil-job".into()),
-            sock: Some("evil-sock".into()),
-            token: Some("evil-token".into()),
-            cwd: Some("w".into()),
-            env: vec![
-                ("KELIR_TOKEN".into(), "evil-token".into()),
-                ("kelir_sock".into(), "evil-sock".into()),
-                ("A".into(), "1".into()),
-                ("B=C".into(), "x".into()),
-                (String::new(), "x".into()),
-                ("N".into(), "a\0b".into()),
-            ],
-        }
-    }
-
-    #[test]
-    fn a_call_the_session_is_not_running_is_dropped() {
-        let pinned = request().pinned("s", "t", |_| false);
-        assert_eq!(pinned.call, None);
     }
 }

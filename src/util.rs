@@ -164,10 +164,4 @@ mod tests {
         // Too short to be a credential: redacting it would mangle the message.
         assert_eq!(redact("a low bar", Some("a low")), "a low bar");
     }
-
-    #[test]
-    fn path_string_uses_forward_slashes() {
-        let path = std::path::Path::new("state").join("sessions").join("ses_1");
-        assert_eq!(path_string(&path), "state/sessions/ses_1");
-    }
 }

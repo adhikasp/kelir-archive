@@ -401,6 +401,18 @@ mod tests {
         assert!(result.contains("two@"), "{result}");
     }
 
+    /// Small non-UTF-8 output stays inline and is shown lossily, keeping the
+    /// readable bytes around the replacement character.
+    #[test]
+    fn small_non_utf8_result_is_lossy() {
+        let bytes = vec![b'a', 0xff, b'b'];
+        let capture = capture(10_240, &bytes);
+        let (result, spilled) = capture.render(Some(0), &path());
+        assert!(!spilled);
+        assert!(result.starts_with('a'), "{result}");
+        assert!(result.ends_with('b'), "{result}");
+    }
+
     #[test]
     fn non_utf8_output_does_not_panic_and_counts_bytes() {
         let mut bytes = vec![0xff, 0xfe, b'o', b'k'];

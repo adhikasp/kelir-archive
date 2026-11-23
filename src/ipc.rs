@@ -673,6 +673,17 @@ mod tests {
         dir
     }
 
+    /// Both wire directions reject unknown fields: a typo must not be read as
+    /// a valid request or answer.
+    #[test]
+    fn a_wire_envelope_refuses_unknown_fields() {
+        assert!(serde_json::from_str::<Request>(r#"{"verb":"end","verbx":"end"}"#).is_err());
+        let mut value: serde_json::Value =
+            serde_json::from_str(&Response::error("no").line()).unwrap();
+        value["extraneous"] = json!(1);
+        assert!(serde_json::from_value::<Response>(value).is_err());
+    }
+
     /// only one process can hold a session's log, and releasing the guard releases the lock.
     /// Repeated, because a one-shot pass proves nothing.
     #[cfg(unix)]

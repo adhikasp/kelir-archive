@@ -1841,6 +1841,54 @@ session_end = { command = "git push" }
         assert!(from_toml(&value).is_ok());
     }
 
+    /// A skill may bind a gate script by name, but the name must stay inside
+    /// the skill directory, and an unresolved binding is a note, never a gate.
+    #[test]
+    fn a_skill_binding_stays_inside_the_skill_or_becomes_a_note() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("verify");
+        let scripts = root.join("scripts");
+        std::fs::create_dir_all(&scripts).unwrap();
+        for name in ["turn_end.py", "a.py", "b.py"] {
+            std::fs::write(scripts.join(name), "print()").unwrap();
+        }
+        let found = |metadata: &str| {
+            let text = format!(
+                "---\nname: verify\ndescription: d\n{metadata}\n---\nbody\n"
+            );
+            vec![crate::sources::Found {
+                kind: crate::sources::SourceKind::Skill,
+                name: "verify".into(),
+                path: root.join("SKILL.md"),
+                text,
+                layer: crate::sources::Layer::Project,
+                builtin: false,
+            }]
+        };
+        let mut notes = Vec::new();
+        let defs = from_skills(&found("metadata: {kelir-gate: turn_end}"), &mut notes);
+        assert_eq!(defs.len(), 1, "{notes:?}");
+        assert_eq!(defs[0].name, "verify.turn_end");
+        assert!(defs[0].command.contains("turn_end.py"), "{:?}", defs[0].command);
+        notes.clear();
+
+        let defs = from_skills(&found("metadata:\n  kelir-gate: turn_end"), &mut notes);
+        assert_eq!(defs.len(), 1, "{notes:?}");
+        assert!(defs[0].command.starts_with("python3 "), "{:?}", defs[0].command);
+        notes.clear();
+
+        // Two script files and no name: a note, not a guess. A traversal out
+        // of the skill directory is refused, so a skill cannot name /etc/x.
+        std::fs::write(scripts.join("other.py"), "print()").unwrap();
+        from_skills(&found("metadata: {kelir-gate: after_tool}"), &mut notes);
+        assert!(notes[0].contains("name one"), "{notes:?}");
+        notes.clear();
+        from_skills(&found("metadata: {kelir-gate: \"turn_end=../../etc/x\"}"), &mut notes);
+        assert!(notes.iter().any(|n| n.contains("inside the skill")), "{notes:?}");
+        notes.clear();
+        assert!(from_skills(&found("metadata: {kelir-gate: sometimes}"), &mut notes).is_empty());
+    }
+
     #[test]
     fn tool_patterns_and_skill_metadata_bind_gates() {
         for (pattern, tool, expected) in [

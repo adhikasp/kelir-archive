@@ -139,6 +139,18 @@ mod tests {
     }
 
     #[test]
+    fn a_provider_name_cannot_name_a_directory() {
+        let dir = temp();
+        let governor = Governor::with_dir(dir.path().to_path_buf(), "../evil name", 1);
+        let path = governor.path_for(0);
+        assert_eq!(path.parent(), Some(dir.path()));
+        assert_eq!(
+            path.file_name().unwrap().to_string_lossy(),
+            "..-evil-name-0"
+        );
+    }
+
+    #[test]
     fn n_slots_allow_exactly_n_holders() {
         let dir = temp();
         let governor = Governor::with_dir(dir.path().to_path_buf(), "go", 3);

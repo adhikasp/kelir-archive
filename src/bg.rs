@@ -1926,6 +1926,17 @@ mod tests {
         }
     }
 
+    /// A job object name must be a plain kernel-safe token even when its parts
+    /// carry path separators.
+    #[test]
+    fn job_names_are_filesystem_and_kernel_safe() {
+        assert_eq!(job_name("ses_01ABCD", "11-2-1"), "kelir-bg-ses_01ABCD-11-2-1");
+        assert_eq!(job_name("s/x", "a.b"), "kelir-bg-s_x-a_b");
+        let name = job_name("s/x", "a.b");
+        assert!(!name.contains('\\'));
+        assert!(!name.contains('/'));
+    }
+
     #[test]
     fn a_torn_or_missing_status_file_is_skipped_not_fatal() {
         let dir = temp_dir("torn");

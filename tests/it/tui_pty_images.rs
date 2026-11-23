@@ -4,7 +4,9 @@
 use crate::support::{Mock, Reply, sse, text_turn};
 
 use super::tui_output::plain;
-use super::tui_pty::{PtyInput, drive_in_a_pty, drive_pty_in_idle_or_turn, tiny_png};
+#[cfg(not(windows))]
+use super::tui_pty::{PtyInput, drive_pty_in_idle_or_turn};
+use super::tui_pty::{drive_in_a_pty, tiny_png};
 
 /// A bracketed paste of a PNG path (which is what a terminal sends for a drag
 /// and drop or a clipboard path) becomes a chip, the prompt carries the

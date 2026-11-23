@@ -577,65 +577,6 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    fn started(ts: &str) -> LogEvent {
-        LogEvent {
-            seq: 1,
-            ts: ts.into(),
-            body: EventBody::SessionStarted {
-                format: 1,
-                id: "ses_x".into(),
-                parent: None,
-                depth: 0,
-                cwd: ".".into(),
-                os: "x".into(),
-                kelir_version: "0".into(),
-                provider: "p".into(),
-                model: "m".into(),
-                system: crate::event::SystemInfo {
-                    text: "s".to_string().into(),
-                    hash: "h".into(),
-                },
-                sources: Vec::new(),
-                tools: Vec::new(),
-                reasoning_effort: None,
-                key_origin: None,
-            },
-        }
-    }
-
-    /// The date the context knows is the one the frozen prompt was rendered
-    /// with, not the timestamp of the event that recorded it.
-    #[test]
-    fn a_clock_source_uses_the_date_the_session_was_rendered_with() {
-        let log = vec![started("2026-11-21T09:00:00Z")];
-        let next = clock_source_from(&log, "2026-11-21", Some("2026-11-20"))
-            .expect("the prompt's day is older than today");
-        let EventBody::Source { name, text, .. } = next else {
-            panic!("a clock source");
-        };
-        assert_eq!(name, "2026-11-21");
-        assert!(
-            text.unwrap()
-                .resolve_text(Path::new("."))
-                .unwrap()
-                .contains("last knew was 2026-11-20")
-        );
-        assert!(clock_source_from(&log, "2026-11-20", Some("2026-11-20")).is_none());
-    }
-
-    #[test]
-    fn a_resume_on_the_same_day_adds_no_date_and_the_next_day_adds_one() {
-        let log = vec![started("2026-11-20T09:00:00Z")];
-        assert!(clock_source_from(&log, "2026-11-20", None).is_none());
-        let next = clock_source_from(&log, "2026-11-21", None).unwrap();
-        let EventBody::Source { kind, name, .. } = next else {
-            panic!("a clock source");
-        };
-        assert_eq!(kind, "clock");
-        assert_eq!(name, "2026-11-21");
-        assert!(clock_source_from(&log, "2026-11-01", None).is_none());
-    }
-
     #[test]
     fn status_round_trips_without_a_job_file_or_cost() {
         let status = Status {

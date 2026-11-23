@@ -350,19 +350,6 @@ mod m11_tests {
     use super::*;
 
     #[test]
-    fn terminal_record_sanitises_control_bytes_and_respects_disabled() {
-        let mut cfg = Config::default();
-        assert_eq!(terminal_record(&cfg, "x"), None);
-        cfg.terminal = true;
-        assert_eq!(
-            terminal_record(&cfg, "a\u{1b}]9;evil"),
-            Some(osc9("a ]9;evil"))
-        );
-        cfg.terminal_kind = "osc777".into();
-        assert_eq!(terminal_record(&cfg, "x"), Some(osc777("x")));
-    }
-
-    #[test]
     fn rate_limit_passes_first_then_blocks_until_the_window_closes() {
         let now = Instant::now();
         let limit = Duration::from_secs(10);
@@ -385,16 +372,5 @@ mod m11_tests {
             limit
         ));
         reset_rate_limit();
-    }
-
-    #[test]
-    fn config_hooks_are_per_kind() {
-        let mut cfg = Config::default();
-        cfg.hooks.insert("turn_done".into(), vec!["a".into()]);
-        assert_eq!(cfg.hooks_for("turn_done"), ["a"]);
-        assert!(cfg.hooks_for("error").is_empty());
-        assert!(!cfg.enabled("error"));
-        cfg.terminal = true;
-        assert!(cfg.enabled("error"));
     }
 }

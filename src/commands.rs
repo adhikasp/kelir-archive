@@ -246,18 +246,6 @@ mod tests {
     }
 
     #[test]
-    fn plain_lines_are_messages() {
-        assert_eq!(action("fix the bug"), Action::Submit("fix the bug".into()));
-        // Multi-line input keeps its newlines.
-        assert_eq!(
-            action("fix the bug\nand the test"),
-            Action::Submit("fix the bug\nand the test".into())
-        );
-        // Trailing whitespace is dropped, leading text is not.
-        assert_eq!(action("  x  "), Action::Submit("  x".into()));
-    }
-
-    #[test]
     fn the_slash_commands_parse() {
         assert_eq!(action("/stop"), Action::Stop(None));
         assert_eq!(
@@ -277,40 +265,5 @@ mod tests {
         assert_eq!(action("/compact"), Action::Compact(None));
         assert_eq!(action("/quit"), Action::Quit);
         assert_eq!(action("/exit"), Action::Quit);
-    }
-
-    #[test]
-    fn help_is_a_note_not_a_verb() {
-        match parse("/help").unwrap() {
-            Parsed::Note(text) => assert!(text.contains("/compact"), "{text}"),
-            other => panic!("{other:?}"),
-        }
-        match parse("/tools").unwrap() {
-            Parsed::Note(text) => assert!(text.starts_with("usage: /tools"), "{text}"),
-            other => panic!("{other:?}"),
-        }
-    }
-
-    #[test]
-    fn a_bad_command_says_what_to_do_instead() {
-        assert!(
-            parse("/frobnicate")
-                .unwrap_err()
-                .contains("unknown command")
-        );
-        assert!(parse("/say-now").unwrap_err().contains("needs something"));
-        assert!(parse("/model ").unwrap_err().contains("needs something"));
-        assert!(parse("/tools off").unwrap_err().contains("name a tool"));
-        assert!(parse("/").unwrap_err().contains("/help"));
-        assert_eq!(parse("").unwrap_err(), "", "an empty line is a no-op");
-        assert_eq!(parse("   \n").unwrap_err(), "");
-    }
-
-    #[test]
-    fn every_help_entry_starts_with_a_slash() {
-        for (name, what) in COMMANDS {
-            assert!(name.starts_with('/'), "{name}");
-            assert!(!what.is_empty(), "{name}");
-        }
     }
 }

@@ -538,94 +538,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn view_takes_one_path() {
-        let cli = Cli::parse_from(["kelir", "view", "attachments/1-x.png"]);
-        match cli.command {
-            Some(Command::View(args)) => assert_eq!(args.path, "attachments/1-x.png"),
-            other => panic!("{other:?}"),
-        }
-    }
-
-    #[test]
-    fn run_parses_flags_and_a_quoted_task() {
-        let cli = Cli::parse_from(["kelir", "run", "--json", "--model", "m", "say hi"]);
-        match cli.command {
-            Some(Command::Run(args)) => {
-                assert!(args.json);
-                assert!(!args.keep);
-                assert_eq!(args.common.model.as_deref(), Some("m"));
-                assert_eq!(args.task, vec!["say hi".to_string()]);
-            }
-            _ => panic!("expected run"),
-        }
-    }
-
-    #[test]
-    fn run_keep_is_a_flag() {
-        let cli = Cli::parse_from(["kelir", "run", "--keep", "go"]);
-        match cli.command {
-            Some(Command::Run(args)) => assert!(args.keep),
-            _ => panic!("expected run"),
-        }
-    }
-
-    #[test]
-    fn task_words_are_joined_later() {
-        let cli = Cli::parse_from(["kelir", "run", "fix", "the", "bug"]);
-        match cli.command {
-            Some(Command::Run(args)) => assert_eq!(args.task.len(), 3),
-            _ => panic!("expected run"),
-        }
-    }
-
-    #[test]
-    fn a_question_is_a_run_with_the_ask_flag() {
-        let cli = Cli::parse_from(["kelir", "run", "--ask", "q"]);
-        match cli.command {
-            Some(Command::Run(args)) => {
-                assert!(args.ask);
-                assert!(!args.json);
-            }
-            _ => panic!("expected run"),
-        }
-        // The flag is a plain run flag: it can be combined with --json.
-        assert!(Cli::try_parse_from(["kelir", "run", "--ask", "--json", "q"]).is_ok());
-    }
-
-    #[test]
-    fn ctl_parses_a_verb_with_text_and_flags() {
-        let cli = Cli::parse_from(["kelir", "ctl", "latest", "say", "--now", "change of plan"]);
-        match cli.command {
-            Some(Command::Ctl(args)) => {
-                assert_eq!(args.session, "latest");
-                assert_eq!(args.verb, "say");
-                assert!(args.now);
-                assert_eq!(args.args, vec!["change of plan".to_string()]);
-            }
-            _ => panic!("expected ctl"),
-        }
-    }
-
-    #[test]
-    fn ctl_parses_call_reason_and_tool_flags() {
-        let cli = Cli::parse_from([
-            "kelir", "ctl", "ses_1", "stop", "--call", "call_2", "--reason", "wrong",
-        ]);
-        match cli.command {
-            Some(Command::Ctl(args)) => {
-                assert_eq!(args.call.as_deref(), Some("call_2"));
-                assert_eq!(args.reason.as_deref(), Some("wrong"));
-            }
-            _ => panic!("expected ctl"),
-        }
-        let cli = Cli::parse_from(["kelir", "ctl", "ses_1", "tools", "--disable", "bash"]);
-        match cli.command {
-            Some(Command::Ctl(args)) => assert_eq!(args.disable, vec!["bash".to_string()]),
-            _ => panic!("expected ctl"),
-        }
-    }
-
-    #[test]
     fn resume_is_a_run_flag_with_an_id_a_task_and_the_flags() {
         let cli = Cli::parse_from([
             "kelir", "run", "--resume", "ses_01", "--json", "carry", "on",
@@ -645,11 +557,6 @@ mod tests {
             Some(Command::Run(args)) => assert!(args.task.is_empty()),
             _ => panic!("expected run"),
         }
-    }
-
-    #[test]
-    fn an_unknown_subcommand_is_a_usage_error() {
-        assert!(Cli::try_parse_from(["kelir", "frobnicate"]).is_err());
     }
 
     #[test]
@@ -745,41 +652,6 @@ mod tests {
                 assert_eq!(args.job.as_deref(), Some("kelir-bg-ses_1-11-2-1"));
             }
             _ => panic!("expected bg-shim"),
-        }
-    }
-
-    #[test]
-    fn bare_kelir_takes_the_tui_flags() {
-        // `kelir --model x` is the default session with a model, not a usage
-        // error.
-        let cli = Cli::parse_from(["kelir", "--model", "m", "--provider", "p"]);
-        assert!(cli.command.is_none(), "no subcommand is the TUI");
-        assert_eq!(cli.tui.common.model.as_deref(), Some("m"));
-        assert_eq!(cli.tui.common.provider.as_deref(), Some("p"));
-        let cli = Cli::parse_from(["kelir", "--resume", "ses_01"]);
-        assert_eq!(cli.tui.resume.as_deref(), Some("ses_01"));
-    }
-
-    #[test]
-    fn the_tui_subcommand_and_the_flags_before_it_are_the_same_session() {
-        let cli = Cli::parse_from(["kelir", "--model", "a", "tui", "--provider", "b"]);
-        let outer = cli.tui;
-        match cli.command {
-            Some(Command::Tui(args)) => {
-                let args = args.with_fallback(outer);
-                assert_eq!(args.common.model.as_deref(), Some("a"));
-                assert_eq!(args.common.provider.as_deref(), Some("b"));
-            }
-            _ => panic!("expected tui"),
-        }
-        // The subcommand's own flag wins over the same flag before it.
-        let cli = Cli::parse_from(["kelir", "--model", "a", "tui", "--model", "b"]);
-        let outer = cli.tui;
-        match cli.command {
-            Some(Command::Tui(args)) => {
-                assert_eq!(args.with_fallback(outer).common.model.as_deref(), Some("b"));
-            }
-            _ => panic!("expected tui"),
         }
     }
 

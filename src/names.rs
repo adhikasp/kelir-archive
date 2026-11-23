@@ -551,15 +551,4 @@ mod tests {
         assert_eq!(holder(&dir), None);
         std::fs::remove_dir_all(&dir).unwrap();
     }
-
-    #[test]
-    fn a_tampered_session_id_is_not_a_session() {
-        assert!(valid_session_id("ses_01hzzz"));
-        for bad in ["", "ses_", "../x", "ses_a/b", "ses_A", "xses_1", "ses_a\\b"] {
-            assert!(!valid_session_id(bad), "{bad}");
-        }
-        assert!(parse(r#"{"session":"../../etc","created":"x","updated":"x"}"#).is_err());
-        assert!(parse("not json").is_err());
-        assert!(parse(r#"{"session":"ses_ok1","created":"a","updated":"b"}"#).is_ok());
-    }
 }

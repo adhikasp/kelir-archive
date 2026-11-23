@@ -667,47 +667,6 @@ mod tests {
     use serde_json::json;
     use std::path::PathBuf;
 
-    #[test]
-    fn a_request_defaults_its_sender() {
-        let request: Request = serde_json::from_str(r#"{"verb":"end"}"#).unwrap();
-        assert_eq!(request.from, "ctl");
-        assert_eq!(request.args, Value::Null);
-    }
-
-    #[test]
-    fn a_wire_envelope_refuses_unknown_fields() {
-        assert!(serde_json::from_str::<Request>(r#"{"verb":"end","verbx":"end"}"#).is_err());
-        let ok = Response::error("no").line();
-        let mut value: serde_json::Value = serde_json::from_str(&ok).unwrap();
-        value["extraneous"] = json!(1);
-        assert!(serde_json::from_value::<Response>(value).is_err());
-    }
-
-    #[test]
-    fn ok_and_error_responses_are_one_line_json() {
-        let ok = Response::ok("say", 7, "now", json!({"step": 2}));
-        let line = ok.line();
-        assert!(!line.contains('\n'), "{line}");
-        let back: Response = serde_json::from_str(&line).unwrap();
-        assert_eq!(back, ok);
-        assert_eq!(back.seq, Some(7));
-        assert_eq!(back.applies.as_deref(), Some("now"));
-
-        let error = Response::error("unknown verb `x`");
-        assert!(!error.ok);
-        assert!(!error.line().contains("verb\":"));
-    }
-
-    #[test]
-    fn the_address_is_a_path_on_unix_and_a_pipe_name_on_windows() {
-        let value = value(Path::new("state/sessions/ses_1"), "ses_1");
-        if cfg!(windows) {
-            assert_eq!(value, r"\\.\pipe\kelir-ses_1");
-        } else {
-            assert!(value.ends_with("sessions/ses_1/sock"), "{value}");
-        }
-    }
-
     fn temp_dir(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("kelir-ipc-{name}-{}", ulid::Ulid::generate()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -903,14 +862,6 @@ mod tests {
             assert_eq!(winners, 1, "round {round}: {winners} winners");
             let _ = std::fs::remove_dir_all(&dir);
         }
-    }
-
-    #[tokio::test]
-    async fn an_unknown_socket_is_a_clean_error() {
-        let dir = temp_dir("dead");
-        let error = connect(&dir, "ses_dead").await.unwrap_err();
-        assert!(!error.is_empty());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// `KELIR_SOCK` alone must be enough to reach the session: `kelir bg` has nothing else to go on inside

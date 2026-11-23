@@ -287,15 +287,7 @@ mod tests {
     }
 
     fn user(text: &str) -> LogEvent {
-        LogEvent::new(
-            2,
-            EventBody::User {
-                text: text.into(),
-                from: "cli".into(),
-                delivery: "now".into(),
-                attachments: vec![],
-            },
-        )
+        user_at(2, text, "cli")
     }
 
     #[test]
@@ -584,6 +576,7 @@ mod tests {
         )
     }
 
+    // A user at an arbitrary seq/from; `user` above is the common cli-at-2 case.
     fn user_at(seq: u64, text: &str, from: &str) -> LogEvent {
         LogEvent::new(
             seq,

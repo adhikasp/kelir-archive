@@ -129,6 +129,7 @@ async fn a_typed_image_path_is_a_chip_in_the_editor_before_it_is_sent() {
     assert!(!text.contains("iVBOR"), "no bytes: {text:?}");
 }
 
+#[cfg(not(windows))] // Windows crossterm reads Win32 keys, not CSI-u byte streams.
 #[tokio::test]
 async fn a_csi_u_shift_enter_adds_a_newline_instead_of_submitting() {
     let mock = Mock::start(vec![Reply::Sse(sse(&text_turn("OK", 0)))]).await;

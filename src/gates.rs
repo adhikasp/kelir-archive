@@ -2562,7 +2562,7 @@ sleep 1
         let sample = " 7 sh -c KELIR_GATE_RUN=abc sleep\n 8 env KELIR_GATE_RUN=abcd\n";
         assert_eq!(
             reap::parse_marked_pids(sample, "KELIR_GATE_RUN=abc"),
-            [7].into_iter().collect()
+            std::iter::once(7).collect()
         );
     }
 

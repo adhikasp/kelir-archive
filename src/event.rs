@@ -1374,4 +1374,36 @@ mod tests {
         assert_eq!(title.chars().count(), 60);
         assert!(title.ends_with('…'));
     }
+
+    #[test]
+    fn blob_refs_need_the_prefix_and_a_whole_line_keeps_its_newline() {
+        // A tool argument that merely looks like a blob ref is never resolved from disk.
+        let fake = json!({"spilled": true, "path": "not-a-blob/1", "bytes": 1, "preview": "x"});
+        let payload: Payload = serde_json::from_value(fake.clone()).unwrap();
+        assert_eq!(payload, Payload::Inline(fake));
+        let blob = Payload::Blob(BlobRef {
+            spilled: true,
+            path: "blobs/9-text".into(),
+            bytes: 11,
+            preview: "hello".into(),
+        });
+        assert_eq!(
+            serde_json::from_value::<Payload>(serde_json::to_value(&blob).unwrap()).unwrap(),
+            blob
+        );
+        let dir = temp_dir("torn-whole");
+        let path = dir.join("events.jsonl");
+        let first = serde_json::to_string(&LogEvent::new(1, started())).unwrap();
+        let whole = serde_json::to_string(&LogEvent::new(2, samples()[1].clone())).unwrap();
+        std::fs::write(&path, format!("{first}\n{whole}")).unwrap();
+        let mut log = EventLog::open(&path).unwrap();
+        assert_eq!(log.append(started()).unwrap().seq, 3);
+        assert_eq!(std::fs::read(&path).unwrap().last(), Some(&b'\n'));
+        assert!(!dir.join("events.jsonl.torn").exists());
+        // Reopening a log that already ends in a newline must not stash an empty tear.
+        let clean = dir.join("clean.jsonl");
+        std::fs::write(&clean, format!("{first}\n{whole}\n")).unwrap();
+        let _ = EventLog::open(&clean).unwrap();
+        assert!(!dir.join("clean.jsonl.torn").exists());
+    }
 }

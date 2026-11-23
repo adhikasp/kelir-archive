@@ -658,6 +658,22 @@ mod tests {
     }
 
     #[test]
+    fn wrappers_urls_and_escapes_are_unwrapped() {
+        assert_eq!(clean("  /tmp/a.png  "), "/tmp/a.png");
+        assert_eq!(clean("\"/tmp/with space.png\""), "/tmp/with space.png");
+        assert_eq!(clean("'/tmp/with space.png'"), "/tmp/with space.png");
+        assert_eq!(
+            clean("& 'C:\\Users\\x\\shot.png'"),
+            "C:\\Users\\x\\shot.png"
+        );
+        assert_eq!(clean("/tmp/with\\ space.png"), "/tmp/with space.png");
+        assert_eq!(clean("file:///tmp/a.png"), "/tmp/a.png");
+        assert_eq!(clean("file:///C:/x/a%20b.png"), "C:/x/a b.png");
+        // A quotation mark in the middle is not a wrapper.
+        assert_eq!(clean("it's fine.png"), "it's fine.png");
+    }
+
+    #[test]
     fn only_a_single_existing_image_path_becomes_a_paste() {
         let dir = tempfile::tempdir().unwrap();
         let image = dir.path().join("shot.PNG");

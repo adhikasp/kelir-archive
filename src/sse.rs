@@ -140,4 +140,13 @@ mod tests {
         p.push(b"id: 7\nretry: 100\ndata: z\n\n");
         assert_eq!(p.next_event().unwrap().data, "z");
     }
+
+    #[test]
+    fn comments_and_keepalives_are_skipped() {
+        let mut p = SseParser::new();
+        p.push(b": keepalive\n\n");
+        assert_eq!(p.next_event(), None);
+        p.push(b"data: real\n\n");
+        assert_eq!(p.next_event().unwrap().data, "real");
+    }
 }

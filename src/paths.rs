@@ -88,10 +88,6 @@ pub fn channel_status_path_in(state: &Path) -> PathBuf {
     state.join("spool").join("status.json")
 }
 
-pub fn channel_status_path() -> PathBuf {
-    channel_status_path_in(&state_dir())
-}
-
 /// `<state>/sessions/<id>`.
 pub fn session_dir(id: &str) -> PathBuf {
     sessions_dir().join(id)

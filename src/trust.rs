@@ -117,26 +117,6 @@ pub fn token_from_env() -> Option<String> {
         .filter(|token| !token.is_empty())
 }
 
-/// Make a directory owner-only, the same way [`restrict_to_owner`] makes a file: `0700` on Unix and
-/// the owner-only DACL on Windows.
-pub fn restrict_dir_to_owner(dir: &Path) -> Result<(), String> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt as _;
-        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))
-            .map_err(|error| format!("cannot restrict {}: {error}", dir.display()))
-    }
-    #[cfg(windows)]
-    {
-        crate::perm::restrict_file_to_owner(dir)
-    }
-    #[cfg(not(any(unix, windows)))]
-    {
-        let _ = dir;
-        Ok(())
-    }
-}
-
 /// Make a file's permissions owner-only: `0600` on Unix, and on Windows a protected DACL with
 /// one `FILE_ALL_ACCESS` ACE for this process's user.
 pub fn restrict_to_owner(path: &Path) -> Result<(), String> {

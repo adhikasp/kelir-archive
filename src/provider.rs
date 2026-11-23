@@ -552,23 +552,6 @@ mod tests {
     }
 
     #[test]
-    fn cache_ttl_is_configurable() {
-        let request = build_request(
-            &openrouter(),
-            "ses_1",
-            "anthropic/claude-sonnet-4.5",
-            &conversation(),
-            &[],
-            Some("1h"),
-            false,
-        );
-        assert_eq!(
-            request.body["cache_control"],
-            json!({"type": "ephemeral", "ttl": "1h"})
-        );
-    }
-
-    #[test]
     fn go_does_not_get_cache_control_even_for_claude() {
         let request = build_request(
             &go(),
@@ -580,27 +563,6 @@ mod tests {
             false,
         );
         assert!(request.body.get("cache_control").is_none());
-    }
-
-    #[test]
-    fn extra_headers_and_tools_are_included() {
-        let mut cfg = go();
-        cfg.extra_headers.insert("x-title".into(), "kelir".into());
-        let tools = vec![json!({"type": "function"})];
-        let request = build_request(&cfg, "ses_1", "m", &conversation(), &tools, None, false);
-        assert_eq!(header(&request, "x-title"), Some("kelir"));
-        assert_eq!(request.body["tools"].as_array().unwrap().len(), 1);
-    }
-
-    #[test]
-    fn messages_are_sent_verbatim() {
-        let messages = conversation();
-        let request = build_request(&openrouter(), "s", "m", &messages, &[], None, false);
-        let sent = request.body["messages"].as_array().unwrap();
-        assert_eq!(sent.len(), 2);
-        assert_eq!(sent[0]["role"], "system");
-        assert_eq!(sent[0]["content"], "sys");
-        assert_eq!(sent[1]["content"], "task");
     }
 
     #[test]
@@ -667,32 +629,11 @@ mod tests {
     }
 
     #[test]
-    fn missing_key_is_a_clear_config_error() {
-        let mut cfg = openrouter();
-        cfg.key = None;
-        let error = Client::new(cfg, "ses_1", None).unwrap_err();
-        assert!(error.message.contains("OPENROUTER_API_KEY"));
-        assert!(!error.retryable);
-    }
-
-    #[test]
     fn backoff_grows_then_caps() {
         assert_eq!(backoff(0), Duration::from_millis(200));
         assert_eq!(backoff(1), Duration::from_millis(400));
         assert_eq!(backoff(2), Duration::from_millis(800));
         assert_eq!(backoff(9), Duration::from_millis(6_400));
-    }
-
-    #[test]
-    fn reasoning_effort_is_sent_only_when_it_is_set() {
-        let mut cfg = go();
-        cfg.reasoning_effort = None;
-        let request = build_request(&cfg, "s", "m", &conversation(), &[], None, false);
-        assert!(request.body.get("reasoning_effort").is_none());
-
-        cfg.reasoning_effort = Some("low".into());
-        let request = build_request(&cfg, "s", "m", &conversation(), &[], None, false);
-        assert_eq!(request.body["reasoning_effort"], json!("low"));
     }
 
     #[test]

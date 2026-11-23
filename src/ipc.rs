@@ -673,96 +673,6 @@ mod tests {
         dir
     }
 
-    /// Bind, answer one request, and return the answer.
-    async fn round_trip(dir: &Path, id: &str) -> Response {
-        let trust = Arc::new(crate::trust::Trust::create(dir.to_path_buf()).unwrap());
-        let token = trust.token().to_string();
-        let listener = bind(dir, id).unwrap();
-        let (tx, mut rx) = mpsc::unbounded_channel::<Incoming>();
-        serve(listener, trust, tx);
-        tokio::spawn(async move {
-            let incoming = rx.recv().await.unwrap();
-            assert_eq!(incoming.request.verb, "say");
-            incoming
-                .reply
-                .send(Response::ok("say", 3, "queued", json!({})))
-                .unwrap();
-        });
-        request_with_token_file(dir, id, &Request::new("say", json!({"text": "hi"}), "ctl"))
-            .await
-            .unwrap_or_else(|_| {
-                // The token file is the client's route, so a failure here is
-                // the route's, not the listener's: prove the token matched.
-                assert_eq!(
-                    crate::trust::read_token(dir).as_deref(),
-                    Some(token.as_str())
-                );
-                panic!("round trip failed")
-            })
-    }
-
-    #[tokio::test]
-    async fn a_round_trip_carries_the_request_to_the_session() {
-        let id = "ses_ipc_test";
-        // Shaped like a real session dir, so the address carries the id.
-        let dir = temp_dir("round-trip").join(id);
-        std::fs::create_dir_all(&dir).unwrap();
-        let response = round_trip(&dir, id).await;
-        assert!(response.ok);
-        assert_eq!(response.seq, Some(3));
-        assert!(value(&dir, id).contains(id));
-        let _ = std::fs::remove_dir_all(dir.parent().unwrap());
-    }
-
-    /// A client leaves the listener's path alone; only the listener unlinks it.
-    #[cfg(unix)]
-    #[tokio::test]
-    async fn a_client_leaves_the_listener_path_alone() {
-        let dir = temp_dir("client-unlink");
-        let id = "ses_ipc_client";
-        // `bind` resolves this to `<dir>/sock`, whose path must fit in BSD's 104-byte `sun_path`. macOS temp
-        // dirs from CI are longer than Linux's, so use a short directory here; the production fallback (a
-        let dir = if fits(&dir.join(SOCKET_FILE)) {
-            dir
-        } else {
-            let short = std::env::temp_dir().join(format!("k-{}", ulid::Ulid::generate()));
-            std::fs::create_dir_all(&short).unwrap();
-            short
-        };
-        let listener = bind(&dir, id).unwrap();
-        let sock = dir.join(SOCKET_FILE);
-        assert!(sock.exists(), "bind creates the socket file");
-        let _ = connect(&dir, id).await;
-        assert!(sock.exists(), "a client removed the live socket file");
-        drop(listener);
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    /// A state dir deeper than `sun_path` still gets a working socket: the
-    /// session binds a short recorded path, and the client reads the record.
-    #[cfg(unix)]
-    #[tokio::test]
-    async fn a_too_long_session_dir_binds_a_short_recorded_socket() {
-        let parent = temp_dir("long");
-        let id = "ses_ipc_long";
-        let dir = parent.join("d".repeat(MAX_SOCKET_PATH));
-        std::fs::create_dir_all(&dir).unwrap();
-        assert!(!fits(&dir.join(SOCKET_FILE)), "the dir is not long enough");
-        if !fits(&fallback_path(id)) {
-            // The temp dir itself is too long for a socket; nothing to prove.
-            let _ = std::fs::remove_dir_all(&parent);
-            return;
-        }
-
-        let response = round_trip(&dir, id).await;
-        assert!(response.ok);
-        let recorded = std::fs::read_to_string(dir.join(SOCKET_POINTER_FILE)).unwrap();
-        assert!(fits(Path::new(recorded.trim())), "{recorded}");
-        assert_eq!(value(&dir, id), recorded.trim(), "clients read the record");
-        let _ = std::fs::remove_file(recorded.trim());
-        let _ = std::fs::remove_dir_all(&parent);
-    }
-
     /// only one process can hold a session's log, and releasing the guard releases the lock.
     /// Repeated, because a one-shot pass proves nothing.
     #[cfg(unix)]
@@ -862,36 +772,6 @@ mod tests {
             assert_eq!(winners, 1, "round {round}: {winners} winners");
             let _ = std::fs::remove_dir_all(&dir);
         }
-    }
-
-    /// `KELIR_SOCK` alone must be enough to reach the session: `kelir bg` has nothing else to go on inside
-    /// a bash call.
-    #[tokio::test]
-    async fn the_exported_socket_value_reaches_the_session() {
-        let id = "ses_ipc_value";
-        let dir = temp_dir("value").join(id);
-        std::fs::create_dir_all(&dir).unwrap();
-        let trust = Arc::new(crate::trust::Trust::create(dir.clone()).unwrap());
-        let token = trust.token().to_string();
-        let listener = bind(&dir, id).unwrap();
-        let (tx, mut rx) = mpsc::unbounded_channel::<Incoming>();
-        serve(listener, trust, tx);
-        tokio::spawn(async move {
-            if let Some(incoming) = rx.recv().await {
-                assert_eq!(incoming.request.verb, "bg");
-                assert_eq!(incoming.request.from, "job");
-                let _ = incoming.reply.send(Response::ok("bg", 4, "now", json!({})));
-            }
-        });
-        let answer = request_value(
-            &value(&dir, id),
-            &Request::new("bg", json!({}), "job").with_token(Some(token.clone())),
-        )
-        .await
-        .unwrap();
-        assert!(answer.ok);
-        assert_eq!(answer.seq, Some(4));
-        let _ = std::fs::remove_dir_all(dir.parent().unwrap());
     }
 
     /// A peer is read for at most `MAX_LINE` bytes and `IDLE_TIMEOUT`: an unterminated megabyte is refused

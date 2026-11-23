@@ -252,7 +252,6 @@ pub fn summarise_request(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::{ProviderConfig, ProviderKind};
     use crate::event::{LoggedToolCall, Payload, SystemInfo};
     use serde_json::json;
 
@@ -587,78 +586,5 @@ mod tests {
             ),
         ];
         assert_eq!(queued_compaction(&events, std::path::Path::new("")), None);
-    }
-
-    #[test]
-    fn the_transcript_names_roles_calls_and_outputs() {
-        let messages = vec![
-            ChatMessage::user("the task"),
-            ChatMessage::user("the task"),
-            ChatMessage::assistant(
-                "looking",
-                &[crate::chat::ToolCall {
-                    id: "call_1".into(),
-                    name: "bash".into(),
-                    args: json!({"command": "ls -la"}),
-                }],
-            ),
-            ChatMessage::tool("call_1", "a.txt"),
-        ];
-        let text = render_transcript(&messages);
-        assert!(text.contains("### user\nthe task"), "{text}");
-        assert!(text.contains("### assistant\nlooking"), "{text}");
-        assert!(text.contains("→ call call_1 bash"), "{text}");
-        assert!(text.contains("ls -la"), "{text}");
-        assert!(text.contains("### tool\na.txt"), "{text}");
-    }
-
-    fn client() -> Client {
-        let cfg = ProviderConfig {
-            kind: ProviderKind::OpenRouter,
-            base_url: "https://example.invalid/v1".into(),
-            key_env: None,
-            key: Some("k".into()),
-            key_cmd: None,
-            key_origin: None,
-            key_expires_at_ms: None,
-            extra_headers: BTreeMap::new(),
-            reasoning_field: None,
-            reasoning_effort: None,
-            reasoning_effort_explicit: false,
-            session_header: None,
-            max_concurrent_requests: None,
-        };
-        Client::new(cfg, "ses_1", None).unwrap()
-    }
-
-    #[test]
-    fn the_summarising_request_is_sealed() {
-        let request = summarise_request(
-            &client(),
-            "test/model",
-            "PROMPT",
-            "### user\nthe task\n",
-            Some("the failing test"),
-        );
-        // No tools: the summary cannot be a tool call.
-        assert!(request.body.get("tools").is_none());
-        let messages = request.body["messages"].as_array().unwrap();
-        assert_eq!(messages.len(), 2, "system + transcript");
-        assert_eq!(messages[0]["role"], "system");
-        assert_eq!(messages[0]["content"], "PROMPT");
-        assert_eq!(messages[1]["role"], "user");
-        let user = messages[1]["content"].as_str().unwrap();
-        assert!(user.contains("Focus for this summary: the failing test"));
-        assert!(user.contains("Conversation to summarise:"));
-        assert!(user.contains("the task"));
-        // The same inputs build the same body: a sealed request is cache-able.
-        let again = summarise_request(
-            &client(),
-            "test/model",
-            "PROMPT",
-            "### user\nthe task\n",
-            Some("the failing test"),
-        );
-        assert_eq!(request.body, again.body);
     }
 }

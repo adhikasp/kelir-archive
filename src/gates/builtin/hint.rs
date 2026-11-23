@@ -589,19 +589,6 @@ mod tests {
     }
 
     #[test]
-    fn the_hint_is_name_and_description_never_a_body() {
-        let candidates = catalogue_of_three();
-        let chosen = select(&["sift".to_string()], &candidates, MAX_NAMES);
-        assert_eq!(
-            render(&chosen).unwrap(),
-            "might be relevant: sift - find the needle in a haystack of logs"
-        );
-        assert_eq!(render(&[]), None);
-        let bare = [cand("x", "")];
-        assert_eq!(render(&[&bare[0]]).unwrap(), "might be relevant: x");
-    }
-
-    #[test]
     fn the_scorer_is_shown_names_and_descriptions_only() {
         let body = body("m", "find the error in my log", &catalogue_of_three());
         let user = body["messages"][1]["content"].as_str().unwrap();

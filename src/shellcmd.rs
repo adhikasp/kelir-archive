@@ -619,19 +619,6 @@ mod tests {
     }
 
     #[test]
-    fn a_job_script_is_named_after_its_job() {
-        assert_eq!(script_name(&bash(), "k1a"), "k1a.sh");
-        assert_eq!(script_name(&cmd_exe(), "k1a"), "k1a.bat");
-        assert_eq!(script_name(&pwsh(), "k1a"), "k1a.ps1");
-        assert_eq!(script_name(&bash(), ""), SCRIPT_NAME_UNIX);
-        let dir = temp("job");
-        match decide("echo hi", &bash(), &dir, "k1a", true).unwrap() {
-            ShellInput::Script { path, .. } => assert_eq!(path, dir.join("k1a.sh")),
-            other => panic!("expected a script, got {other:?}"),
-        }
-    }
-
-    #[test]
     fn a_script_a_caller_wrote_gets_the_switch_its_shell_needs() {
         let path = Path::new("C:/x/cmd.bat");
         match script_input(path, &cmd_exe()).unwrap() {

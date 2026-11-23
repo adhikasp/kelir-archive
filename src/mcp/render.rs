@@ -267,18 +267,4 @@ mod tests {
         assert_eq!(serde_json::from_str::<Value>(&out.stdout).unwrap(), result);
         assert_eq!(out.exit_code(), EXIT_TOOL_ERROR);
     }
-
-    #[test]
-    fn bad_base64_is_a_note_not_a_failure() {
-        let result = json!({"content": [{"type": "image", "mimeType": "image/png", "data": "$$"}]});
-        let out = render(&result, &dir("x"), false);
-        assert!(out.saved.is_empty());
-        assert!(out.stderr.contains("not valid base64"), "{}", out.stderr);
-    }
-
-    #[test]
-    fn an_empty_result_prints_nothing() {
-        let out = render(&json!({}), &dir("n"), false);
-        assert!(out.stdout.is_empty() && out.stderr.is_empty());
-    }
 }

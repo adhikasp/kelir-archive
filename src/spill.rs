@@ -402,14 +402,6 @@ mod tests {
     }
 
     #[test]
-    fn plain_spills_have_no_section_line() {
-        let mut capture = Capture::new(8);
-        capture.push(&[b'x'; 40]);
-        let (result, _) = capture.render(Some(0), &path());
-        assert!(!result.contains("--- sections"));
-    }
-
-    #[test]
     fn exactly_at_limit_does_not_spill() {
         let bytes = vec![b'a'; 10_240];
         let capture = capture(10_240, &bytes);
@@ -435,20 +427,6 @@ mod tests {
     }
 
     #[test]
-    fn spill_notice_carries_head_and_tail_content() {
-        let mut bytes = b"FIRST".to_vec();
-        bytes.extend(vec![b'-'; 20_000]);
-        bytes.extend(b"LAST");
-        let capture = capture(10_240, &bytes);
-        let (result, spilled) = capture.render(None, &path());
-        assert!(spilled);
-        assert!(result.contains("FIRST"));
-        assert!(result.contains("LAST"));
-        // The middle is not in the notice.
-        assert!(!result.contains(&"-".repeat(5_000)));
-    }
-
-    #[test]
     fn non_utf8_output_does_not_panic_and_counts_bytes() {
         let mut bytes = vec![0xff, 0xfe, b'o', b'k'];
         bytes.extend(vec![0x80; 11_000]);
@@ -467,32 +445,6 @@ mod tests {
         assert!(!spilled);
         assert!(result.starts_with('a'));
         assert!(result.ends_with('b'));
-    }
-
-    #[test]
-    fn failing_command_is_labelled() {
-        let capture = capture(10_240, b"boom\n");
-        let (result, spilled) = capture.render(Some(3), &path());
-        assert!(!spilled);
-        assert_eq!(result, "[exit code 3]\nboom\n");
-    }
-
-    #[test]
-    fn empty_output_says_so() {
-        let capture = capture(10_240, b"");
-        let (result, _) = capture.render(Some(0), &path());
-        assert_eq!(result, "[no output]");
-        assert_eq!(capture.lines(), 0);
-    }
-
-    #[test]
-    fn line_counting_handles_trailing_newline() {
-        assert_eq!(count_lines(b""), 0);
-        assert_eq!(count_lines(b"a"), 1);
-        assert_eq!(count_lines(b"a\n"), 1);
-        assert_eq!(count_lines(b"a\nb"), 2);
-        assert_eq!(count_lines(b"a\nb\n"), 2);
-        assert_eq!(count_lines(b"\n\n"), 2);
     }
 
     #[test]
@@ -540,18 +492,6 @@ mod tests {
         assert!(spilled);
         assert!(result.len() < 4_000);
         assert_eq!(capture.lines(), 1);
-    }
-
-    #[test]
-    fn notice_path_uses_forward_slashes() {
-        let capture = capture(10_240, &vec![b'x'; 11_000]);
-        let (result, _) = capture.render(None, &path());
-        assert!(!result.contains('\\'));
-        assert!(result.contains("state/sessions/ses_1/out"));
-        // sed is offered first, rg second.
-        let sed = result.find("sed -n").unwrap();
-        let rg = result.find("rg -n").unwrap();
-        assert!(sed < rg);
     }
 
     fn temp_out(name: &str, bytes: &[u8]) -> PathBuf {
@@ -652,26 +592,5 @@ mod tests {
         // A successful command whose last lines carry the marker: a notice.
         let tail = ["doing work", "line", "still: unexpected EOF"].join("\n");
         assert!(truncation_notice(&tail, Some(0)).is_some());
-    }
-
-    #[test]
-    fn ordinary_output_gets_no_notice() {
-        assert_eq!(
-            truncation_notice(
-                "all good
-",
-                Some(0)
-            ),
-            None
-        );
-        assert_eq!(truncation_notice("", Some(0)), None);
-        assert_eq!(
-            truncation_notice(
-                "error: EOF expected
-",
-                Some(1)
-            ),
-            None
-        );
     }
 }

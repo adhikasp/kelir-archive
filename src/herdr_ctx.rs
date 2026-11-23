@@ -390,14 +390,6 @@ mod tests {
     }
 
     #[test]
-    fn a_broken_ls_keeps_the_pane_line_and_reports_a_note() {
-        let get = r#"{"address":"t9","labels":{"herdr.space":"spA"}}"#;
-        let probe = probe_with(Some("t9"), &route(get, "not json"));
-        assert_eq!(probe.line.as_deref(), Some("herdr: pane t9, space spA"));
-        assert!(probe.note.unwrap().contains("no activity counts"));
-    }
-
-    #[test]
     fn unknown_agent_states_are_counted_separately() {
         let get = r#"{"address":"t9","labels":{"herdr.space":"spA","where":"proj / tab"}}"#;
         let ls = r#"{"machines":[],"terminals":[

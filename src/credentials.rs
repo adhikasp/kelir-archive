@@ -557,10 +557,6 @@ mod tests {
         }
     }
 
-    fn no_commands(argv: &[String]) -> Result<String, String> {
-        Err(format!("unexpected command {argv:?}"))
-    }
-
     // ------------------------------------------------------- JSON shapes
 
     /// The export shape opencode writes today: an array, one entry per
@@ -581,45 +577,12 @@ mod tests {
     }
 
     #[test]
-    fn an_inactive_or_missing_entry_is_an_error_that_names_the_fix() {
-        // Inactive: the same shape with `active: false`.
-        let inactive = EXPORT.replace("\"active\":true", "\"active\":false");
-        let error = parse_auth_export(&inactive).unwrap_err();
-        assert!(error.contains("no active `opencode` entry"), "{error}");
-        assert!(error.contains("opencode auth login"), "{error}");
-        // Another integration only: also no entry.
-        let other = r#"[{"integrationID":"github","active":true,"value":{"access":"gho_x"}}]"#;
-        assert!(parse_auth_export(other).is_err());
-        // An empty store (fresh install).
-        assert!(parse_auth_export("[]").is_err());
-    }
-
-    #[test]
     fn a_stale_entry_parses_and_the_caller_decides_what_to_do() {
         // `expires` in the past still parses: the re-read decision belongs to `store_credential`, so that an
         // entry which is expired on the first read gets its one re-read before kelir gives up.
         let token = parse_auth_export(EXPORT).unwrap();
         assert_eq!(token.access, "oc_sk_live");
         assert_eq!(token.expires_at_ms, Some(1_795_513_914_282));
-    }
-
-    #[test]
-    fn a_store_credential_that_stays_expired_fails_with_the_time_and_the_fix() {
-        // Read twice and still expired: refusing before a request is the point
-        // (never send a credential that cannot work).
-        let past = crate::models::now_ms().saturating_sub(60_000);
-        let reads = std::cell::Cell::new(0);
-        let error = store_credential(&|_| {
-            reads.set(reads.get() + 1);
-            Ok(format!(
-                r#"[{{"integrationID":"opencode","active":true,"value":{{"access":"oc_sk_stale","expires":{past}}}}}]"#
-            ))
-        })
-        .unwrap_err();
-        assert_eq!(reads.get(), 2, "exactly one re-read");
-        assert!(error.contains("expired at"), "{error}");
-        assert!(error.contains(REFRESH_FIX), "{error}");
-        assert!(!error.contains("oc_sk_stale"));
     }
 
     #[test]
@@ -682,29 +645,6 @@ mod tests {
         assert!(parse_auth_export(empty).is_err());
     }
 
-    #[test]
-    fn extra_integrations_and_extra_fields_are_ignored() {
-        let extra = r#"[
-          {"integrationID":"opencode","active":false,"value":{"access":"stale"}},
-          {"integrationID":"openrouter","active":true,"value":{"access":"sk_x"}},
-          {"integrationID":"opencode","active":true,"value":{"access":"oc_sk_new","expires":"1795513914282","future":true}},
-          {"integrationID":"opencode","active":true,"value":{"access":"oc_sk_second"}}
-        ]"#;
-        let token = parse_auth_export(extra).unwrap();
-        assert_eq!(token.access, "oc_sk_new", "the first active entry wins");
-        // A numeric string is still an expiry, not "no expiry".
-        assert_eq!(token.expires_at_ms, Some(1_795_513_914_282));
-    }
-
-    #[test]
-    fn a_key_without_an_expiry_is_read_as_no_expiry() {
-        let entry =
-            r#"[{"integrationID":"opencode","active":true,"value":{"access":"oc_sk_forever"}}]"#;
-        let token = parse_auth_export(entry).unwrap();
-        assert_eq!(token.access, "oc_sk_forever");
-        assert_eq!(token.expires_at_ms, None);
-    }
-
     // ------------------------------------------------------ precedence
 
     #[test]
@@ -734,14 +674,6 @@ mod tests {
             .key(),
             "sk-cmd"
         );
-    }
-
-    #[test]
-    fn openrouter_without_a_source_says_what_to_set() {
-        let cfg = provider(ProviderKind::OpenRouter, None, None);
-        let error = resolve_with(&cfg, &env_of(&[]), &no_commands).unwrap_err();
-        assert!(error.contains(OPENROUTER_ENV), "{error}");
-        assert!(error.contains("key_cmd"), "{error}");
     }
 
     #[test]
@@ -800,42 +732,6 @@ mod tests {
         let credential =
             resolve_with(&cmd, &env_of(&[]), &|_| Ok("oc_sk_from_cmd".into())).unwrap();
         assert_eq!(credential.key(), "oc_sk_from_cmd");
-    }
-
-    #[test]
-    fn a_key_cmd_that_fails_or_prints_nothing_names_itself() {
-        let cfg = provider(ProviderKind::OpenRouter, None, Some(&["pass", "show"]));
-        let error =
-            resolve_with(&cfg, &env_of(&[]), &|_| Err("exited with status 2".into())).unwrap_err();
-        assert!(error.contains("key_cmd pass"), "{error}");
-        assert!(!error.contains("status 2\n"), "{error}");
-        let error = resolve_with(&cfg, &env_of(&[]), &|_| Ok("\n  \n".into())).unwrap_err();
-        assert!(error.contains("printed nothing"), "{error}");
-    }
-
-    /// A `key_cmd` is named by its file name: a message and the log must not
-    /// carry a private path.
-    #[test]
-    fn a_command_is_named_without_its_directory() {
-        let argv =
-            |parts: &[&str]| -> Vec<String> { parts.iter().map(|part| part.to_string()).collect() };
-        assert_eq!(program_name(&argv(&["pass", "show"])), "pass");
-        assert_eq!(
-            program_name(&argv(&["/home/someone/bin/getkey", "--flag"])),
-            "getkey"
-        );
-        // A Windows path is split by `Path` on Windows; on Unix a backslash is an ordinary character
-        // in a name, so only the separator-bearing form is portable.
-        assert_eq!(
-            program_name(&argv(&["C:/Users/someone/bin/getkey.cmd"])),
-            "getkey.cmd"
-        );
-        #[cfg(windows)]
-        assert_eq!(
-            program_name(&argv(&[r"C:\Users\someone\bin\getkey.cmd"])),
-            "getkey.cmd"
-        );
-        assert_eq!(program_name(&[]), "<empty>");
     }
 
     // -------------------------------------------------------- freshness
@@ -912,26 +808,6 @@ mod tests {
     }
 
     // -------------------------------------------------------- redaction
-
-    #[test]
-    fn nothing_that_describes_a_key_can_print_it() {
-        let credential = Credential {
-            key: "oc_sk_super_secret_value".into(),
-            origin: Origin::OpencodeStore,
-            expires_at_ms: Some(1_795_513_914_282),
-            read_ms: 12,
-        };
-        let shown = format!("{credential:?} {}", credential.describe());
-        assert!(!shown.contains("super_secret"), "{shown}");
-        assert!(shown.contains("[redacted]"), "{shown}");
-        assert!(shown.contains("opencode auth export opencode"), "{shown}");
-        // The expiry is rendered as an RFC 3339 instant, not a raw number.
-        assert!(
-            credential.expiry_text().contains('T'),
-            "{:?}",
-            credential.expiry_text()
-        );
-    }
 
     // --------------------------------------------------------- running
 

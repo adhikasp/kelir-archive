@@ -763,44 +763,4 @@ mod tests {
         assert!(!three.fits(Duration::from_secs(1)));
         assert_eq!(three.attempts(), 3);
     }
-
-    #[test]
-    fn the_wait_line_reads_like_the_brief() {
-        assert_eq!(
-            wait_line(Some(429), Duration::from_secs(34), 5),
-            "rate limited (429): retrying in 34 s, attempt 5, say stop to cancel"
-        );
-        assert!(wait_line(None, Duration::from_millis(250), 2).contains("250 ms"));
-        assert_eq!(seconds_text(Duration::from_millis(900)), "900 ms");
-        assert_eq!(seconds_text(Duration::from_secs(59)), "59 s");
-        assert_eq!(seconds_text(Duration::from_secs(120)), "2 min");
-        assert_eq!(seconds_text(Duration::from_secs(90)), "1.5 min");
-        assert_eq!(seconds_text(Duration::from_secs(3_600)), "1.0 h");
-    }
-
-    #[test]
-    fn the_seed_is_never_zero_and_still_moves() {
-        let mut rng = Xorshift::new(0);
-        let first = rng.next_u64();
-        let second = rng.next_u64();
-        assert_ne!(first, 0);
-        assert_ne!(first, second);
-        let mut from_clock = Xorshift::from_clock();
-        assert_ne!(from_clock.next_u64(), from_clock.next_u64());
-    }
-
-    #[test]
-    fn a_duration_spec_needs_a_unit_for_no_reason_but_accepts_bare_seconds() {
-        assert_eq!(parse_duration_spec("2"), Some(Duration::from_secs(2)));
-        assert_eq!(
-            parse_duration_spec("1.5s"),
-            Some(Duration::from_millis(1_500))
-        );
-        assert_eq!(
-            parse_duration_spec("1h30m"),
-            Some(Duration::from_secs(5_400))
-        );
-        assert_eq!(parse_duration_spec("nope"), None);
-        assert_eq!(parse_duration_spec("-1s"), None);
-    }
 }

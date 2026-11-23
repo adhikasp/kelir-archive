@@ -462,3 +462,20 @@ pub(crate) async fn apply_tool_verdict(
         crate::gates::Verdict::Allow => Ok((input, None)),
     }
 }
+
+#[cfg(test)]
+mod turn_tests {
+    use super::*;
+
+    #[test]
+    fn turn_counters_are_scoped_to_the_turn() {
+        let mut gates = Gates::new();
+        gates.add_turn_tool_calls(3);
+        gates.set_turn_blocked(true);
+        assert_eq!(gates.turn_tool_calls(), 3);
+        assert!(gates.turn_blocked());
+        gates.reset_turn();
+        assert_eq!(gates.turn_tool_calls(), 0);
+        assert!(!gates.turn_blocked());
+    }
+}

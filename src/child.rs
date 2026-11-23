@@ -885,6 +885,19 @@ mod tests {
         assert_eq!(reaped.len(), 1);
         assert_eq!(reaped[0].outcome.as_deref(), Some("lost"));
         registry.admit(new("root", "c2")).unwrap();
+        // A child that crashed is reaped by liveness and frees its slot at once; a child whose
+        // starter has settled it keeps its grace period.
+        let mut registry = new_registry(caps);
+        let crashed = registry.admit(new("root", "c1")).unwrap();
+        registry.up(&crashed.child_id, 4242, Some(1));
+        assert!(
+            registry
+                .reap(&|entry| entry.pid == Some(4242), Duration::from_secs(60))
+                .is_empty(),
+            "a live process is never reaped"
+        );
+        assert_eq!(registry.reap(&|_| false, Duration::ZERO).len(), 1);
+        registry.admit(new("root", "c2")).unwrap();
     }
 
     #[test]

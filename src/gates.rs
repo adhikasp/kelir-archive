@@ -2087,6 +2087,16 @@ session_end = { command = "git push" }
     }
 
     #[test]
+    fn descriptions_name_environment_variables_but_never_their_values() {
+        let mut gate = def(Event::TurnEnd, "sh x.sh");
+        gate.env
+            .insert("SECRET_THING".into(), "hunter2-canary".into());
+        let text = serde_json::to_string(&describe(&[gate])).unwrap();
+        assert!(text.contains("SECRET_THING"));
+        assert!(!text.contains("hunter2-canary"), "{text}");
+    }
+
+    #[test]
     fn a_kelir_started_by_a_gate_runs_no_gates() {
         assert!(started_by_a_gate(Some("turn_end")));
         assert!(!started_by_a_gate(Some("  ")));

@@ -1315,6 +1315,25 @@ mod tests {
                 assert!(sidecar.contains("assis"), "{sidecar}");
             }
         }
+        // Every byte cut of a second line is torn; only the whole line parses.
+        for cut in 0..=whole.len() {
+            let path = dir.join(format!("events-cut-{cut}.jsonl"));
+            let bytes = format!("{good}\n{}", &whole[..cut]);
+            std::fs::write(&path, bytes).unwrap();
+            let read = read_events(&path).unwrap();
+            assert_eq!(
+                read.events.len(),
+                1 + usize::from(cut == whole.len()),
+                "cut {cut}"
+            );
+            assert_eq!(read.events[0].seq, 1);
+            if cut > 0 && cut < whole.len() {
+                assert!(
+                    read.torn_last.is_some() || read.bad_lines.len() == 1,
+                    "cut {cut}: {read:?}"
+                );
+            }
+        }
     }
 
     #[test]

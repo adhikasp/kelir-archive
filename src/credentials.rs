@@ -639,6 +639,16 @@ mod tests {
     }
 
     #[test]
+    fn nothing_that_describes_a_key_can_print_it() {
+        let credential = Credential::new("oc_sk_super_secret_value".into(), Origin::OpencodeStore);
+        let shown = format!("{credential:?} {}", credential.describe());
+        assert!(!shown.contains("super_secret"), "{shown}");
+        assert!(shown.contains("[redacted]"), "{shown}");
+        assert!(shown.contains("opencode auth export opencode"), "{shown}");
+        assert!(credential.expiry_text().contains("no expiry"));
+    }
+
+    #[test]
     fn credential_precedence_never_leaks_the_key_in_its_origin() {
         let cfg = provider(ProviderKind::OpenRouter, None, Some(&["pass", "show"]));
         let credential = resolve_with(&cfg, &env_of(&[("OPENROUTER_API_KEY", "sk-env")]), &|_| {

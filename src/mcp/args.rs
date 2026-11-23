@@ -511,4 +511,50 @@ mod tests {
                 .contains("not valid")
         );
     }
+
+    #[test]
+    fn schema_validation_accepts_unknown_shapes_and_reports_paths() {
+        // A server may publish a schema shape we do not interpret: accept the value rather than
+        // refuse a valid tool call.
+        assert!(validate(&Value::Null, &json!({"anything": 1})).is_ok());
+        assert!(validate(&json!({}), &json!({"anything": 1})).is_ok());
+        assert!(validate(&json!({"type": ["string", "null"]}), &json!(null)).is_ok());
+        let schema = json!({"anyOf": [{"type": "string"}, {"type": "null"}]});
+        assert!(validate(&schema, &json!("x")).is_ok());
+        assert!(validate(&schema, &json!(null)).is_ok());
+        assert!(validate(&schema, &json!(3)).unwrap_err().contains("anyOf"));
+        let schema = json!({
+            "type": "object", "required": ["text"], "additionalProperties": false,
+            "properties": {
+                "text": {"type": "string"},
+                "n": {"type": "integer", "minimum": 1, "maximum": 5},
+                "mode": {"enum": ["a", "b"]},
+                "tags": {"type": "array", "items": {"type": "string"}}
+            }
+        });
+        let error = validate(
+            &schema,
+            &json!({"n": "two", "mode": "c", "tags": ["x", 3], "bogus": 1}),
+        )
+        .unwrap_err();
+        for needle in [
+            "missing required `text`",
+            "`n`: expected integer, got string",
+            "`mode`: \"c\" is not one of \"a\", \"b\"",
+            "`tags[1]`: expected string, got integer",
+            "unknown argument `bogus` (known:",
+        ] {
+            assert!(error.contains(needle), "{needle}\n{error}");
+        }
+        assert!(
+            validate(&schema, &json!({"text": "x", "n": 0}))
+                .unwrap_err()
+                .contains("below the minimum")
+        );
+        assert!(
+            validate(&schema, &json!({"text": "x", "n": 9}))
+                .unwrap_err()
+                .contains("above the maximum")
+        );
+    }
 }

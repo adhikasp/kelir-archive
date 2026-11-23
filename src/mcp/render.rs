@@ -267,4 +267,20 @@ mod tests {
         assert_eq!(serde_json::from_str::<Value>(&out.stdout).unwrap(), result);
         assert_eq!(out.exit_code(), EXIT_TOOL_ERROR);
     }
+
+    #[test]
+    fn base64_decodes_both_alphabets_and_rejects_bad_payloads() {
+        assert_eq!(base64_decode("aGVsbG8=").unwrap(), b"hello");
+        assert_eq!(base64_decode("aGVs\nbG8").unwrap(), b"hello");
+        assert_eq!(base64_decode("+/8=").unwrap(), [0xfb, 0xff]);
+        assert_eq!(base64_decode("-_8=").unwrap(), [0xfb, 0xff]);
+        assert_eq!(base64_decode("").unwrap(), b"");
+        assert!(base64_decode("a$b").is_none());
+        // Bad image data is a note on stderr, not a saved file or a failed call.
+        let result = json!({"content": [{"type": "image", "mimeType": "image/png", "data": "$$"}]});
+        let out = render(&result, &dir("bad"), false);
+        assert!(out.saved.is_empty());
+        assert!(out.stderr.contains("not valid base64"), "{}", out.stderr);
+        assert_eq!(out.exit_code(), EXIT_OK);
+    }
 }

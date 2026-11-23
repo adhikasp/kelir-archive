@@ -243,5 +243,44 @@ mod tests {
         assert!(resolve_session_in(&base, " ").is_err());
         let empty = temp_sessions("resume-empty", &[]);
         assert!(resolve_session_in(&empty, "latest").is_err());
+
+        // Exact ids win over a prefix; a prefix resolves newest first; `latest` takes only the
+        // newest session; an unknown spec is an error.
+        let order = temp_sessions("order", &["ses_01a", "ses_03c", "ses_02b"]);
+        assert_eq!(
+            sessions_newest_first_in(&order),
+            vec![
+                "ses_03c".to_string(),
+                "ses_02b".to_string(),
+                "ses_01a".to_string()
+            ]
+        );
+        assert_eq!(
+            session_candidates_in(&order, "ses_01a").unwrap(),
+            vec!["ses_01a".to_string()]
+        );
+        let prefix = temp_sessions("prefix", &["ses_aaa1", "ses_aaa2", "ses_bbb"]);
+        assert_eq!(
+            session_candidates_in(&prefix, "ses_aaa").unwrap(),
+            vec!["ses_aaa2".to_string(), "ses_aaa1".to_string()]
+        );
+        assert_eq!(
+            session_candidates_in(&order, "latest").unwrap(),
+            vec!["ses_03c".to_string()]
+        );
+        for bad in ["ses_zzz", "  "] {
+            assert!(
+                session_candidates_in(&order, bad).is_err(),
+                "{bad} should not resolve"
+            );
+        }
+        // Every session's files stay under the sessions tree.
+        assert!(
+            session_dir("ses_test").ends_with("sessions/ses_test")
+                || session_dir("ses_test").ends_with("sessions\\ses_test")
+        );
+        let session = Path::new("state").join("sessions").join("ses_1");
+        assert_eq!(calls_dir(&session), session.join("calls"));
+        assert_eq!(call_dir(&session, "12-3-2"), session.join("calls/12-3-2"));
     }
 }

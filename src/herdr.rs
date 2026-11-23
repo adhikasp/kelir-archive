@@ -147,6 +147,24 @@ mod tests {
     /// `blocked` is the pause word: this Herdr accepts it and drops `paused`, so a paused turn's
     /// pane is visibly waiting instead of looking like one that never started.
     #[test]
+    fn title_record_is_bounded_and_cannot_inject_a_second_osc() {
+        assert_eq!(
+            title_record("Fix the input box"),
+            "\u{1b}]0;Fix the input box\u{1b}\\"
+        );
+        // A crafted first prompt must not escape the OSC string: stripped ESC means no second OSC.
+        let record = title_record("ok\u{1b}]0;evil\u{1b}\\ tail");
+        assert_eq!(record, "\u{1b}]0;ok]0;evil\\ tail\u{1b}\\");
+        assert_eq!(record.matches("\u{1b}]").count(), 1);
+        assert_eq!(record.matches(ST).count(), 1);
+        let payload = title_record(&"x".repeat(200))
+            .trim_start_matches("\u{1b}]0;")
+            .trim_end_matches(ST)
+            .len();
+        assert_eq!(payload, 80);
+    }
+
+    #[test]
     fn a_paused_turn_reports_blocked_because_herdr_drops_paused() {
         let sink = Sink::default();
         let mut herdr = Herdr::with_writer(false, sink.clone());

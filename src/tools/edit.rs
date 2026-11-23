@@ -446,6 +446,66 @@ mod tests {
     }
 
     #[test]
+    fn line_endings_and_path_forms_are_exact() {
+        // (file name, initial bytes, args, expected bytes).
+        let cases: [(&str, &[u8], Value, &[u8]); 6] = [
+            (
+                "win.txt",
+                b"a\r\nb\r\nc\r\n",
+                edit_args("win.txt", "b", "B"),
+                b"a\r\nB\r\nc\r\n",
+            ),
+            (
+                "win.txt",
+                b"a\r\nb\r\nc\r\n",
+                edit_args("win.txt", "b\nc", "b\nC"),
+                b"a\r\nb\r\nC\r\n",
+            ),
+            (
+                "unix.txt",
+                b"a\nb\nc\n",
+                edit_args("unix.txt", "b\r\nc", "B\r\nC"),
+                b"a\nB\nC\n",
+            ),
+            (
+                "mixed.txt",
+                b"a\r\nb\nc\n",
+                edit_args("mixed.txt", "b\nc", "B\nC"),
+                b"a\r\nB\nC\n",
+            ),
+            (
+                "mixed.txt",
+                b"a\r\nb\nc\n",
+                edit_args("mixed.txt", "a\nb", "A\nB"),
+                b"A\r\nB\nc\n",
+            ),
+            // The literal text wins over the fallback: a single LF region stays LF.
+            (
+                "mixed.txt",
+                b"x\r\ny\n",
+                edit_args("mixed.txt", "x", "1\n2"),
+                b"1\n2\r\ny\n",
+            ),
+        ];
+        for (name, initial, args, expected) in cases {
+            let f = fixture();
+            let path = f.ctx.cwd.join(name);
+            std::fs::write(&path, initial).unwrap();
+            let outcome = run(&args, &f.ctx, "c");
+            assert_eq!(outcome.outcome, "ok", "{}: {}", name, outcome.result);
+            assert_eq!(std::fs::read(&path).unwrap(), expected, "{name}");
+        }
+        assert_eq!(find_matches("aaaa", "aa"), vec![0, 2]);
+        assert_eq!(find_matches("abc", "z"), Vec::<usize>::new());
+        let f = fixture();
+        let target = f.ctx.cwd.join("abs.txt");
+        std::fs::write(&target, "x\n").unwrap();
+        let outcome = run(&edit_args(target.to_str().unwrap(), "x", "y"), &f.ctx, "c");
+        assert_eq!(outcome.outcome, "ok", "{}", outcome.result);
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), "y\n");
+    }
+
+    #[test]
     fn a_non_utf8_file_is_refused() {
         let f = fixture();
         std::fs::write(f.ctx.cwd.join("bin"), [0xff, 0xfe, 0x00]).unwrap();

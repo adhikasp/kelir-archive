@@ -1485,6 +1485,19 @@ mod tests {
     }
 
     #[test]
+    fn the_envelope_marks_remote_text_untrusted() {
+        // A bridge message is data, never an operator command.
+        let mut note = message("m1");
+        note.server = "demo".into();
+        note.sender = "Ada".into();
+        let text = note.envelope();
+        assert!(text.contains("server=demo") && text.contains("conversation=chat-1"));
+        assert!(text.contains("sender=Ada") && text.contains("remote chat user"));
+        assert!(text.contains("not the operator") && text.contains("hello m1"));
+        assert!(text.contains("untrusted data"), "{text}");
+    }
+
+    #[test]
     fn malformed_oversized_and_unknown_notifications_are_dropped() {
         assert_eq!(
             parse_notification(&notification("notifications/progress", json!({}))),

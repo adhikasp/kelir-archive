@@ -571,6 +571,22 @@ mod tests {
     }
 
     #[test]
+    fn a_token_is_256_bits_of_hex_and_no_two_are_alike() {
+        let mut seen = std::collections::HashSet::new();
+        for _ in 0..500 {
+            let token = new_token();
+            assert_eq!(token.len(), TOKEN_BYTES * 2, "{token}");
+            assert!(
+                token
+                    .chars()
+                    .all(|ch| ch.is_ascii_hexdigit() && !ch.is_ascii_uppercase()),
+                "{token}"
+            );
+            assert!(seen.insert(token), "a token repeated");
+        }
+    }
+
+    #[test]
     fn a_job_id_is_one_plain_path_component() {
         for good in [
             "bg_01j8",

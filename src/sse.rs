@@ -110,10 +110,13 @@ mod tests {
     fn several_events_in_one_chunk() {
         let mut p = SseParser::new();
         p.push(b"data: a\n\ndata: b\n\ndata: [DONE]\n\n");
+        p.push(b"event: delta\r\ndata: x\r\n\r\n");
         let events = collect(&mut p);
-        assert_eq!(events.len(), 3);
+        assert_eq!(events.len(), 4);
         assert_eq!(events[1].data, "b");
         assert_eq!(events[2].data, "[DONE]");
+        assert_eq!(events[3].event.as_deref(), Some("delta"));
+        assert_eq!(events[3].data, "x");
     }
 
     #[test]

@@ -81,3 +81,58 @@ pub fn publish_new(path: &Path, bytes: &[u8]) -> io::Result<Published> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn dir() -> std::path::PathBuf {
+        let path = std::env::temp_dir().join(format!("kelir-atomic-{}", ulid::Ulid::generate()));
+        std::fs::create_dir_all(&path).unwrap();
+        path
+    }
+
+    #[test]
+    fn atomic_writes_and_create_once_never_replace_or_race() {
+        let temp = dir();
+        let path = temp.join("f");
+        write_atomic(&path, b"one").unwrap();
+        write_atomic(&path, b"two").unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"two");
+        assert_eq!(
+            std::fs::read_dir(&temp).unwrap().count(),
+            1,
+            "temp file left"
+        );
+
+        let temp = dir();
+        let path = temp.join("f");
+        assert_eq!(publish_new(&path, b"one").unwrap(), Published::Created);
+        assert_eq!(publish_new(&path, b"two").unwrap(), Published::Exists);
+        assert_eq!(std::fs::read(&path).unwrap(), b"one");
+        let names: Vec<_> = std::fs::read_dir(&temp)
+            .unwrap()
+            .flatten()
+            .map(|entry| entry.file_name())
+            .collect();
+        assert_eq!(names.len(), 1, "{names:?}");
+
+        let temp = dir();
+        let path = std::sync::Arc::new(temp.join("lock"));
+        let handles: Vec<_> = (0..8)
+            .map(|n| {
+                let path = path.clone();
+                std::thread::spawn(move || {
+                    publish_new(&path, format!("owner {n}").as_bytes()).unwrap()
+                })
+            })
+            .collect();
+        let won = handles
+            .into_iter()
+            .map(|handle| handle.join().unwrap())
+            .filter(|outcome| *outcome == Published::Created)
+            .count();
+        assert_eq!(won, 1, "exactly one create-or-fail winner");
+        let _ = std::fs::remove_dir_all(&temp);
+    }
+}

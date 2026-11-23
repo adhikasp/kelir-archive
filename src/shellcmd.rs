@@ -540,6 +540,23 @@ mod tests {
             }
             other => panic!("expected a script, got {other:?}"),
         }
+        // A POSIX script never gets CRLF: a CR in a heredoc terminator breaks the command.
+        let unix = temp("n10-unix");
+        match decide(cmd, &bash(), &unix, "", true).unwrap() {
+            ShellInput::Script { path, .. } => {
+                let body = std::fs::read(&path).unwrap();
+                assert!(!body.windows(2).any(|pair| pair == b"\r\n"));
+            }
+            other => panic!("expected a script, got {other:?}"),
+        }
+        // A lone CR inside a payload is data and survives the Unix route byte for byte.
+        let lone = "printf 'a\rb' > cr.txt\n".to_string();
+        match decide(&lone, &bash(), &temp("n10-cr"), "", true).unwrap() {
+            ShellInput::Script { path, .. } => {
+                assert_eq!(std::fs::read_to_string(&path).unwrap(), lone);
+            }
+            other => panic!("expected a script, got {other:?}"),
+        }
     }
 
     #[test]

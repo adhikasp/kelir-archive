@@ -350,6 +350,26 @@ mod m11_tests {
     use super::*;
 
     #[test]
+    fn terminal_records_have_exact_bytes_and_sanitise_controls() {
+        assert_eq!(osc9("hello"), "\u{1b}]9;hello\u{7}");
+        assert_eq!(osc777("hello"), "\u{1b}]777;notify;hello\u{7}");
+        let mut cfg = Config::default();
+        assert_eq!(terminal_record(&cfg, "x"), None, "disabled by default");
+        cfg.terminal = true;
+        assert_eq!(
+            terminal_record(&cfg, "a\u{1b}]9;evil"),
+            Some(osc9("a ]9;evil")),
+            "a hook must not inject a second escape sequence"
+        );
+        cfg.terminal_kind = "osc777".into();
+        assert_eq!(terminal_record(&cfg, "x"), Some(osc777("x")));
+        assert_eq!(
+            terminal_record(&cfg, "a\u{1b}b"),
+            Some("\u{1b}]777;notify;a b\u{7}".to_string())
+        );
+    }
+
+    #[test]
     fn rate_limit_passes_first_then_blocks_until_the_window_closes() {
         let now = Instant::now();
         let limit = Duration::from_secs(10);

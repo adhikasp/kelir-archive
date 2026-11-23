@@ -1029,6 +1029,15 @@ extra_headers = { "x-extra" = "yes" }
             // No tailored "this was removed" message: a dead key gets the
             // ordinary unknown-key treatment.
         }
+        // A literal key is refused too: it goes stale, shadows a live store and puts a secret
+        // in a file that gets copied.
+        let error = load(Some(&temp_config(
+            "key = \"sk-literal-not-used\"\n[providers.openrouter]\nkey = \"sk-also-not-used\"\n",
+        )))
+        .unwrap_err()
+        .to_string();
+        assert!(error.contains("unknown field"), "{error}");
+        assert!(!error.contains("literal"), "{error}");
     }
 
     #[test]

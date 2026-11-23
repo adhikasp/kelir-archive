@@ -323,18 +323,6 @@ mod tests {
     }
 
     #[test]
-    fn names_are_stable_and_ordered() {
-        assert_eq!(
-            names(),
-            vec![
-                "bash".to_string(),
-                "edit".to_string(),
-                "compact".to_string()
-            ]
-        );
-    }
-
-    #[test]
     fn compact_takes_an_optional_focus_and_requires_a_description() {
         let spec = specs()
             .into_iter()

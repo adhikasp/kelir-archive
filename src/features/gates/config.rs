@@ -581,6 +581,7 @@ mod tests {
     use super::*;
     use crate::features::gates::*;
     use crate::sys::runner::allowed_env;
+    use serde_json::json;
 
     fn def(event: Event, command: &str) -> GateDef {
         GateDef {

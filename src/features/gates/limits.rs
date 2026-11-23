@@ -335,6 +335,9 @@ pub fn started_by_a_gate(marker: Option<&str>) -> bool {
 mod tests {
     use super::*;
     use crate::features::gates::*;
+    use std::collections::BTreeMap;
+    use std::path::{Path, PathBuf};
+    use std::time::Duration;
 
     fn def(event: Event, command: &str) -> GateDef {
         GateDef {

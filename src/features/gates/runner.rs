@@ -426,6 +426,9 @@ pub fn describe(defs: &[GateDef]) -> Vec<Value> {
 mod tests {
     use super::*;
     use crate::features::gates::*;
+    use std::collections::BTreeMap;
+    use std::path::{Path, PathBuf};
+    use std::time::Duration;
     static SERIAL: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
     struct Quiet(

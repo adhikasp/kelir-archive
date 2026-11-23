@@ -336,7 +336,7 @@ mod tests {
     use super::*;
     use crate::features::gates::*;
     use std::collections::BTreeMap;
-    use std::path::{Path, PathBuf};
+    use std::path::Path;
     use std::time::Duration;
 
     fn def(event: Event, command: &str) -> GateDef {
@@ -352,6 +352,7 @@ mod tests {
         }
     }
 
+    #[allow(dead_code)]
     fn runner(dir: &Path, defs: Vec<GateDef>) -> Runner {
         std::fs::create_dir_all(dir).unwrap();
         Runner::new(

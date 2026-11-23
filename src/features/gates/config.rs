@@ -579,7 +579,6 @@ pub fn python() -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::features::gates::*;
     use crate::sys::runner::allowed_env;
     use serde_json::json;
 
@@ -596,6 +595,7 @@ mod tests {
         }
     }
 
+    #[allow(dead_code)]
     fn runner(dir: &Path, defs: Vec<GateDef>) -> Runner {
         std::fs::create_dir_all(dir).unwrap();
         Runner::new(

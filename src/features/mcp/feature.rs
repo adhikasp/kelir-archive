@@ -21,7 +21,7 @@ struct McpPending {
 
 /// The core operations the MCP feature needs. `Session` implements this; the feature
 /// cannot see the writer or the rest of the loop.
-pub(crate) trait McpCore {
+pub trait McpCore {
     fn record(&mut self, body: EventBody) -> Result<crate::log::event::LogEvent, String>;
     fn sync(&mut self);
     fn disabled(&self) -> &std::collections::BTreeSet<String>;
@@ -32,8 +32,8 @@ pub(crate) trait McpCore {
 }
 
 /// The MCP feature's own state, moved out of `Session`.
-pub(crate) struct Mcp {
-    pub(crate) broker: crate::features::mcp::broker::Broker,
+pub struct Mcp {
+    pub broker: crate::features::mcp::broker::Broker,
     pending: HashMap<String, McpPending>,
     /// Channel messages that arrived while a tool batch was settling; the next boundary
     /// writes them, so a call's results stay contiguous.
@@ -41,7 +41,7 @@ pub(crate) struct Mcp {
 }
 
 impl Mcp {
-    pub(crate) fn new(broker: crate::features::mcp::broker::Broker) -> Self {
+    pub fn new(broker: crate::features::mcp::broker::Broker) -> Self {
         Self {
             broker,
             pending: HashMap::new(),
@@ -49,12 +49,12 @@ impl Mcp {
         }
     }
 
-    pub(crate) fn attach(&mut self, tx: mpsc::UnboundedSender<Incoming>) {
+    pub fn attach(&mut self, tx: mpsc::UnboundedSender<Incoming>) {
         self.broker.attach(tx);
     }
 
     /// Route a `kelir mcp` verb: internal settle/notify, or a client call.
-    pub(crate) fn verb<C: McpCore>(
+    pub fn verb<C: McpCore>(
         &mut self,
         core: &mut C,
         request: Request,
@@ -289,7 +289,7 @@ impl Mcp {
     }
 
     /// Write queued channel messages through the core's single writer.
-    pub(crate) fn flush<C: McpCore>(&mut self, core: &mut C) {
+    pub fn flush<C: McpCore>(&mut self, core: &mut C) {
         if self.channel_queue.is_empty() {
             return;
         }
@@ -304,11 +304,11 @@ impl Mcp {
         core.sync();
     }
 
-    pub(crate) async fn shutdown(&self) {
+    pub async fn shutdown(&self) {
         self.broker.shutdown().await;
     }
 
-    pub(crate) fn servers(&self) -> Value {
+    pub fn servers(&self) -> Value {
         self.broker.servers()
     }
 }

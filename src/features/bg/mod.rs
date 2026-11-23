@@ -18,13 +18,11 @@ pub use text::*;
 
 #[cfg(test)]
 mod tests {
-    use super::cli::{CancelMarker, CancelOut};
+    use super::cli::CancelMarker;
     use super::status::pid_identity;
     use super::*;
     use crate::util::path_string;
-    use serde_json::json;
-    use std::collections::BTreeMap;
-    use std::path::{Path, PathBuf};
+    use std::path::PathBuf;
     use std::time::Duration;
 
     fn temp_dir(name: &str) -> PathBuf {

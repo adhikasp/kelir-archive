@@ -4,11 +4,11 @@
 //! return the same types in process).
 //! Opinions ("verify before you claim", "check the note you edited") live in gates, never in the
 
-mod config;
-mod decision;
+pub mod config;
+pub mod decision;
 pub mod feature;
-mod limits;
-mod runner;
+pub mod limits;
+pub mod runner;
 
 pub mod builtin;
 

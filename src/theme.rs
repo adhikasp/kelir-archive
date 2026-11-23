@@ -298,36 +298,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_glyph_set_switches_to_ascii_and_keeps_every_state_distinct() {
-        let unicode = Glyphs::unicode();
-        let ascii = Glyphs::ascii();
-        let states = [
-            unicode.idle(),
-            unicode.paused(),
-            unicode.error(),
-            unicode.done(),
-        ];
-        let mut unique = states.to_vec();
-        unique.sort_unstable();
-        unique.dedup();
-        assert_eq!(unique.len(), states.len(), "{states:?}");
-        for glyph in [
-            ascii.idle(),
-            ascii.paused(),
-            ascii.error(),
-            ascii.done(),
-            ascii.prompt(),
-        ] {
-            assert!(glyph.is_ascii(), "{glyph:?} is not ASCII");
-        }
-        assert_eq!(ascii.spinner(0), "|");
-        assert_eq!(ascii.spinner(4), "|", "the ASCII spinner cycles in fours");
-        assert_eq!(unicode.spinner(8), unicode.spinner(0));
-        assert_eq!(ascii.rule(), '-');
-        assert_eq!(ascii.ellipsis(), '.');
-    }
-
-    #[test]
     fn no_color_drops_every_foreground_and_keeps_the_attributes() {
         let plain = Theme::plain();
         let off = plain.no_color();

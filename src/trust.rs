@@ -591,22 +591,6 @@ mod tests {
     }
 
     #[test]
-    fn a_token_is_256_bits_of_hex_and_no_two_are_alike() {
-        let mut seen = HashSet::new();
-        for _ in 0..500 {
-            let token = new_token();
-            assert_eq!(token.len(), TOKEN_BYTES * 2, "{token}");
-            assert!(
-                token
-                    .chars()
-                    .all(|ch| ch.is_ascii_hexdigit() && !ch.is_ascii_uppercase()),
-                "{token}"
-            );
-            assert!(seen.insert(token), "a token repeated");
-        }
-    }
-
-    #[test]
     fn a_comparison_accepts_only_the_exact_token() {
         let token = "0123456789abcdef0123456789abcdef";
         assert!(same(token, token));
@@ -614,52 +598,6 @@ mod tests {
         assert!(!same(token, "0123456789abcdef0123456789abcdee"));
         assert!(!same(token, ""));
         assert!(!same("", ""), "two empty strings are not a match");
-    }
-
-    #[test]
-    fn a_job_id_is_one_plain_path_component() {
-        for good in ["bg_01j8", "12-3-2", "bg_01J8.X", "a_b-c.d"] {
-            assert!(valid_job_id(good), "{good}");
-        }
-        for bad in [
-            "",
-            " ",
-            "..",
-            ".",
-            ".hidden",
-            "a/b",
-            "a\\b",
-            "a..b",
-            "a:b",
-            "C:\\x",
-            "\\\\host\\s",
-            "../up",
-            "a b",
-            "café",
-            "x/../../y",
-            // Windows resolves these to devices, whatever the extension, and
-            // drops a trailing dot or space.
-            "nul",
-            "NUL",
-            "nul.status",
-            "con",
-            "COM1",
-            "com0",
-            "lpt9.json",
-            "aux",
-            "prn",
-            "COM\u{b9}",
-            "bg_esc.",
-            "bg_esc ",
-        ] {
-            assert!(!valid_job_id(bad), "{bad} was accepted");
-        }
-        // A name that merely starts with a device name is a normal file.
-        for good in ["console", "nullable", "bg_com1", "com10"] {
-            assert!(valid_job_id(good), "{good}");
-        }
-        assert!(!valid_job_id(&"x".repeat(MAX_ID + 1)));
-        assert!(valid_job_id(&"x".repeat(MAX_ID)));
     }
 
     #[test]

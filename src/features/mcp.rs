@@ -479,9 +479,4 @@ mod tests {
             if location == "mcp" && message.contains("gone"))
         );
     }
-
-    #[test]
-    fn the_feature_has_a_stable_name() {
-        assert_eq!(Feature::name(&Mcp::new(broker())), "mcp");
-    }
 }

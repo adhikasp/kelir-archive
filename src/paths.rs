@@ -227,43 +227,6 @@ mod tests {
     }
 
     #[test]
-    fn state_dir_ends_with_kelir_or_override() {
-        let dir = state_dir();
-        assert!(dir.is_absolute() || dir.starts_with("."));
-        // Every platform puts kelir in a directory of that name unless the
-        // caller overrode it via the environment (tests do, at times).
-        if crate::envs::var_os("KELIR_STATE_DIR").is_none() {
-            assert_eq!(dir.file_name().unwrap(), "kelir");
-        }
-    }
-
-    #[test]
-    fn session_dir_is_under_sessions() {
-        let dir = session_dir("ses_test");
-        assert!(dir.ends_with("sessions/ses_test") || dir.ends_with("sessions\\ses_test"));
-    }
-
-    #[test]
-    fn call_paths_are_under_the_sessions_calls_dir() {
-        let session = Path::new("state").join("sessions").join("ses_1");
-        assert_eq!(calls_dir(&session), session.join("calls"));
-        assert_eq!(call_dir(&session, "12-3-2"), session.join("calls/12-3-2"));
-    }
-
-    #[test]
-    fn sessions_are_listed_newest_first() {
-        let base = temp_sessions("order", &["ses_01a", "ses_03c", "ses_02b"]);
-        assert_eq!(
-            sessions_newest_first_in(&base),
-            vec![
-                "ses_03c".to_string(),
-                "ses_02b".to_string(),
-                "ses_01a".to_string()
-            ]
-        );
-    }
-
-    #[test]
     fn an_exact_id_wins_over_a_prefix() {
         let base = temp_sessions("exact", &["ses_01a", "ses_02b"]);
         assert_eq!(

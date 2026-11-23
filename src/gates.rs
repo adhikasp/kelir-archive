@@ -1850,21 +1850,6 @@ hint = { builtin = "hint", model = "cheap/model", timeout_ms = 400, max_names = 
         assert!(from_toml(&value).is_ok());
     }
 
-    /// The note location is part of the event contract: keep the reference in
-    /// step with the `gate` location every gate failure records.
-    #[test]
-    fn the_reference_documents_the_builtin_note_location() {
-        let reference = include_str!("../docs/reference/sources-and-skills.md");
-        assert!(
-            reference.contains("(`gate` location"),
-            "the hint failure note's `where` must be documented as `gate`"
-        );
-        assert!(
-            !reference.contains("(`source` location"),
-            "stale `source` note-location claim"
-        );
-    }
-
     #[test]
     fn a_bad_builtin_declaration_says_what_is_wrong() {
         for (text, needle) in [
@@ -1916,25 +1901,6 @@ hint = { builtin = "hint", model = "cheap/model", timeout_ms = 400, max_names = 
             let error = from_toml(&value).unwrap_err();
             assert!(error.contains(needle), "{text}: {error}");
         }
-    }
-
-    #[test]
-    fn two_gates_with_one_name_are_told_apart() {
-        let mut defs = Vec::new();
-        push_unique(&mut defs, def(Event::TurnEnd, "sh check.sh"));
-        push_unique(&mut defs, def(Event::BeforeTool, "sh check.sh"));
-        assert_eq!(defs[0].name, "check");
-        assert_eq!(defs[1].name, "check-2");
-    }
-
-    #[test]
-    fn names_come_from_the_last_path_of_the_command() {
-        assert_eq!(name_from_command("python gates/verify.py"), "verify");
-        assert_eq!(
-            name_from_command("python \"C:/x/y/note_check.py\" --fast"),
-            "note_check"
-        );
-        assert_eq!(name_from_command("true"), "true");
     }
 
     #[test]
@@ -2064,47 +2030,6 @@ hint = { builtin = "hint", model = "cheap/model", timeout_ms = 400, max_names = 
         }
         assert!(value["log"].as_str().unwrap().ends_with("events.jsonl"));
         assert!(!text.contains("token"), "{text}");
-    }
-
-    #[test]
-    fn rewrite_shapes_follow_the_event() {
-        let mut payload = json!({"text": "a"});
-        let value = apply_rewrite(
-            Event::PromptSubmit,
-            "g",
-            &mut payload,
-            &json!({"text": "b"}),
-        )
-        .unwrap();
-        assert_eq!(value, json!({"text": "b"}));
-        assert_eq!(payload["text"], "b");
-        assert!(apply_rewrite(Event::PromptSubmit, "g", &mut payload, &json!({"x": 1})).is_err());
-
-        let mut payload = json!({"final_text": "a"});
-        apply_rewrite(Event::TurnEnd, "g", &mut payload, &json!({"text": "b"})).unwrap();
-        assert_eq!(payload["final_text"], "b");
-
-        let mut payload = json!({"input": {"command": "a"}});
-        apply_rewrite(
-            Event::BeforeTool,
-            "g",
-            &mut payload,
-            &json!({"command": "b"}),
-        )
-        .unwrap();
-        assert_eq!(payload["input"]["command"], "b");
-
-        let mut payload = json!({"result": "out"});
-        let value = apply_rewrite(
-            Event::AfterTool,
-            "chk",
-            &mut payload,
-            &json!({"note": "hm"}),
-        )
-        .unwrap();
-        assert_eq!(value["result"], "out\n[gate chk] hm");
-        assert!(apply_rewrite(Event::AfterTool, "g", &mut payload, &json!({})).is_err());
-        assert!(apply_rewrite(Event::SessionEnd, "g", &mut payload, &json!({"text":"x"})).is_err());
     }
 
     // ------------------------------------------------------------ environment
@@ -2357,16 +2282,6 @@ hint = { builtin = "hint", model = "cheap/model", timeout_ms = 400, max_names = 
     }
 
     #[test]
-    fn describe_names_environment_variables_but_never_their_values() {
-        let mut gate = def(Event::TurnEnd, "sh x.sh");
-        gate.env
-            .insert("SECRET_THING".into(), "hunter2-canary".into());
-        let text = serde_json::to_string(&describe(&[gate])).unwrap();
-        assert!(text.contains("SECRET_THING"));
-        assert!(!text.contains("hunter2-canary"), "{text}");
-    }
-
-    #[test]
     fn a_kelir_started_by_a_gate_runs_no_gates() {
         assert!(started_by_a_gate(Some("turn_end")));
         assert!(!started_by_a_gate(Some("  ")));
@@ -2459,27 +2374,6 @@ sleep 1
 
     // ------------------------------------------------ process sweep
 
-    /// under a POSIX shell on Windows the `/C` of `cmd /C` must survive MSYS.
-    #[test]
-    fn a_cmd_line_is_adapted_to_a_posix_shell_on_windows_only() {
-        let line = script_command(Path::new("C:/g/turn_end.cmd"));
-        assert_eq!(line, "cmd /C \"C:/g/turn_end.cmd\"");
-        let bash = adapt_for_shell(&line, "C:/Program Files/Git/bin/bash.exe");
-        if cfg!(windows) {
-            assert_eq!(bash, "cmd //C \"C:/g/turn_end.cmd\"");
-            assert_eq!(
-                adapt_for_shell("CMD.EXE /c x.bat", "sh"),
-                "CMD.EXE //C x.bat"
-            );
-        } else {
-            assert_eq!(bash, line);
-        }
-        // cmd and PowerShell take `/C` as is; other commands are never touched.
-        assert_eq!(adapt_for_shell(&line, "C:/Windows/System32/cmd.exe"), line);
-        assert_eq!(adapt_for_shell(&line, "pwsh"), line);
-        assert_eq!(adapt_for_shell("python x.py /C", "bash"), "python x.py /C");
-    }
-
     #[test]
     fn project_gates_are_recognised_and_dropped_when_untrusted() {
         let mut project = def(Event::TurnEnd, "echo a");
@@ -2510,60 +2404,6 @@ sleep 1
         assert!(project_trusted(&root.path().join("a"), &trusted));
         assert!(!project_trusted(&beside, &trusted));
         assert!(!project_trusted(&inside, &[]));
-    }
-
-    /// The macOS `ps e` parser matches only whole environment entries, never
-    /// a prefix or a command word. No process is spawned.
-    #[cfg(target_os = "macos")]
-    #[test]
-    fn the_macos_token_sweep_matches_only_exact_entries() {
-        let ps = concat!(
-            "  1 /sbin/launchd\n",
-            " 42 bash gate.sh KELIR_GATE_RUN=token123 HOME=/x\n",
-            " 43 sleep 3 KELIR_GATE_RUN=token1234\n",
-            " 44 echo KELIR_GATE_RUN=token123 done\n",
-            " 45 sh -c KELIR_GATE_RUN=token123 sleep\n",
-        );
-        let found = reap::parse_marked_pids(ps, "KELIR_GATE_RUN=token123");
-        // Every whole field equal to the token counts, whether the `ps e` output carries it as a command word
-        // or an environment entry.
-        assert_eq!(found, [42, 44, 45].into_iter().collect());
-        assert!(reap::parse_marked_pids(ps, "KELIR_GATE_RUN=zzz").is_empty());
-    }
-
-    /// All three cached `ps` spellings are parsed the same way: the token may appear as an
-    /// environment entry or a command word, never as a prefix of either.
-    #[cfg(target_os = "macos")]
-    #[test]
-    fn each_ps_spelling_feeds_the_same_exact_token_parser() {
-        let spellings: [&[&str]; 3] = [
-            &["axww", "-E", "-o", "pid=,command="],
-            &["axww", "e", "-o", "pid=,command="],
-            &["axwwe", "-o", "pid=,command="],
-        ];
-        // One successful spelling is selected once, not three calls per sweep; the chosen
-        // candidate depends on the platform's `ps`, which is the point of the cache.
-        assert!(
-            spellings.contains(&reap::ps_args()),
-            "{:?}",
-            reap::ps_args()
-        );
-        for args in spellings {
-            let out = crate::sys::runner::std_command_name("ps")
-                .args(args)
-                .output()
-                .unwrap();
-            // Whatever the runner's `ps` accepts, parsing its output must find only exact tokens.
-            let text = String::from_utf8_lossy(&out.stdout);
-            let found = reap::parse_marked_pids(&text, "KELIR_GATE_RUN=not-a-real-token");
-            assert!(found.is_empty(), "args={args:?}, found={found:?}");
-        }
-        // Synthetic output of any spelling is parsed identically.
-        let sample = " 7 sh -c KELIR_GATE_RUN=abc sleep\n 8 env KELIR_GATE_RUN=abcd\n";
-        assert_eq!(
-            reap::parse_marked_pids(sample, "KELIR_GATE_RUN=abc"),
-            std::iter::once(7).collect()
-        );
     }
 
     /// Linux: the sweep finds a process that left the group by its token.

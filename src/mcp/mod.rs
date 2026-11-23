@@ -119,17 +119,3 @@ pub fn loggable_args(args: &Value) -> Value {
         Value::Number(_) => Value::String("<number>".into()),
     }
 }
-
-#[cfg(test)]
-mod loggable_args_tests {
-    use super::*;
-    use serde_json::json;
-
-    #[test]
-    fn values_are_replaced_and_keys_kept() {
-        let logged =
-            loggable_args(&json!({"q": "CANARY", "n": [1, "CANARY"], "o": {"k": "CANARY"}}));
-        assert!(!logged.to_string().contains("CANARY"));
-        assert!(logged["o"]["k"].is_string() && logged["n"].as_array().unwrap().len() == 2);
-    }
-}

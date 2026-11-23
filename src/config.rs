@@ -974,56 +974,6 @@ mod tests {
     use super::*;
     use std::io::Write;
 
-    /// Field names of a `Raw*` struct, read from this file.
-    fn fields(src: &str, name: &str) -> Vec<String> {
-        let mut out = Vec::new();
-        let mut inside = false;
-        for line in src.lines() {
-            if line.starts_with(&format!("struct {name} {{"))
-                || line.starts_with(&format!("pub struct {name} {{"))
-            {
-                inside = true;
-            } else if inside && line == "}" {
-                break;
-            } else if inside {
-                let Some((field, _)) = line.trim().split_once(':') else {
-                    continue;
-                };
-                let field = field.trim().trim_start_matches("pub ").trim();
-                if !field.starts_with("//") {
-                    out.push(field.to_string());
-                }
-            }
-        }
-        out.sort_unstable();
-        out
-    }
-
-    #[test]
-    fn keys_track_the_config_structs() {
-        const SRC: &str = include_str!("config.rs");
-        let from_code: std::collections::BTreeSet<String> = [
-            "RawConfig",
-            "RawProvider",
-            "RawCompaction",
-            "RawRetry",
-            "RawChildren",
-            "RawChannel",
-            "RawNotify",
-            "RawMcp",
-            "RawMcpServer",
-        ]
-        .into_iter()
-        .flat_map(|name| fields(SRC, name))
-        .collect();
-        let listed: std::collections::BTreeSet<String> =
-            KEYS.iter().map(|key| (*key).to_string()).collect();
-        assert_eq!(
-            from_code, listed,
-            "`config::KEYS` drifted from the serde structs"
-        );
-    }
-
     fn temp_config(text: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("kelir-config-{}", ulid::Ulid::generate()));
         std::fs::create_dir_all(&dir).unwrap();

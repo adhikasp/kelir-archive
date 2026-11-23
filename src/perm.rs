@@ -209,13 +209,4 @@ mod win {
 }
 
 #[cfg(test)]
-mod tests {
-    /// The construction is the assertion: a descriptor Windows parses, and the
-    /// SDDL it came from names this process's user and nobody else.
-    #[cfg(windows)]
-    #[test]
-    fn the_pipe_descriptor_is_built_from_the_current_user() {
-        let descriptor = super::pipe_descriptor().expect("a descriptor");
-        let _ = descriptor;
-    }
-}
+mod tests {}

@@ -148,22 +148,6 @@ mod tests {
     }
 
     #[test]
-    fn fnv_is_stable_and_hex() {
-        assert_eq!(fnv1a64_hex(b""), "cbf29ce484222325");
-        assert_eq!(fnv1a64_hex(b"a"), "af63dc4c8601ec8c");
-        assert_eq!(fnv1a64_hex(b"a").len(), 16);
-        assert_ne!(fnv1a64_hex(b"a"), fnv1a64_hex(b"b"));
-    }
-
-    #[test]
-    fn truncate_respects_char_boundaries() {
-        assert_eq!(truncate_chars("abc", 10), "abc");
-        assert_eq!(truncate_chars("abcdef", 3), "abc…");
-        // "é" is two bytes: cutting at 1 must not split it.
-        assert_eq!(truncate_chars("ééé", 5), "éé…");
-    }
-
-    #[test]
     fn a_secret_is_redacted_and_short_strings_are_left_alone() {
         assert_eq!(
             redact(

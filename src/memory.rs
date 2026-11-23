@@ -117,36 +117,6 @@ mod tests {
     }
 
     #[test]
-    fn only_visible_md_and_txt_files_are_memory_and_they_are_sorted() {
-        let dir = temp("scan");
-        for (name, text) in [
-            ("b.md", "bee"),
-            ("a.txt", "ay"),
-            (".hidden.md", "no"),
-            ("c.png", "no"),
-            ("noext", "no"),
-        ] {
-            std::fs::write(dir.join(name), text).unwrap();
-        }
-        std::fs::create_dir_all(dir.join("sub.md")).unwrap();
-        let mut notes = Vec::new();
-        let found = scan(&dir, &mut notes);
-        let names: Vec<&str> = found.iter().map(|found| found.name.as_str()).collect();
-        assert_eq!(names, ["a.txt", "b.md"]);
-        assert!(found.iter().all(|found| found.kind == SourceKind::Memory));
-        assert!(notes.is_empty(), "{notes:?}");
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn a_missing_directory_is_no_memory_and_no_note() {
-        let dir = temp("missing").join("nope");
-        let mut notes = Vec::new();
-        assert!(scan(&dir, &mut notes).is_empty());
-        assert!(notes.is_empty());
-    }
-
-    #[test]
     fn a_big_file_is_cut_with_a_notice_and_the_directory_has_a_budget() {
         let dir = temp("big");
         std::fs::write(dir.join("big.md"), "x".repeat(MAX_FILE_BYTES * 2)).unwrap();

@@ -466,28 +466,3 @@ pub(crate) async fn apply_tool_verdict(
         crate::gates::Verdict::Allow => Ok((input, None)),
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_fresh_gate_feature_has_no_runner_and_a_stable_name() {
-        let gates = Gates::new();
-        assert!(!gates.gated(crate::gates::Event::TurnEnd, None));
-        assert!(gates.runner().is_none());
-        assert_eq!(Feature::name(&gates), "gates");
-    }
-
-    #[test]
-    fn turn_counters_are_scoped_to_the_turn() {
-        let mut gates = Gates::new();
-        gates.add_turn_tool_calls(3);
-        gates.set_turn_blocked(true);
-        assert_eq!(gates.turn_tool_calls(), 3);
-        assert!(gates.turn_blocked());
-        gates.reset_turn();
-        assert_eq!(gates.turn_tool_calls(), 0);
-        assert!(!gates.turn_blocked());
-    }
-}

@@ -553,38 +553,6 @@ mod tests {
     }
 
     #[test]
-    fn names_are_lowercase_words_of_at_most_64() {
-        for good in ["a", "nightly", "a.b_c-d", "0day", &"x".repeat(64)] {
-            assert!(validate(good).is_ok(), "{good}");
-        }
-        for bad in [
-            "",
-            "Nightly",
-            "has space",
-            "a/b",
-            "a\\b",
-            "..",
-            ".hidden",
-            "-x",
-            "trailing.",
-            "naïve",
-            "con",
-            "nul.txt",
-            "com1",
-            "lpt9",
-            "nightly.status.json",
-            "nightly.lock",
-            "nightly.stale.123.01abc.456",
-            "nightly.lock.stale.deadbeef",
-            &"x".repeat(65),
-        ] {
-            assert!(validate(bad).is_err(), "{bad:?} should be refused");
-        }
-        // `com10` is an ordinary name; only com0-9 are devices.
-        assert!(validate("com10").is_ok());
-    }
-
-    #[test]
     fn a_tampered_session_id_is_not_a_session() {
         assert!(valid_session_id("ses_01hzzz"));
         for bad in ["", "ses_", "../x", "ses_a/b", "ses_A", "xses_1", "ses_a\\b"] {

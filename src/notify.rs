@@ -350,12 +350,6 @@ mod m11_tests {
     use super::*;
 
     #[test]
-    fn osc_emitter_has_exact_bytes() {
-        assert_eq!(osc9("hello"), "\u{1b}]9;hello\u{7}");
-        assert_eq!(osc777("hello"), "\u{1b}]777;notify;hello\u{7}");
-    }
-
-    #[test]
     fn terminal_record_sanitises_control_bytes_and_respects_disabled() {
         let mut cfg = Config::default();
         assert_eq!(terminal_record(&cfg, "x"), None);

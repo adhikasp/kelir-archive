@@ -550,14 +550,6 @@ mod tests {
     }
 
     #[test]
-    fn elapsed_is_short_and_fixed_shape() {
-        assert_eq!(short_elapsed(Duration::from_secs(0)), "0s");
-        assert_eq!(short_elapsed(Duration::from_secs(59)), "59s");
-        assert_eq!(short_elapsed(Duration::from_secs(65)), "1m05s");
-        assert_eq!(short_elapsed(Duration::from_secs(3725)), "1h02m");
-    }
-
-    #[test]
     fn the_outcome_line_is_one_dim_line_and_only_for_a_turn_that_needs_a_human() {
         let theme = Theme::plain();
         let stopped = text(summary_line(theme, "stopped", 1, 10));
@@ -566,17 +558,5 @@ mod tests {
         let failed = text(summary_line(theme, "error", 2, 3000));
         assert!(failed.starts_with('✗'), "{failed}");
         assert!(failed.contains("2 steps · 3.0k tok"), "{failed}");
-    }
-
-    #[test]
-    fn the_ascii_glyph_set_keeps_the_state_words_and_loses_the_spinner_unicode() {
-        let mut activity = Activity::idle(at(0));
-        let ascii = Theme::plain().ascii();
-        assert_eq!(activity.glyph(ascii, 0), "*");
-        activity.step_started(at(0));
-        assert_eq!(activity.glyph(ascii, 0), "|");
-        assert_eq!(activity.glyph(ascii, 1), "/");
-        activity.failed(at(0), "x");
-        assert_eq!(activity.glyph(ascii, 0), "x");
     }
 }

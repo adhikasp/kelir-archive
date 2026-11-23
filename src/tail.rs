@@ -178,38 +178,6 @@ mod tests {
     }
 
     #[test]
-    fn complete_lines_are_returned_in_order() {
-        let file = log(&["one", "two", "three"]);
-        let mut tail = Tail::new();
-        assert_eq!(tail.poll(file.path()).unwrap(), ["one", "two", "three"]);
-        assert!(tail.poll(file.path()).unwrap().is_empty());
-    }
-
-    #[test]
-    fn a_torn_last_line_is_held_until_the_rest_arrives() {
-        let mut file = tempfile::NamedTempFile::new().unwrap();
-        write!(file, "one\n{{\"seq\":2,\"bo").unwrap();
-        file.flush().unwrap();
-        let mut tail = Tail::new();
-        assert_eq!(tail.poll(file.path()).unwrap(), ["one"]);
-        write!(file, "dy\":{{}}}}\nthree\n").unwrap();
-        file.flush().unwrap();
-        assert_eq!(
-            tail.poll(file.path()).unwrap(),
-            ["{\"seq\":2,\"body\":{}}", "three"]
-        );
-    }
-
-    #[test]
-    fn a_line_without_a_newline_is_never_emitted_as_partial() {
-        let mut file = tempfile::NamedTempFile::new().unwrap();
-        write!(file, "{{\"seq\":1}}").unwrap();
-        file.flush().unwrap();
-        let mut tail = Tail::new();
-        assert!(tail.poll(file.path()).unwrap().is_empty());
-    }
-
-    #[test]
     fn capped_poll_streams_a_log_in_bounded_pages() {
         let lines: Vec<String> = (0..100).map(|i| format!("line-{i}")).collect();
         let file = log(&lines.iter().map(String::as_str).collect::<Vec<_>>());

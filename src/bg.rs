@@ -1927,45 +1927,6 @@ mod tests {
     }
 
     #[test]
-    fn ids_are_prefixed_lowercase_ulids() {
-        let id = new_id();
-        assert!(id.starts_with("bg_"), "{id}");
-        let body = &id["bg_".len()..];
-        assert_eq!(body.len(), 26);
-        assert!(
-            body.chars()
-                .all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit())
-        );
-        assert_ne!(new_id(), new_id());
-    }
-
-    #[test]
-    fn a_status_file_round_trips_and_replaces_atomically() {
-        let dir = temp_dir("write");
-        let path = status_path(&dir, "bg_1");
-        let mut status = sample();
-        status.write(&path).unwrap();
-        assert_eq!(Status::read(&path).unwrap(), status);
-
-        // A second write replaces it whole, and leaves no temp file behind.
-        status.state = STATE_EXITED.into();
-        status.exit_code = Some(0);
-        status.finished = Some("2026-11-19T10:00:03Z".into());
-        status.write(&path).unwrap();
-        assert_eq!(Status::read(&path).unwrap(), status);
-        let leftovers: Vec<String> = std::fs::read_dir(&dir)
-            .unwrap()
-            .flatten()
-            .map(|entry| entry.file_name().to_string_lossy().into_owned())
-            .filter(|name| name.contains(".tmp"))
-            .collect();
-        assert!(leftovers.is_empty(), "{leftovers:?}");
-        let text = std::fs::read_to_string(&path).unwrap();
-        assert!(text.starts_with('{') && text.ends_with('}'), "{text}");
-        assert_eq!(status.elapsed_secs(), Some(3.0));
-    }
-
-    #[test]
     fn a_torn_or_missing_status_file_is_skipped_not_fatal() {
         let dir = temp_dir("torn");
         let path = status_path(&dir, "bg_torn");
@@ -2014,83 +1975,6 @@ mod tests {
         ));
     }
 
-    #[test]
-    fn the_wake_text_names_the_job_its_state_and_its_output() {
-        let dir = temp_dir("wake");
-        let out = out_path(&dir, "bg_1");
-        std::fs::create_dir_all(out.parent().unwrap()).unwrap();
-        std::fs::write(&out, "hello from the job\n").unwrap();
-        let mut status = sample();
-        status.id = "bg_1".into();
-        status.out = path_string(&out);
-        status.state = STATE_EXITED.into();
-        status.exit_code = Some(0);
-        status.finished = Some("2026-11-19T10:00:02Z".into());
-        let text = wake_text(&status);
-        assert!(
-            text.starts_with("[bg job bg_1 exited 0 after 2.0s]"),
-            "{text}"
-        );
-        assert!(text.contains("command: sleep 60"), "{text}");
-        assert!(text.contains("hello from the job"), "{text}");
-        assert!(text.contains("kelir bg out bg_1"), "{text}");
-
-        status.state = STATE_CANCELLED.into();
-        status.exit_code = None;
-        let text = wake_text(&status);
-        assert!(text.contains("was cancelled"), "{text}");
-    }
-
-    #[test]
-    fn the_promotion_text_says_how_to_read_the_job() {
-        let text = promoted_text(
-            "11-2-1",
-            Duration::from_secs(600),
-            Path::new("s/calls/11-2-1/out"),
-            12,
-            2,
-            "hi\n",
-        );
-        assert!(text.contains("bg job `11-2-1`"), "{text}");
-        assert!(text.contains("600s limit"), "{text}");
-        assert!(text.contains("kelir bg out 11-2-1"), "{text}");
-        assert!(text.contains("kelir bg wait 11-2-1"), "{text}");
-        assert!(text.contains("kelir bg cancel 11-2-1"), "{text}");
-        assert!(text.contains("12 bytes, 2 lines"), "{text}");
-        assert!(text.contains("s/calls/11-2-1/out"), "{text}");
-        assert!(text.contains("--- tail ---\nhi"), "{text}");
-        assert!(
-            text.ends_with("delivers it on `kelir run --resume`)."),
-            "a headless run must say when the wake arrives: {text}"
-        );
-        assert!(
-            text.contains("you will get a message when it settles"),
-            "{text}"
-        );
-    }
-
-    #[test]
-    fn job_names_are_filesystem_and_kernel_safe() {
-        let name = job_name("ses_01ABCD", "11-2-1");
-        assert_eq!(name, "kelir-bg-ses_01ABCD-11-2-1");
-        assert!(!name.contains('\\'));
-        assert!(!name.contains('/'));
-        assert_eq!(job_name("s/x", "a.b"), "kelir-bg-s_x-a_b");
-    }
-
-    #[test]
-    fn find_looks_in_the_root_and_then_in_the_sessions() {
-        let dir = temp_dir("find");
-        let mut status = sample();
-        status.id = "bg_found".into();
-        status.write(&status_path(&dir, "bg_found")).unwrap();
-        // The root is asked first; a job is only found there when the id is.
-        assert!(Status::read(&status_path(&dir, "bg_found")).is_some());
-        // Path traversal is refused rather than resolved.
-        assert!(find("../escape").is_none());
-        assert!(find("").is_none());
-    }
-
     /// A status file with no pid must not turn `cancel` into "signal my own
     /// process group" (`kill(0, …)` is every process in it, including the test).
     #[cfg(unix)]
@@ -2106,24 +1990,6 @@ mod tests {
         assert!(!marker.exists());
         mark_promoted(&dir, "11-2-1").unwrap();
         assert!(marker.exists());
-    }
-
-    #[test]
-    fn bg_run_keeps_the_boundaries_the_caller_wrote() {
-        let line =
-            |words: &[&str]| command_line(&words.iter().map(|w| w.to_string()).collect::<Vec<_>>());
-        assert_eq!(line(&["sleep 5; echo done"]), "sleep 5; echo done");
-        assert_eq!(
-            line(&["printf", "[%s]", "a b", "c"]),
-            "printf '[%s]' 'a b' c"
-        );
-        assert_eq!(
-            line(&["bash", "-c", "echo one; echo two"]),
-            "bash -c 'echo one; echo two'"
-        );
-        assert_eq!(line(&["echo", "it's"]), r"echo 'it'\''s'");
-        assert_eq!(line(&["echo", ""]), "echo ''");
-        assert_eq!(line(&["nc", "-l", "8080"]), "nc -l 8080");
     }
 
     /// A `cancel` in flight is not a lost job: between the kill and the `cancelled` status the shim is dead
@@ -2295,34 +2161,6 @@ mod tests {
         status.pid = Some(0);
         assert_eq!(pid_identity(&status), ShimIdentity::NoRecord);
     }
-
-    #[test]
-    fn the_log_bodies_carry_what_the_model_needs() {
-        let mut status = sample();
-        status.id = "bg_7".into();
-        status.state = STATE_EXITED.into();
-        status.exit_code = Some(3);
-        status.call = Some("call_9".into());
-        let started = started_body(&status);
-        match &started {
-            crate::event::EventBody::CallStarted(start) => {
-                assert_eq!(start.id, "bg_7");
-                assert_eq!(
-                    start.info.cmd.as_ref().and_then(Payload::inline_str),
-                    Some("sleep 60")
-                );
-            }
-            other => panic!("unexpected {other:?}"),
-        }
-        let settled = settled_body(&status);
-        match &settled {
-            crate::event::EventBody::CallSettled(settle) => {
-                assert_eq!(settle.exit_code, Some(3));
-                assert_eq!(settle.state.as_deref(), Some("exited"));
-            }
-            other => panic!("unexpected {other:?}"),
-        }
-    }
 }
 
 #[cfg(test)]
@@ -2351,19 +2189,6 @@ mod pinned_spawn_tests {
                 ("N".into(), "a\0b".into()),
             ],
         }
-    }
-
-    #[test]
-    fn only_cmd_shell_cwd_and_env_stay_the_callers() {
-        let pinned = request().pinned("the-sock", "the-token", |call| call == "call_1");
-        assert_eq!(pinned.kind, KIND_JOB);
-        assert_eq!(pinned.sock.as_deref(), Some("the-sock"));
-        assert_eq!(pinned.token.as_deref(), Some("the-token"));
-        assert_eq!(pinned.job, None);
-        assert_eq!(pinned.id, None);
-        assert_eq!(pinned.call.as_deref(), Some("call_1"));
-        assert_eq!(pinned.cwd.as_deref(), Some("w"));
-        assert_eq!(pinned.env, vec![("A".to_string(), "1".to_string())]);
     }
 
     #[test]

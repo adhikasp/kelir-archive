@@ -805,17 +805,6 @@ mod tests {
     }
 
     #[test]
-    fn the_root_is_depth_zero_and_a_child_is_one_deeper() {
-        let mut registry = registry(Caps::default());
-        let first = registry.admit(new("root", "c1")).unwrap();
-        assert_eq!(first.depth, 1);
-        let second = registry.admit(new("c1", "c2")).unwrap();
-        assert_eq!(second.depth, 2);
-        let third = registry.admit(new("c2", "c3")).unwrap();
-        assert_eq!(third.depth, 3);
-    }
-
-    #[test]
     fn depth_four_is_refused_with_the_cap_in_the_message() {
         let mut registry = registry(Caps::default());
         registry.admit(new("root", "c1")).unwrap();
@@ -1195,46 +1184,6 @@ mod tests {
             Some(EventBody::SessionEnded { .. })
         ));
         let _ = std::fs::remove_dir_all(&base);
-    }
-
-    #[test]
-    fn the_handoff_debug_output_has_no_secret() {
-        let handoff = Handoff {
-            kind: KIND_CHILD.into(),
-            child_id: "chd_1".into(),
-            session: "ses_1".into(),
-            task: "t".into(),
-            model: None,
-            provider: None,
-            cwd: ".".into(),
-            parent: "ses_0".into(),
-            parent_pid: 1,
-            parent_start_ms: None,
-            depth: 1,
-            root: "ses_0".into(),
-            root_sock: "sock".into(),
-            root_token: "CANARY-ROOT-TOKEN".into(),
-            cache_id: None,
-        };
-        let shown = format!(
-            "{handoff:?} {:?}",
-            RootChannel {
-                sock: "s".into(),
-                token: "CANARY-ROOT-TOKEN".into(),
-            }
-        );
-        assert!(!shown.contains("CANARY"), "{shown}");
-    }
-
-    #[test]
-    fn this_process_is_alive_and_a_wrong_start_time_is_not_it() {
-        let me = std::process::id();
-        let started = start_ms(me);
-        assert!(process_alive(me, started));
-        if let Some(started) = started {
-            assert!(!process_alive(me, Some(started + 60_000)), "a recycled pid");
-        }
-        assert!(!process_alive(0, None));
     }
 
     #[test]

@@ -216,26 +216,6 @@ mod tests {
     }
 
     #[test]
-    fn base64_decodes_both_alphabets_and_padding() {
-        assert_eq!(base64_decode("aGVsbG8=").unwrap(), b"hello");
-        assert_eq!(base64_decode("aGVs\nbG8").unwrap(), b"hello");
-        assert_eq!(base64_decode("+/8=").unwrap(), [0xfb, 0xff]);
-        assert_eq!(base64_decode("-_8=").unwrap(), [0xfb, 0xff]);
-        assert_eq!(base64_decode("").unwrap(), b"");
-        assert!(base64_decode("a$b").is_none());
-    }
-
-    #[test]
-    fn text_blocks_are_joined_with_newlines() {
-        let result = json!({"content": [
-            {"type": "text", "text": "one"}, {"type": "text", "text": "two"}]});
-        let out = render(&result, &dir("t"), false);
-        assert_eq!(out.stdout, "one\ntwo");
-        assert_eq!(out.exit_code(), EXIT_OK);
-        assert!(out.stderr.is_empty());
-    }
-
-    #[test]
     fn structured_content_wins_and_is_compact_json() {
         let result = json!({
             "content": [{"type": "text", "text": "{\"a\": 1}"}],

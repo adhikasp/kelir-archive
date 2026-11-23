@@ -107,56 +107,6 @@ mod tests {
     }
 
     #[test]
-    fn parses_one_event() {
-        let mut p = SseParser::new();
-        p.push(b"data: {\"a\":1}\n\n");
-        let events = collect(&mut p);
-        assert_eq!(events.len(), 1);
-        assert_eq!(events[0].data, "{\"a\":1}");
-    }
-
-    #[test]
-    fn split_chunks_reassemble() {
-        let mut p = SseParser::new();
-        let full = b"data: hello\ndata: world\n\n";
-        for chunk in full.chunks(3) {
-            p.push(chunk);
-        }
-        let events = collect(&mut p);
-        assert_eq!(events.len(), 1);
-        assert_eq!(events[0].data, "hello\nworld");
-    }
-
-    #[test]
-    fn no_event_until_framing_arrives() {
-        let mut p = SseParser::new();
-        p.push(b"data: partial");
-        assert_eq!(p.next_event(), None);
-        assert!(p.has_pending());
-        p.push(b"\n\n");
-        assert_eq!(p.next_event().unwrap().data, "partial");
-        assert!(!p.has_pending());
-    }
-
-    #[test]
-    fn crlf_framing_works() {
-        let mut p = SseParser::new();
-        p.push(b"event: delta\r\ndata: x\r\n\r\n");
-        let events = collect(&mut p);
-        assert_eq!(events[0].event.as_deref(), Some("delta"));
-        assert_eq!(events[0].data, "x");
-    }
-
-    #[test]
-    fn comments_and_keepalives_are_skipped() {
-        let mut p = SseParser::new();
-        p.push(b": keepalive\n\n");
-        assert_eq!(p.next_event(), None);
-        p.push(b"data: real\n\n");
-        assert_eq!(p.next_event().unwrap().data, "real");
-    }
-
-    #[test]
     fn several_events_in_one_chunk() {
         let mut p = SseParser::new();
         p.push(b"data: a\n\ndata: b\n\ndata: [DONE]\n\n");

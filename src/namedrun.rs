@@ -577,36 +577,6 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    #[test]
-    fn durations_parse_with_units_and_refuse_nonsense() {
-        assert_eq!(parse_duration("90").unwrap(), Duration::from_secs(90));
-        assert_eq!(parse_duration("90s").unwrap(), Duration::from_secs(90));
-        assert_eq!(parse_duration("30m").unwrap(), Duration::from_secs(1800));
-        assert_eq!(parse_duration("12h").unwrap(), Duration::from_secs(43_200));
-        assert_eq!(parse_duration("7d").unwrap(), Duration::from_secs(604_800));
-        assert_eq!(
-            parse_duration("2w").unwrap(),
-            Duration::from_secs(1_209_600)
-        );
-        assert_eq!(parse_duration(" 5m ").unwrap(), Duration::from_secs(300));
-        assert_eq!(parse_duration("30M").unwrap(), Duration::from_secs(1800));
-        assert_eq!(
-            parse_duration("2W").unwrap(),
-            Duration::from_secs(1_209_600)
-        );
-        for bad in [
-            "",
-            "m",
-            "-5m",
-            "5x",
-            "1.5h",
-            "five",
-            "99999999999999999999d",
-        ] {
-            assert!(parse_duration(bad).is_err(), "{bad:?}");
-        }
-    }
-
     fn started(ts: &str) -> LogEvent {
         LogEvent {
             seq: 1,

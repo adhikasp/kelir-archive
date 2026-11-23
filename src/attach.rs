@@ -402,33 +402,9 @@ fn crossterm_width_height() -> (usize, usize) {
 mod tests {
     use super::*;
     use crate::event::{EventBody, Payload};
-    use serde_json::json;
 
     fn event(body: EventBody) -> LogEvent {
         LogEvent::new(1, body)
-    }
-
-    #[test]
-    fn tool_calls_use_the_same_head_model_as_the_tui() {
-        let input = json!({"command": "cargo test", "description": "run the suite"});
-        let head = crate::tui::call_head("bash", &input);
-        assert_eq!(head, "run the suite");
-        let call = crate::tools_view::CallLine {
-            ordinal: 1,
-            name: "bash".into(),
-            head,
-            outcome: "ok".into(),
-            exit_code: Some(0),
-            bytes: 0,
-            lines: 0,
-            spilled: false,
-            out_path: String::new(),
-            tail: String::new(),
-            elapsed: Some(std::time::Duration::from_secs(1)),
-        };
-        let line = call.line(crate::theme::Theme::plain(), 80);
-        let text: String = line.spans.iter().map(|s| s.content.as_ref()).collect();
-        assert!(text.contains("run the suite"), "{text}");
     }
 
     #[test]

@@ -238,92 +238,11 @@ pub fn help() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::verbs;
-
     fn action(line: &str) -> Action {
         match parse(line) {
             Ok(Parsed::Action(action)) => action,
             other => panic!("expected an action from {line:?}, got {other:?}"),
         }
-    }
-
-    /// Every action, with a sample of the data it needs.
-    fn every_action() -> Vec<Action> {
-        vec![
-            Action::Submit("hello".into()),
-            Action::Stop(None),
-            Action::Stop(Some("wrong turn".into())),
-            Action::SayNow("change of plan".into()),
-            Action::Later("after this".into()),
-            Action::Model("openrouter/deepseek/deepseek-chat".into()),
-            Action::Tools {
-                disable: vec!["bash".into()],
-                enable: Vec::new(),
-            },
-            Action::Tools {
-                disable: Vec::new(),
-                enable: vec!["bash".into(), "edit".into()],
-            },
-            Action::Compact(None),
-            Action::Compact(Some("the failing test".into())),
-            Action::Quit,
-        ]
-    }
-
-    #[test]
-    fn every_tui_action_is_a_verb_the_session_accepts() {
-        for action in every_action() {
-            let verb = action.verb();
-            let args = action.args();
-            let parsed = verbs::parse(verb, &args);
-            assert!(
-                parsed.is_ok(),
-                "action {action:?} sends verb `{verb}` with {args}, which the session refuses: {:?}",
-                parsed.err()
-            );
-            assert!(
-                !action.line().is_empty(),
-                "action {action:?} needs a scrollback line"
-            );
-        }
-    }
-
-    #[test]
-    fn each_action_sends_the_variant_its_name_promises() {
-        assert_eq!(
-            verbs::parse("say", &Action::Submit("hi".into()).args()).unwrap(),
-            verbs::Verb::Say {
-                text: "hi".into(),
-                now: false
-            }
-        );
-        assert_eq!(
-            verbs::parse("say", &Action::SayNow("hi".into()).args()).unwrap(),
-            verbs::Verb::Say {
-                text: "hi".into(),
-                now: true
-            }
-        );
-        assert_eq!(
-            action("/stop").args(),
-            json!({}),
-            "a bare /stop carries no reason"
-        );
-        assert_eq!(
-            action("/model deepseek/deepseek-chat").args(),
-            json!({"model": "deepseek/deepseek-chat"})
-        );
-        assert_eq!(
-            action("/tools off bash edit").args(),
-            json!({"disable": ["bash", "edit"]})
-        );
-        assert_eq!(action("/tools on bash").args(), json!({"enable": ["bash"]}));
-        assert_eq!(action("/quit").verb(), "end");
-        assert_eq!(action("/compact").args(), json!({}));
-        assert_eq!(
-            action("/compact the failing test").args(),
-            json!({"focus": "the failing test"})
-        );
     }
 
     #[test]

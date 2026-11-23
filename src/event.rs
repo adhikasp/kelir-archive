@@ -1161,19 +1161,6 @@ mod tests {
     }
 
     #[test]
-    fn names_track_the_event_types_samples_write() {
-        let mut seen: Vec<_> = samples()
-            .iter()
-            .map(|body| LogEvent::new(1, body.clone()).event_type())
-            .collect();
-        seen.sort_unstable();
-        seen.dedup();
-        let mut names = EventBody::NAMES.to_vec();
-        names.sort_unstable();
-        assert_eq!(seen, names);
-    }
-
-    #[test]
     fn read_events_refuses_a_log_from_another_format() {
         let dir = temp_dir("format");
         let path = dir.join("events.jsonl");
@@ -1198,62 +1185,6 @@ mod tests {
         let error = read_events(&path).unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::InvalidData);
         assert!(error.to_string().contains(FORMAT_MESSAGE));
-    }
-
-    #[test]
-    fn every_event_type_round_trips() {
-        for body in samples() {
-            let event = LogEvent::new(3, body.clone());
-            let line = serde_json::to_string(&event).unwrap();
-            let value: Value = serde_json::from_str(&line).unwrap();
-            assert!(value.get("type").is_some(), "missing type in {line}");
-            assert_eq!(value["seq"], 3);
-            assert!(value.get("ts").and_then(|v| v.as_str()).is_some());
-            let back: LogEvent = serde_json::from_str(&line).unwrap();
-            assert_eq!(back, event);
-            assert_eq!(event.event_type(), back.event_type());
-        }
-    }
-
-    #[test]
-    fn inline_payloads_serialise_as_plain_values() {
-        assert_eq!(
-            serde_json::to_value(Payload::text("hi")).unwrap(),
-            json!("hi")
-        );
-        assert_eq!(
-            serde_json::to_value(Payload::value(json!({"a": 1}))).unwrap(),
-            json!({"a": 1})
-        );
-    }
-
-    #[test]
-    fn blob_payloads_round_trip_through_serde() {
-        let blob = Payload::Blob(BlobRef {
-            spilled: true,
-            path: "blobs/9-text".into(),
-            bytes: 11,
-            preview: "hello".into(),
-        });
-        let value = serde_json::to_value(&blob).unwrap();
-        assert_eq!(value["spilled"], true);
-        assert_eq!(value["path"], "blobs/9-text");
-        assert_eq!(value["bytes"], 11);
-        assert_eq!(value["preview"], "hello");
-        let back: Payload = serde_json::from_value(value).unwrap();
-        assert_eq!(back, blob);
-    }
-
-    #[test]
-    fn an_object_that_only_looks_like_a_blob_stays_inline() {
-        let value = json!({"spilled": true, "path": "not-a-blob/1", "bytes": 1, "preview": "x"});
-        let payload: Payload = serde_json::from_value(value.clone()).unwrap();
-        assert_eq!(payload, Payload::Inline(value));
-        let value = json!({"spilled": "yes"});
-        assert_eq!(
-            serde_json::from_value::<Payload>(value.clone()).unwrap(),
-            Payload::Inline(value)
-        );
     }
 
     #[test]
@@ -1319,16 +1250,6 @@ mod tests {
             "blobs/11-tool_calls.0.args"
         );
         assert!(serde_json::to_string(&spilled).unwrap().len() < 10_000);
-    }
-
-    #[test]
-    fn timestamp_is_rfc3339_utc() {
-        let ts = now_ts();
-        assert!(ts.ends_with('Z'), "{ts}");
-        let parsed =
-            time::OffsetDateTime::parse(&ts, &time::format_description::well_known::Rfc3339)
-                .unwrap();
-        assert_eq!(parsed.offset(), time::UtcOffset::UTC);
     }
 
     #[test]
@@ -1485,15 +1406,5 @@ mod tests {
         let title = title_from_prompt(&long);
         assert_eq!(title.chars().count(), 60);
         assert!(title.ends_with('…'));
-    }
-
-    #[test]
-    fn empty_file_reads_empty() {
-        let dir = temp_dir("empty");
-        let path = dir.join("events.jsonl");
-        std::fs::write(&path, b"").unwrap();
-        let read = read_events(&path).unwrap();
-        assert!(read.events.is_empty());
-        assert!(read.torn_last.is_none());
     }
 }

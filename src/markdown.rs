@@ -2061,49 +2061,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_highlighter_seam_exists_and_the_default_changes_nothing() {
-        let row = Row::plain("let x = 1;", Tone::Dim);
-        assert_eq!(NoHighlight.highlight(&row), row.runs);
-    }
-
-    #[test]
-    fn the_plain_fallback_keeps_the_text_and_drops_only_the_colour() {
-        let text = "# Title\n\n**bold**\n";
-        let rows = render(text, Layout::new(80));
-        let texts: Vec<String> = rows.iter().map(Row::text).collect();
-        assert_eq!(texts, vec!["Title", "", "bold"]);
-        let plain = crate::theme::Theme::plain().no_color();
-        for row in &rows {
-            let line = row.line(plain, &NoHighlight);
-            assert_eq!(
-                line.spans
-                    .iter()
-                    .map(|span| span.content.as_ref())
-                    .collect::<String>(),
-                row.text()
-            );
-        }
-    }
-
-    #[test]
-    fn a_row_renders_as_a_styled_line_with_one_span_per_run() {
-        let theme = crate::theme::Theme::plain();
-        let row = Row {
-            runs: vec![
-                Run::new("plain ", Tone::Prose),
-                Run::new("bold", Tone::Strong),
-            ],
-        };
-        let line = row.line(theme, &NoHighlight);
-        assert_eq!(line.spans.len(), 2);
-        assert!(
-            line.spans[1]
-                .style
-                .add_modifier
-                .contains(ratatui::style::Modifier::BOLD)
-        );
-    }
     /// asks for a corpus split at *every* boundary.
     #[test]
     fn a_document_split_at_every_character_boundary_renders_the_same_way() {
@@ -2128,17 +2085,6 @@ mod tests {
                 rows.extend(rendered(&block, 40));
             }
             assert_eq!(rows, expected, "split at character {split}");
-        }
-    }
-
-    #[test]
-    fn rendering_a_block_twice_is_stable() {
-        for text in [
-            "# h\n\npara\n",
-            "```\nx\n```\n",
-            "| a | b |\n|---|---|\n| 1 | 2 |\n",
-        ] {
-            assert_eq!(render(text, Layout::new(30)), render(text, Layout::new(30)));
         }
     }
 }

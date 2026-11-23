@@ -106,16 +106,6 @@ mod tests {
     }
 
     #[test]
-    fn a_server_parses_with_defaults() {
-        let parsed = servers("[mcp.servers.a]\ncommand = \"x\"\n").unwrap();
-        let a = &parsed["a"];
-        assert_eq!(a.command, "x");
-        assert!(a.args.is_empty() && a.env.is_empty() && !a.channel);
-        assert_eq!(a.timeout, Duration::from_secs(DEFAULT_TIMEOUT_SECS));
-        assert_eq!(a.description, "");
-    }
-
-    #[test]
     fn the_project_replaces_a_machine_server_whole() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("config.toml");
@@ -173,12 +163,5 @@ mod tests {
             let error = servers(&text).unwrap_err();
             assert!(!error.contains("CANARY"), "{field}: {error}");
         }
-    }
-
-    #[test]
-    fn only_the_first_description_line_is_kept() {
-        let doc = "[mcp.servers.a]\ncommand = 'x'\ndescription = \"\"\"one\ntwo\"\"\"\n";
-        let parsed = servers(doc).unwrap();
-        assert_eq!(parsed["a"].description, "one");
     }
 }

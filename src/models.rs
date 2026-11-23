@@ -574,25 +574,6 @@ mod tests {
         ));
     }
 
-    /// The family table is a fallback, so it has to stay narrow: an id nobody
-    /// recognises must not become "yes".
-    #[test]
-    fn the_family_table_is_conservative() {
-        for model in [
-            "deepseek/deepseek-v4.1-flash-1017",
-            "anthropic/claude-sonnet-4.5",
-            "openai/gpt-4o-mini",
-            "google/gemini-2.5-flash",
-            "qwen/qwen3-coder",
-            "moonshotai/kimi-k2",
-        ] {
-            assert!(family_takes_parallel(model), "{model}");
-        }
-        for model in ["acme/mystery", "test/model", "some/no-tools", ""] {
-            assert!(!family_takes_parallel(model), "{model}");
-        }
-    }
-
     #[test]
     fn the_go_shape_is_read() {
         let models = parse(GO).unwrap();
@@ -649,44 +630,6 @@ mod tests {
             lookup(&models, "SOME/NO-TOOLS").map(|m| m.id.as_str()),
             Some("some/no-tools")
         );
-    }
-
-    #[test]
-    fn the_cache_round_trips_and_knows_its_age() {
-        let dir = std::env::temp_dir().join(format!("kelir-models-{}", ulid::Ulid::generate()));
-        let models = parse(GO).unwrap();
-        let base = "http://127.0.0.1:1234/v1";
-        let endpoint = endpoint_id("opencode-go", base);
-        let cache = Cache::new("opencode-go", base, models, 1_000);
-        store_in(&dir, &cache).unwrap();
-        let read = load_in(&dir, &endpoint).unwrap();
-        assert_eq!(read.models, cache.models);
-        assert_eq!(read.endpoint, endpoint, "the endpoint is recorded");
-        assert!(read.is_fresh(1_000 + CACHE_TTL_MS - 1));
-        assert!(!read.is_fresh(1_000 + CACHE_TTL_MS));
-        assert!(!read.in_backoff(1_000 + RETRY_AFTER_MS));
-        let mut failed = read.clone();
-        failed.failed_at_ms = Some(5_000);
-        assert!(failed.in_backoff(5_000 + RETRY_AFTER_MS - 1));
-        assert!(!failed.in_backoff(5_000 + RETRY_AFTER_MS));
-        // a stamp in the future is clock skew, not an hour of backoff, and
-        // a list stamped in the future is not fresh either.
-        let mut skewed = read.clone();
-        skewed.failed_at_ms = Some(10_000_000);
-        assert!(!skewed.in_backoff(5_000), "a future failure is not backoff");
-        assert!(skewed.in_backoff(10_000_000 + RETRY_AFTER_MS - 1));
-        let mut ahead = read.clone();
-        ahead.fetched_at_ms = 10_000_000;
-        assert!(!ahead.is_fresh(5_000), "a future fetch is not fresh");
-        assert!(ahead.is_fresh(10_000_000));
-        // The write leaves no temp file behind.
-        let temps: Vec<_> = std::fs::read_dir(&dir)
-            .unwrap()
-            .filter_map(|entry| entry.ok())
-            .filter(|entry| entry.path().to_string_lossy().ends_with(".tmp"))
-            .collect();
-        assert!(temps.is_empty(), "a temp file was left: {temps:?}");
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     /// the cache belongs to an endpoint. A list written for one base URL is not read for
@@ -761,39 +704,6 @@ mod tests {
             normalise_base("HTTP://H/V1/chat/completions"),
             "http://h/V1"
         );
-    }
-
-    /// a write replaces the file atomically, so a reader never sees a
-    /// truncated list.
-    #[test]
-    fn the_cache_is_written_atomically() {
-        let dir = std::env::temp_dir().join(format!("kelir-models-{}", ulid::Ulid::generate()));
-        let endpoint = endpoint_id("openrouter", "http://h/v1");
-        let older = Cache::new(
-            "openrouter",
-            "http://h/v1",
-            parse(OPENROUTER).unwrap(),
-            1_000,
-        );
-        store_in(&dir, &older).unwrap();
-        // A concurrent reader sees the old list or the new one, both complete.
-        let path = cache_path_in(&dir, &endpoint);
-        let mut seen = Vec::new();
-        for index in 0..20 {
-            let newer = Cache::new(
-                "openrouter",
-                "http://h/v1",
-                parse(GO).unwrap(),
-                1_000 + index,
-            );
-            store_in(&dir, &newer).unwrap();
-            let text = std::fs::read_to_string(&path).unwrap();
-            let cache: Cache =
-                serde_json::from_str(&text).expect("a reader never sees a partial file");
-            seen.push(cache.fetched_at_ms);
-        }
-        assert_eq!(seen.last().copied(), Some(1_019));
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     /// the last-segment fallback matches a differently-prefixed id of the

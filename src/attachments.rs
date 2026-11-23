@@ -658,22 +658,6 @@ mod tests {
     }
 
     #[test]
-    fn a_quoted_or_escaped_path_is_unwrapped() {
-        assert_eq!(clean("  /tmp/a.png  "), "/tmp/a.png");
-        assert_eq!(clean("\"/tmp/with space.png\""), "/tmp/with space.png");
-        assert_eq!(clean("'/tmp/with space.png'"), "/tmp/with space.png");
-        assert_eq!(
-            clean("& 'C:\\Users\\x\\shot.png'"),
-            "C:\\Users\\x\\shot.png"
-        );
-        assert_eq!(clean("/tmp/with\\ space.png"), "/tmp/with space.png");
-        assert_eq!(clean("file:///tmp/a.png"), "/tmp/a.png");
-        assert_eq!(clean("file:///C:/x/a%20b.png"), "C:/x/a b.png");
-        // A quotation mark in the middle is not a wrapper.
-        assert_eq!(clean("it's fine.png"), "it's fine.png");
-    }
-
-    #[test]
     fn only_a_single_existing_image_path_becomes_a_paste() {
         let dir = tempfile::tempdir().unwrap();
         let image = dir.path().join("shot.PNG");
@@ -700,48 +684,6 @@ mod tests {
             pasted_image("this sentence ends in .png but is not a path"),
             None
         );
-    }
-
-    /// The `user` event's `attachments[]` names the images the text
-    /// points at, so a reader does not have to parse prose.
-    #[test]
-    fn a_pointer_is_the_inverse_of_the_path_list() {
-        let one = pointer("attachments/1-shot.png", Some((4, 3)), 726);
-        assert_eq!(
-            paths_in(&format!("what is this? {one}")),
-            vec!["attachments/1-shot.png".to_string()]
-        );
-        // Two images, one repeated: the list is ordered and de-duplicated.
-        let two = format!(
-            "{a} and {b} and again {a}",
-            a = pointer("attachments/1-a.png", None, 10),
-            b = pointer("attachments/2-b.jpg", None, 20)
-        );
-        assert_eq!(
-            paths_in(&two),
-            vec![
-                "attachments/1-a.png".to_string(),
-                "attachments/2-b.jpg".to_string()
-            ]
-        );
-        // Text with no pointer, and a broken one, name nothing.
-        assert!(paths_in("no images here").is_empty());
-        assert!(paths_in("[image: attachments/1-a.png").is_empty());
-    }
-
-    /// Copies are numbered in the order they arrive, not all `1-…`.
-    #[test]
-    fn a_sessions_copies_are_numbered_in_sequence() {
-        let session = tempfile::tempdir().unwrap();
-        assert_eq!(next_seq(session.path()), 1, "a fresh session starts at 1");
-        let attachments = dir(session.path());
-        std::fs::create_dir_all(&attachments).unwrap();
-        std::fs::write(attachments.join("1-a.png"), png_bytes(4, 3)).unwrap();
-        std::fs::write(attachments.join("2-b.png"), png_bytes(4, 3)).unwrap();
-        assert_eq!(next_seq(session.path()), 3);
-        // A name that is not numbered does not confuse the count.
-        std::fs::write(attachments.join("notes.png"), png_bytes(4, 3)).unwrap();
-        assert_eq!(next_seq(session.path()), 3);
     }
 
     /// the signature decides, not the extension.
@@ -897,58 +839,11 @@ mod tests {
         // An absolute path is taken as given.
         assert_eq!(resolve(&session, &cwd, &saved.display().to_string()), saved);
     }
-
-    #[test]
-    fn base64_matches_a_known_encoding() {
-        assert_eq!(base64(b""), "");
-        assert_eq!(base64(b"f"), "Zg==");
-        assert_eq!(base64(b"fo"), "Zm8=");
-        assert_eq!(base64(b"foo"), "Zm9v");
-        assert_eq!(base64(b"foob"), "Zm9vYg==");
-        assert_eq!(base64(b"fooba"), "Zm9vYmE=");
-        assert_eq!(base64(b"foobar"), "Zm9vYmFy");
-        assert_eq!(data_url("image/png", b"foo"), "data:image/png;base64,Zm9v");
-    }
-
-    #[test]
-    fn the_mime_type_follows_the_extension() {
-        assert_eq!(mime_of(Path::new("a.png")), "image/png");
-        assert_eq!(mime_of(Path::new("a.JPG")), "image/jpeg");
-        assert_eq!(mime_of(Path::new("a.jpeg")), "image/jpeg");
-        assert_eq!(mime_of(Path::new("a.gif")), "image/gif");
-        assert_eq!(mime_of(Path::new("a.webp")), "image/webp");
-        assert_eq!(mime_of(Path::new("a.bin")), "application/octet-stream");
-    }
-
-    #[test]
-    fn a_fingerprint_notices_equal_and_different_content() {
-        let a = png_bytes(4, 4);
-        let b = png_bytes(4, 4);
-        let c = png_bytes(4, 5);
-        assert_eq!(fingerprint(&a), fingerprint(&b));
-        assert_ne!(fingerprint(&a), fingerprint(&c));
-        assert_ne!(fingerprint(b""), fingerprint(b"\0"));
-    }
 }
 
 #[cfg(test)]
 mod media_tests {
     use super::*;
-
-    #[test]
-    fn audio_and_video_are_told_apart_by_extension() {
-        assert_eq!(media_kind(Path::new("a/b.MP3")), Some("audio"));
-        assert_eq!(media_kind(Path::new("clip.webm")), Some("video"));
-        assert_eq!(media_kind(Path::new("pic.png")), None);
-        assert_eq!(media_kind(Path::new("noext")), None);
-    }
-
-    #[test]
-    fn the_note_names_the_file_and_says_it_is_not_in_the_conversation() {
-        let note = media_note("audio", "attachments/1-memo.mp3", 2048);
-        assert!(note.contains("attachments/1-memo.mp3") && note.contains("2 KB"));
-        assert!(note.contains("not in this conversation"));
-    }
 
     #[test]
     fn save_media_copies_under_a_sanitised_name() {

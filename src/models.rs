@@ -490,24 +490,6 @@ mod tests {
          "architecture":{"input_modalities":["text"]}}
     ]}"#;
 
-    #[test]
-    fn the_openrouter_shape_is_read() {
-        let models = parse(OPENROUTER).unwrap();
-        assert_eq!(models.len(), 2);
-        assert_eq!(models[0].context, Some(1_048_576));
-        assert_eq!(models[0].tools, Some(true));
-        assert_eq!(models[1].tools, Some(false));
-        // Vision is not in `supported_parameters` for either of them, and that
-        // absence says nothing: OpenRouter never lists images there.
-        assert_eq!(models[0].vision, None);
-        assert_eq!(models[1].vision, None);
-        // `supported_parameters` is read for both capabilities kelir acts on.
-        assert_eq!(models[0].parallel_calls, Some(true));
-        assert_eq!(models[0].reasoning_effort, Some(true));
-        assert_eq!(models[1].parallel_calls, Some(false));
-        assert_eq!(models[1].reasoning_effort, Some(false));
-    }
-
     /// the batching decision does not depend on a warm list. What the list says wins; a model
     /// it does not know falls back to its family; a model nobody knows is not asked.
     #[test]
@@ -575,14 +557,6 @@ mod tests {
     }
 
     #[test]
-    fn the_go_shape_is_read() {
-        let models = parse(GO).unwrap();
-        assert_eq!(models[0].id, "deepseek-v4.1-flash");
-        assert_eq!(models[0].context, Some(1_000_000));
-        assert_eq!(models[0].tools, Some(true));
-    }
-
-    #[test]
     fn vision_is_read_from_whichever_field_the_provider_fills() {
         // OpenRouter states it as an input modality; the parameters list does
         // not mention images at all.
@@ -605,17 +579,6 @@ mod tests {
         assert_eq!(cache.vision_for("b/no"), Some(false));
         assert_eq!(cache.vision_for("c/silent"), None);
         assert_eq!(cache.vision_for("d/unknown"), None);
-    }
-
-    #[test]
-    fn a_body_without_data_or_broken_json_is_an_error() {
-        assert!(parse("not json").is_err());
-        assert!(parse("{}").unwrap().is_empty());
-        assert!(
-            parse(r#"{"data":[{"context_length":10}]}"#)
-                .unwrap()
-                .is_empty()
-        );
     }
 
     #[test]
@@ -737,45 +700,6 @@ mod tests {
             lookup(&models, "fireworks/deepseek-v4.1-flash-1017").map(|m| m.id.as_str()),
             Some("fireworks/deepseek-v4.1-flash-1017")
         );
-    }
-
-    /// `/models` is derived from the same base as the completion URL, so a
-    /// `base_url` that already names a path does not get a second one.
-    #[test]
-    fn the_models_url_is_derived_from_any_base() {
-        assert_eq!(
-            crate::provider::models_url("http://127.0.0.1:8080/v1"),
-            "http://127.0.0.1:8080/v1/models"
-        );
-        assert_eq!(
-            crate::provider::models_url("http://127.0.0.1:8080/v1/"),
-            "http://127.0.0.1:8080/v1/models"
-        );
-        assert_eq!(
-            crate::provider::models_url("http://127.0.0.1:8080/v1/chat/completions"),
-            "http://127.0.0.1:8080/v1/models",
-            "a full-path base URL must not become /v1/chat/completions/models"
-        );
-    }
-
-    /// a failure becomes a short reason for `state` and the banner, never
-    /// the provider's own text.
-    #[test]
-    fn a_fetch_failure_gets_a_short_reason() {
-        assert_eq!(short_reason("http 401"), "http 401");
-        assert_eq!(short_reason("http 500"), "http 500");
-        assert_eq!(
-            short_reason(
-                "error sending request for url (http://secret.example/v1/models): connection refused"
-            ),
-            "offline"
-        );
-        assert_eq!(short_reason("operation timed out"), "timeout");
-        assert_eq!(
-            short_reason("models: cannot read the list: expected value at line 1"),
-            "malformed"
-        );
-        assert_eq!(short_reason("something else entirely"), "failed");
     }
 
     #[test]

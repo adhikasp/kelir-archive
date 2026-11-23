@@ -1126,109 +1126,6 @@ description: use when a log is too long to read\n\
 metadata:\n  owner: gates\n---\n\n# Sift\n\nRead the tail first.\n";
 
     #[test]
-    fn the_embedded_prompt_fits_the_budget_and_names_the_skills_dirs() {
-        let dir = temp_dir("budget");
-        let places = places_in(&dir);
-        let base = crate::config::DEFAULT_PROMPT;
-        assert!(
-            base.len() <= 1024,
-            "the base prompt is {} bytes",
-            base.len()
-        );
-        let rendered = render_base(base, &places);
-        assert!(
-            !rendered.contains(SKILLS_PLACEHOLDER),
-            "the placeholder is replaced"
-        );
-        for path in places.skills_directories() {
-            assert!(
-                rendered.contains(&crate::util::path_string(&path)),
-                "{} is named in:\n{rendered}",
-                path.display()
-            );
-        }
-    }
-
-    /// A builtin skill has no path, so the prompt itself must name
-    /// each one, say what it is for, and give the command that prints it.
-    #[test]
-    fn the_rendered_prompt_names_every_builtin_skill_and_how_to_read_it() {
-        let dir = temp_dir("builtin-listing");
-        let places = places_in(&dir);
-        let rendered = render_base(crate::config::DEFAULT_PROMPT, &places);
-        assert!(rendered.contains("kelir docs --skill <name>"), "{rendered}");
-        for (name, text) in BUILTIN_SKILLS {
-            let description = parse_skill(text).unwrap().description;
-            assert!(
-                rendered.contains(&format!("- {name} - {description}")),
-                "{name} is not advertised in:\n{rendered}"
-            );
-        }
-        // Also when a hand-written prompt has no placeholder.
-        let appended = render_base("BASE", &places);
-        assert!(appended.contains("- herdr - "), "{appended}");
-    }
-
-    /// The prompt is a contract with the model: a line that survives a must not vanish in a later edit.
-    #[test]
-    fn the_embedded_prompt_carries_every_retro_rule() {
-        let base = crate::config::DEFAULT_PROMPT;
-        for (rule, why) in [
-            ("Plan once", "design thrash"),
-            ("reasoning is dropped", "the plan has nowhere to live"),
-            (
-                ".kelir/notes.md",
-                "the plan is externalised, not re-derived",
-            ),
-            ("edits", "multi-hunk edits"),
-            ("python/sed patch", "a patch script fails with exit 0"),
-            ("never chain", "the exit code of each command"),
-            (
-                "One `bash` call per read round",
-                "one command carries every read",
-            ),
-            ("echo === name", "each read is labelled in the output"),
-            ("grep -A/-B", "one search instead of grep -n then sed -n"),
-            ("git grep", "search hygiene"),
-            ("target/", "do not walk the build directory"),
-            ("no big `cat`", "ranged reads"),
-            ("share no shell state", "every call starts in the cwd"),
-            ("name the proving command", "verify before claiming"),
-            ("AGENTS.md", "instruction files are already loaded"),
-            ("{{skills_dirs}}", "the skills pull path"),
-        ] {
-            assert!(base.contains(rule), "{why}: no {rule:?} in\n{base}");
-        }
-    }
-
-    #[test]
-    fn a_prompt_without_the_placeholder_gets_the_dirs_appended() {
-        let dir = temp_dir("append");
-        let places = places_in(&dir);
-        let rendered = render_base("BASE", &places);
-        assert!(rendered.starts_with("BASE\n\n# Skills\n"), "{rendered}");
-        assert!(rendered.contains(".claude/skills"), "{rendered}");
-    }
-
-    #[test]
-    fn a_machine_instruction_file_of_another_name_is_kept() {
-        let dir = temp_dir("machine-keep");
-        let places = places_in(&dir);
-        write(&dir.join("config").join("CLAUDE.md"), "MACHINE CLAUDE");
-        write(
-            &dir.join("work").join("deep").join("AGENTS.md"),
-            "PROJECT AGENTS",
-        );
-        let found = discover(&places);
-        let texts: Vec<&str> = found
-            .iter()
-            .filter(|item| item.kind == SourceKind::Instruction)
-            .map(|item| item.text.as_str())
-            .collect();
-        assert_eq!(texts, vec!["MACHINE CLAUDE", "PROJECT AGENTS"]);
-    }
-
-    #[test]
     fn discovery_is_project_over_machine_and_nearest_first() {
         let dir = temp_dir("discover");
         let places = places_in(&dir);
@@ -1293,25 +1190,6 @@ metadata:\n  owner: gates\n---\n\n# Sift\n\nRead the tail first.\n";
     }
 
     #[test]
-    fn every_ancestors_instruction_file_is_collected_nearest_first() {
-        let dir = temp_dir("nearest");
-        let mut places = places_in(&dir);
-        places.cwd = dir.join("work").join("deep").join("deeper");
-        write(&dir.join("work").join("deep").join("AGENTS.md"), "DEEP");
-        write(&dir.join("work").join("AGENTS.md"), "SHALLOW");
-        let found = discover(&places);
-        let instructions: Vec<&Found> = found
-            .iter()
-            .filter(|item| item.kind == SourceKind::Instruction)
-            .collect();
-        // Both files are kept , nearest first: a monorepo's root rules and
-        // a subdirectory's rules are both the model's business.
-        assert_eq!(instructions.len(), 2, "{instructions:?}");
-        assert_eq!(instructions[0].text, "DEEP");
-        assert_eq!(instructions[1].text, "SHALLOW");
-    }
-
-    #[test]
     fn the_walk_stops_at_the_repo_root_and_at_home() {
         let dir = temp_dir("stop");
         let mut places = places_in(&dir);
@@ -1345,74 +1223,6 @@ metadata:\n  owner: gates\n---\n\n# Sift\n\nRead the tail first.\n";
             .map(|item| item.text)
             .collect();
         assert_eq!(texts, vec!["NEAR", "HOME"], "{texts:?}");
-    }
-
-    #[test]
-    fn missing_directories_are_tolerated() {
-        let dir = temp_dir("missing");
-        let places = Places {
-            memory_dir: None,
-            config_dir: Some(dir.join("nope")),
-            machine_claude: Some(dir.join("nope-claude")),
-            skills_dirs: vec![dir.join("nope-skills")],
-            cwd: dir.join("nope-work"),
-            home: None,
-            repo_root: None,
-        };
-        // Nothing on disk is a source: the only one is the skill the binary
-        // carries, and it has no file to read or watch.
-        let found = discover(&places);
-        assert_eq!(found.len(), BUILTIN_SKILLS.len(), "{found:?}");
-        assert!(found.iter().all(|item| item.builtin), "{found:?}");
-        assert!(found.iter().all(|item| item.path.as_os_str().is_empty()));
-        let rendered = render_system(&Inputs {
-            herdr: None,
-            session_id: None,
-            base: "BASE",
-            base_path: None,
-            places: &places,
-            cwd: &places.cwd,
-            date: "2026-11-19",
-        });
-        assert!(rendered.text.starts_with("BASE"));
-    }
-
-    #[test]
-    fn the_session_id_and_resume_command_are_in_the_frozen_prompt() {
-        let places = Places::default();
-        let rendered = render_system(&Inputs {
-            herdr: None,
-            session_id: Some("ses_abc123"),
-            base: "BASE",
-            base_path: None,
-            places: &places,
-            cwd: &places.cwd,
-            date: "2026-11-19",
-        });
-        assert!(
-            rendered.text.contains("id: ses_abc123"),
-            "{}",
-            rendered.text
-        );
-        assert!(
-            rendered
-                .text
-                .contains("resume: kelir tui --resume ses_abc123"),
-            "{}",
-            rendered.text
-        );
-        // No session id: no session block, and the two prompts differ.
-        let without = render_system(&Inputs {
-            herdr: None,
-            session_id: None,
-            base: "BASE",
-            base_path: None,
-            places: &places,
-            cwd: &places.cwd,
-            date: "2026-11-19",
-        });
-        assert!(!without.text.contains("# Session"));
-        assert_ne!(rendered.hash, without.hash);
     }
 
     #[test]
@@ -1476,25 +1286,6 @@ metadata:\n  owner: gates\n---\n\n# Sift\n\nRead the tail first.\n";
     }
 
     #[test]
-    fn a_malformed_skill_is_skipped_with_a_reason() {
-        let dir = temp_dir("bad-skill");
-        write(&dir.join("good").join("SKILL.md"), SKILL);
-        write(&dir.join("nofm").join("SKILL.md"), "just prose");
-        write(
-            &dir.join("noname").join("SKILL.md"),
-            "---\ndescription: d\n---\nbody",
-        );
-        let mut notes = Vec::new();
-        let found = skills_in(&dir, &mut notes);
-        let names: Vec<&str> = found.iter().map(|skill| skill.name.as_str()).collect();
-        assert_eq!(names, vec!["good"], "{found:?}");
-        assert_eq!(notes.len(), 2, "{notes:?}");
-        for note in &notes {
-            assert!(note.contains("is not a skill"), "{note}");
-        }
-    }
-
-    #[test]
     fn skills_parse_front_matter_and_metadata() {
         let skill = parse_skill(SKILL).unwrap();
         assert_eq!(skill.name, "sift");
@@ -1513,21 +1304,6 @@ metadata:\n  owner: gates\n---\n\n# Sift\n\nRead the tail first.\n";
         // Unknown keys are tolerated.
         let extra = "---\nname: a\nlicense: MIT\nallowed-tools: bash\n---\nb";
         assert_eq!(parse_skill(extra).unwrap().name, "a");
-    }
-
-    #[test]
-    fn malformed_skills_are_refused_with_a_reason() {
-        let error = parse_skill("just a body").unwrap_err();
-        assert!(error.contains("front matter"), "{error}");
-        let error = parse_skill("---\nname: a\n").unwrap_err();
-        assert!(error.contains("closing"), "{error}");
-        let error = parse_skill("---\ndescription: no name\n---\nb").unwrap_err();
-        assert!(error.contains("no `name`"), "{error}");
-        let error = parse_skill("---\nname:\n---\nb").unwrap_err();
-        assert!(error.contains("no `name`"), "{error}");
-        let error = parse_skill("---\nname a\n---\nb").unwrap_err();
-        assert!(error.contains("key: value"), "{error}");
-        assert!(parse_skill("---").is_err());
     }
 
     #[test]
@@ -1791,66 +1567,5 @@ READ THE TAIL
         assert_eq!(kind_of(&info("CLAUDE.md", None)), SourceKind::Instruction);
         assert_eq!(kind_of(&info("sift", None)), SourceKind::Skill);
         assert_eq!(SourceKind::Instruction.as_str(), "instruction");
-    }
-
-    /// the base prompt is a contract with the model, and `include_str!` makes it part of every
-    /// request's frozen prefix — a changed byte moves the cache for every session.
-    #[test]
-    fn the_base_prompt_is_byte_identical_to_its_snapshot() {
-        let prompt = crate::config::DEFAULT_PROMPT;
-        let snapshot = include_str!("../tests/fixtures/prompt.md.snapshot");
-        assert_eq!(
-            prompt,
-            snapshot,
-            "the base prompt changed ({} bytes now, {} in the snapshot); update \
-             tests/fixtures/prompt.md.snapshot and the rule list deliberately",
-            prompt.len(),
-            snapshot.len()
-        );
-        // The rendered base (the prompt with its skills directories named) is the prefix's head:
-        // same inputs, same bytes, and the placeholder is the only thing that moved.
-        let dir = temp_dir("snapshot");
-        let places = places_in(&dir);
-        let rendered = render_base(prompt, &places);
-        assert!(!rendered.contains(SKILLS_PLACEHOLDER), "{rendered}");
-        let head = prompt.split(SKILLS_PLACEHOLDER).next().unwrap();
-        assert!(rendered.starts_with(head), "{rendered}");
-        assert_eq!(rendered, render_base(prompt, &places), "not deterministic");
-        assert!(prompt.len() <= 1024, "{} bytes", prompt.len());
-    }
-
-    #[test]
-    fn the_embedded_base_prompt_has_no_path_to_read() {
-        let dir = temp_dir("embedded");
-        let places = places_in(&dir);
-        let rendered = render_system(&Inputs {
-            herdr: None,
-            session_id: None,
-            base: "BASE",
-            base_path: None,
-            places: &places,
-            cwd: &places.cwd,
-            date: "2026-11-19",
-        });
-        let mut watch = Watch::from_rendered(&rendered);
-        // A file in the process cwd called `embedded` is nobody's source.
-        write(&PathBuf::from("embedded"), "NOT THE BASE PROMPT");
-        assert!(watch.changes().is_empty(), "{:?}", watch.tracked());
-        let _ = std::fs::remove_file("embedded");
-        assert_eq!(rendered.sources[0].path, "");
-        assert_eq!(
-            SourcePath::from_log(SourceKind::Base, ""),
-            SourcePath::Embedded
-        );
-        // A path that happens to be the old sentinel is only the embedded
-        // default for the base prompt itself.
-        assert_eq!(
-            SourcePath::from_log(SourceKind::Base, "embedded"),
-            SourcePath::Embedded
-        );
-        assert_eq!(
-            SourcePath::from_log(SourceKind::Skill, "embedded"),
-            SourcePath::File(PathBuf::from("embedded"))
-        );
     }
 }

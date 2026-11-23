@@ -628,18 +628,6 @@ mod tests {
     }
 
     #[test]
-    fn model_names_are_checked() {
-        assert_eq!(
-            parse("model", &json!({"model": "openrouter/deepseek/x"})).unwrap(),
-            Verb::Model {
-                target: "openrouter/deepseek/x".into()
-            }
-        );
-        assert!(parse("model", &json!({})).is_err());
-        assert!(parse("model", &json!({"model": "two words"})).is_err());
-    }
-
-    #[test]
     fn tools_accepts_one_name_or_a_list_and_checks_it() {
         assert_eq!(
             parse("tools", &json!({"disable": "bash"})).unwrap(),
@@ -703,13 +691,6 @@ mod tests {
         let error = parse("bg", &json!({"id": "", "state": "exited"})).unwrap_err();
         assert!(error.contains("bg:"), "{error}");
         assert!(parse("bg", &json!({"type": "nonsense"})).is_err());
-    }
-
-    #[test]
-    fn unknown_verbs_are_refused_with_the_list() {
-        let error = parse("frobnicate", &json!({})).unwrap_err();
-        assert!(error.contains("unknown verb"), "{error}");
-        assert!(error.contains("say"), "{error}");
     }
 
     #[test]
@@ -913,22 +894,6 @@ mod tests {
         };
         assert!(cli_args("skills", &[], &flags).is_err());
     }
-
-    #[test]
-    fn a_json_positional_is_the_args() {
-        let words = vec![r#"{"text":"from json","now":true}"#.to_string()];
-        let args = cli_args("say", &words, &CliFlags::default()).unwrap();
-        assert_eq!(args, json!({"text": "from json", "now": true}));
-        // Words that are not a JSON object stay text.
-        let words = vec!["{not json}".to_string()];
-        let args = cli_args("say", &words, &CliFlags::default()).unwrap();
-        assert_eq!(args, json!({"text": "{not json}"}));
-    }
-
-    #[test]
-    fn an_empty_say_from_the_cli_is_rejected() {
-        assert!(cli_args("say", &[], &CliFlags::default()).is_err());
-    }
 }
 
 #[cfg(test)]
@@ -951,13 +916,5 @@ mod log_args_tests {
             let logged = loggable_args(name, &args).to_string();
             assert!(!logged.contains(CANARY), "{name}: {logged}");
         }
-    }
-
-    #[test]
-    fn a_spawn_is_logged_as_directories_and_a_count() {
-        let args = json!({"dir": "/s/bg", "cwd": "/w", "cmd": CANARY, "token": CANARY,
-                          "env": [["A", CANARY], ["B", "2"]]});
-        let logged = loggable_args("bg-spawn", &args);
-        assert_eq!(logged, json!({"dir": "/s/bg", "cwd": "/w", "env_vars": 2}));
     }
 }

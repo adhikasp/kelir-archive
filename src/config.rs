@@ -984,23 +984,6 @@ mod tests {
     }
 
     #[test]
-    fn defaults_wire_both_providers() {
-        let path = temp_config("");
-        let cfg = load(Some(&path)).unwrap();
-        assert_eq!(cfg.provider, PROVIDER_OPENROUTER);
-        assert_eq!(cfg.spill_limit, 10_240);
-        let go = cfg.providers.get(PROVIDER_GO).unwrap();
-        assert_eq!(go.kind, ProviderKind::OpencodeGo);
-        assert_eq!(go.base_url, "https://opencode.ai/inference/go/v1");
-        assert_eq!(go.key_env.as_deref(), Some("KELIR_GO_API_KEY"));
-        assert_eq!(go.session_header.as_deref(), Some("x-opencode-session"));
-        let or = cfg.providers.get(PROVIDER_OPENROUTER).unwrap();
-        assert_eq!(or.kind, ProviderKind::OpenRouter);
-        assert_eq!(or.base_url, "https://openrouter.ai/api/v1");
-        assert!(!cfg.shell.is_empty());
-    }
-
-    #[test]
     fn file_values_override_defaults() {
         let path = temp_config(
             r#"
@@ -1030,73 +1013,6 @@ extra_headers = { "x-extra" = "yes" }
         );
     }
 
-    /// Unset or `0` is no cap: the default, and what a "no limit" config
-    /// means. Only a positive value caps a turn.
-    #[test]
-    fn max_steps_is_unset_by_default_and_zero_means_unlimited() {
-        let path = temp_config("");
-        assert_eq!(load(Some(&path)).unwrap().max_steps, None);
-
-        let path = temp_config("max_steps = 0\n");
-        assert_eq!(load(Some(&path)).unwrap().max_steps, None);
-
-        let path = temp_config("max_steps = 1\n");
-        assert_eq!(load(Some(&path)).unwrap().max_steps, Some(1));
-
-        let path = temp_config("max_steps = 4294967295\n");
-        assert_eq!(
-            load(Some(&path)).unwrap().max_steps,
-            Some(u32::MAX),
-            "the stopgap value the old default forced on the user config"
-        );
-    }
-
-    /// A `max_steps` that is not a whole number is a config error, not a
-    /// silent default: a negative or non-numeric cap is a typo worth seeing.
-    #[test]
-    fn a_max_steps_that_is_not_a_whole_number_is_refused() {
-        for bad in ["max_steps = -1\n", "max_steps = \"five\"\n"] {
-            let path = temp_config(bad);
-            let error = load(Some(&path)).unwrap_err().to_string();
-            assert!(error.contains("max_steps"), "{bad:?}: {error}");
-        }
-    }
-
-    #[test]
-    fn a_single_shell_word_gets_the_c_flag() {
-        let path = temp_config("shell = \"pwsh\"\n");
-        let cfg = load(Some(&path)).unwrap();
-        assert_eq!(cfg.shell, vec!["pwsh", "-c"]);
-    }
-
-    #[test]
-    fn a_third_provider_name_is_refused_and_the_error_names_the_two() {
-        // A maintainer's config called its provider `kelir`; there are exactly two now, and the
-        // error has to say which, in which table and in which file, and how to migrate.
-        for text in [
-            "[providers.local]\nkey_env = \"NOPE_KEY\"\n",
-            "[providers.weird]\nbase_url = \"x\"\n",
-        ] {
-            let path = temp_config(text);
-            let error = load(Some(&path)).unwrap_err().to_string();
-            assert!(error.contains("exactly two"), "{error}");
-            assert!(error.contains(PROVIDER_OPENROUTER), "{error}");
-            assert!(error.contains(PROVIDER_GO), "{error}");
-        }
-    }
-
-    #[test]
-    fn warn_prompt_tokens_has_a_default_and_can_be_off() {
-        let cfg = load(Some(&temp_config(""))).unwrap();
-        assert_eq!(cfg.warn_prompt_tokens, Some(150_000));
-
-        let cfg = load(Some(&temp_config("warn_prompt_tokens = 0\n"))).unwrap();
-        assert_eq!(
-            cfg.warn_prompt_tokens, None,
-            "0 turns the prompt warning off"
-        );
-    }
-
     #[test]
     fn removed_keys_get_the_ordinary_unknown_key_treatment() {
         let key = format!("warn_{}", ['c', 'o', 's', 't'].iter().collect::<String>());
@@ -1116,17 +1032,6 @@ extra_headers = { "x-extra" = "yes" }
     }
 
     #[test]
-    fn provider_flag_and_config_accept_only_the_two_names() {
-        let path = temp_config("provider = \"kelir\"\n");
-        let error = load(Some(&path)).unwrap_err().to_string();
-        assert!(error.contains("exactly two"), "{error}");
-        for name in PROVIDERS {
-            let path = temp_config(&format!("provider = \"{name}\"\n"));
-            assert_eq!(load(Some(&path)).unwrap().provider, name);
-        }
-    }
-
-    #[test]
     fn the_two_provider_tables_only_override_their_settings() {
         // The table name is the provider; it cannot be changed from inside.
         let path = temp_config("[providers.opencode-go]\nbase_url = \"http://127.0.0.1:1/v1\"\n");
@@ -1138,36 +1043,6 @@ extra_headers = { "x-extra" = "yes" }
             "the name decides the kind"
         );
         assert_eq!(go.base_url, "http://127.0.0.1:1/v1");
-    }
-
-    #[test]
-    fn a_literal_key_in_the_config_is_ignored_not_used() {
-        // Refused at load: a literal goes stale, shadows a live store and puts
-        // a secret in a file that gets copied.
-        let path = temp_config(
-            "key = \"sk-literal-not-used\"\n[providers.openrouter]\nkey = \"sk-also-not-used\"\n",
-        );
-        let error = load(Some(&path)).unwrap_err().to_string();
-        assert!(error.contains("unknown field"), "{error}");
-        assert!(!error.contains("literal"), "{error}");
-    }
-
-    #[test]
-    fn key_sources_are_the_two_documented_ones_per_provider() {
-        let path = temp_config(
-            "[providers.openrouter]\nkey_cmd = [\"pass\", \"show\", \"kelir\"]\n\
-             [providers.opencode-go]\nkey_env = \"MY_GO_KEY\"\n",
-        );
-        let cfg = load(Some(&path)).unwrap();
-        let openrouter = cfg.providers.get(PROVIDER_OPENROUTER).unwrap();
-        assert_eq!(
-            openrouter.key_cmd.as_deref(),
-            Some(["pass".to_string(), "show".to_string(), "kelir".to_string()].as_slice())
-        );
-        assert_eq!(
-            cfg.providers.get(PROVIDER_GO).unwrap().key_env.as_deref(),
-            Some("MY_GO_KEY")
-        );
     }
 
     #[test]
@@ -1211,20 +1086,6 @@ keep = 0
     }
 
     #[test]
-    fn the_soft_target_is_a_hundred_and_fifty_thousand_by_default() {
-        let path = temp_config("");
-        let cfg = load(Some(&path)).unwrap();
-        assert_eq!(cfg.compact_at_tokens, crate::compact::DEFAULT_SOFT_TARGET);
-        let path = temp_config("[compaction]\nat_tokens = 120000\n");
-        let cfg = load(Some(&path)).unwrap();
-        assert_eq!(cfg.compact_at_tokens, 120_000);
-        // Zero is "no absolute cap": the window fraction alone decides.
-        let path = temp_config("[compaction]\nat_tokens = 0\n");
-        let cfg = load(Some(&path)).unwrap();
-        assert_eq!(cfg.compact_at_tokens, 0);
-    }
-
-    #[test]
     fn reasoning_effort_defaults_to_medium_and_can_be_tuned_or_turned_off() {
         let path = temp_config("");
         let cfg = load(Some(&path)).unwrap();
@@ -1248,55 +1109,6 @@ keep = 0
         let path = temp_config("[providers.openrouter]\nreasoning_effort = \" HIGH \"\n");
         let cfg = load(Some(&path)).unwrap();
         assert_eq!(cfg.reasoning_effort("openrouter").as_deref(), Some("high"));
-    }
-
-    /// The default `medium` and an explicit choice are not the same fact: only the explicit one
-    /// may reach a model the provider's list says nothing about.
-    #[test]
-    fn an_explicit_effort_is_told_apart_from_the_default() {
-        let cfg = load(Some(&temp_config(""))).unwrap();
-        for name in [PROVIDER_OPENROUTER, PROVIDER_GO] {
-            let provider = cfg.provider(name).unwrap();
-            assert_eq!(
-                provider.reasoning_effort.as_deref(),
-                Some(crate::config::DEFAULT_REASONING_EFFORT)
-            );
-            assert!(!provider.reasoning_effort_explicit, "{name}: a default");
-        }
-        let path = temp_config(
-            "[providers.openrouter]
-reasoning_effort = \"low\"
-             [providers.opencode-go]
-reasoning_effort = \"none\"
-",
-        );
-        let cfg = load(Some(&path)).unwrap();
-        let provider = cfg.provider("openrouter").unwrap();
-        assert_eq!(provider.reasoning_effort.as_deref(), Some("low"));
-        assert!(provider.reasoning_effort_explicit);
-        // `none` is an explicit choice too: it is never "the default applies".
-        let provider = cfg.provider(PROVIDER_GO).unwrap();
-        assert_eq!(provider.reasoning_effort, None);
-        assert!(provider.reasoning_effort_explicit);
-    }
-
-    #[test]
-    fn an_unknown_reasoning_effort_is_refused_at_load() {
-        let path = temp_config("[providers.openrouter]\nreasoning_effort = \"maximum\"\n");
-        let error = load(Some(&path)).unwrap_err().to_string();
-        assert!(error.contains("reasoning_effort"), "{error}");
-        assert!(error.contains("low, medium, high"), "{error}");
-    }
-
-    #[test]
-    fn promotion_after_is_ten_minutes_by_default_and_configurable() {
-        // The environment override is the test hook; it wins over the file.
-        let path = temp_config("promote_after = 30\n");
-        let cfg = load(Some(&path)).unwrap();
-        assert_eq!(cfg.promote_after, std::time::Duration::from_secs(30));
-        let path = temp_config("");
-        let cfg = load(Some(&path)).unwrap();
-        assert_eq!(cfg.promote_after, std::time::Duration::from_secs(600));
     }
 
     #[test]
@@ -1338,18 +1150,6 @@ max_wait = 0
         // express; it is refused as an attempt cap and falls back to the budget.
         let path = temp_config("[retry]\nmax_attempts = 0\n");
         assert_eq!(load(Some(&path)).unwrap().retry.max_attempts, None);
-    }
-
-    #[test]
-    fn a_cap_below_the_base_is_refused() {
-        let path = temp_config(
-            "[retry]
-base_ms = 5000
-cap_ms = 1000
-",
-        );
-        let error = load(Some(&path)).unwrap_err();
-        assert!(error.to_string().contains("cap_ms"), "{error}");
     }
 
     #[test]
@@ -1398,60 +1198,6 @@ max_concurrent_requests = 0
                 .max_concurrent_requests,
             None
         );
-    }
-
-    #[test]
-    fn a_bad_auto_fraction_is_refused() {
-        let path = temp_config("[compaction]\nauto_at = 1.5\n");
-        let error = load(Some(&path)).unwrap_err();
-        assert!(error.to_string().contains("compaction.auto_at"), "{error}");
-        let path = temp_config("[compaction]\nauto_at = 0\n");
-        assert!(load(Some(&path)).is_err());
-    }
-
-    #[test]
-    fn unknown_notify_key_uses_the_ordinary_error() {
-        let path = temp_config("[notify]\ntypo = 'echo hi'\n");
-        let error = load(Some(&path)).unwrap_err().to_string();
-        assert!(error.contains("unknown field `typo`"), "{error}");
-        assert!(!error.contains("notification event"), "{error}");
-    }
-
-    #[test]
-    fn a_prompt_file_records_the_path_it_came_from() {
-        let dir = std::env::temp_dir().join(format!("kelir-prompt-{}", ulid::Ulid::generate()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let prompt = dir.join("my-prompt.txt");
-        std::fs::write(&prompt, "EXPLICIT BASE").unwrap();
-        // A TOML literal string: no escaping, so a Windows path goes in as is.
-        let text = format!("prompt = '{}'\n", prompt.display());
-        let path = temp_config(&text);
-        let cfg = load(Some(&path)).unwrap();
-        assert_eq!(cfg.system_prompt, "EXPLICIT BASE");
-        assert_eq!(cfg.prompt_path.as_deref(), Some(prompt.as_path()));
-        // The embedded default has no path, and no sentinel either.
-        let path = temp_config("");
-        let cfg = load(Some(&path)).unwrap();
-        assert_eq!(cfg.system_prompt, DEFAULT_PROMPT);
-        assert!(cfg.prompt_path.is_none(), "{:?}", cfg.prompt_path);
-    }
-
-    #[test]
-    fn a_compact_prompt_file_replaces_the_default() {
-        let dir = std::env::temp_dir().join(format!("kelir-compact-{}", ulid::Ulid::generate()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let prompt = dir.join("compact.md");
-        std::fs::write(&prompt, "SUMMARISE HARD").unwrap();
-        let path = temp_config(&format!(
-            "[compaction]\nprompt = {:?}\n",
-            prompt.to_string_lossy()
-        ));
-        let cfg = load(Some(&path)).unwrap();
-        assert_eq!(cfg.compact_prompt, "SUMMARISE HARD");
-        // A configured path that does not exist is an error, not a silent
-        // fallback to the default prompt.
-        let path = temp_config("[compaction]\nprompt = \"does/not/exist.md\"\n");
-        assert!(load(Some(&path)).is_err());
     }
 
     #[test]

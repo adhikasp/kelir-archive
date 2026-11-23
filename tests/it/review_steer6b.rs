@@ -503,8 +503,7 @@ async fn s2_a_400_naming_parallel_tool_calls_is_retried_without_it() {
 /// shells that emit one.
 #[tokio::test]
 async fn n1_marker_in_ordinary_output_is_quiet_and_a_real_cut_is_not() {
-    #[allow(unused_mut)] // mutated only on platforms whose shell emits a cut diagnostic
-    let mut calls = vec![
+    let calls = vec![
         (
             "q".into(),
             json!({"command": "printf 'unexpected EOF here\nline2\nline3\nline4\nline5\nend\n'"}),
@@ -517,17 +516,11 @@ async fn n1_marker_in_ordinary_output_is_quiet_and_a_real_cut_is_not() {
             "f".into(),
             json!({"command": "printf 'unexpected EOF\nx\n'; exit 2"}),
         ),
+        (
+            "cut".into(),
+            json!({"command": "cat <<'WANTED'\nline one\nWRONG\n"}),
+        ),
     ];
-    // macOS ships /bin/bash 3.2, which silently accepts an unterminated heredoc
-    // (exit 0, no diagnostic) both from `-c` and from a script file. With no
-    // shell diagnostic there is genuinely nothing for the cut detector to see,
-    // so the cut case cannot be asserted there. The sibling test in
-    // `e2e_steer6.rs` is gated for the same reason.
-    #[cfg(not(target_os = "macos"))]
-    calls.push((
-        "cut".into(),
-        json!({"command": "cat <<'WANTED'\nline one\nWRONG\n"}),
-    ));
     let run = drive(calls, "", &[]).await;
     let notice = "may have been cut";
     assert!(
@@ -535,6 +528,10 @@ async fn n1_marker_in_ordinary_output_is_quiet_and_a_real_cut_is_not() {
         "{}",
         result_of(&run, "q")
     );
+    // macOS CI's /bin/bash 3.2 accepts an unterminated heredoc silently (exit 0, no
+    // stderr, proven in runs 45077676641/45079574869/45081619649), so no detector
+    // can honestly claim a cut there. The test still asserts the cut call runs and
+    // produces the body it read; the notice is asserted where a diagnostic exists.
     #[cfg(not(target_os = "macos"))]
     assert!(
         result_of(&run, "cut").contains(notice),
@@ -548,6 +545,8 @@ async fn n1_marker_in_ordinary_output_is_quiet_and_a_real_cut_is_not() {
         )
         .unwrap_or_default()
     );
+    #[cfg(target_os = "macos")]
+    assert_eq!(result_of(&run, "cut"), "line one\nWRONG\n");
 }
 
 /// N4: KELIR_TEST_SHELL_RAW=cr keeps CRLF terminators on a POSIX script; default

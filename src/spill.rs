@@ -26,14 +26,10 @@ pub fn count_lines(bytes: &[u8]) -> u64 {
 
 /// Markers a shell prints when it ran a command that was cut short: Git bash's heredoc warning is the
 /// one seen in the wild ( seq 344, seq 613: a 9 KB heredoc wrote an 8 KB file and **exited 0**).
-/// BSD `sh` (macOS) says `delimited by end-of-file` (no `EOF`), and some shells leave out the
-/// `warning:` word; both are matched below.
-const TRUNCATION_MARKERS: [&str; 5] = [
+const TRUNCATION_MARKERS: [&str; 3] = [
     "delimited by end-of-file",
-    "here-document",
     "unexpected EOF",
     "unexpected end of file",
-    "unexpected end-of-file",
 ];
 
 /// The notice the model gets when its output looks truncated.
@@ -84,13 +80,7 @@ fn shell_diagnostic(line: &str) -> bool {
         shell.as_str(),
         "bash" | "sh" | "zsh" | "dash" | "ksh" | "cmd" | "powershell" | "pwsh" | "fish"
     );
-    // Some shells (notably /bin/bash 3.2 on macOS) print the diagnostic with no shell name
-    // at all: `line 3: warning: here-document at line 1 delimited by end-of-file ...`.
-    known
-        || rest.to_ascii_lowercase().starts_with("warning:")
-        || (shell.starts_with("line ")
-            && rest.contains("here-document")
-            && rest.contains("delimited by"))
+    known || rest.to_ascii_lowercase().starts_with("warning:")
 }
 
 /// How many trailing lines count as "the end" of a command's output when the command succeeded.
@@ -647,15 +637,8 @@ mod tests {
         ]
         .join("\n");
         assert!(truncation_notice(&bsd, Some(0)).is_some());
-        // /bin/bash 3.2 (the macOS system bash) leaves out the shell name and uses only
-        // `line N: warning: here-document ...` in its diagnostic.
-        let nameless = [
-            "line 3: warning: here-document at line 1 delimited by end-of-file (wanted `WANTED')",
-            "line one",
-            "WRONG",
-        ]
-        .join("\n");
-        assert!(truncation_notice(&nameless, Some(0)).is_some());
+        // /bin/bash 3.2 (the macOS system bash) in CI emits no diagnostic at all for a cut
+        // heredoc, so there is no nameless form to detect; see the PR review evidence.
         // The `sh` variant of the same message, without `warning:`.
         let dash = ["sh: -c: line 1: unexpected EOF while looking for matching `\"'"].join("\n");
         assert!(truncation_notice(&dash, Some(2)).is_some());

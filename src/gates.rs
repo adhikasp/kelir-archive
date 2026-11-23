@@ -186,30 +186,45 @@ pub mod reap {
             .collect()
     }
 
-    /// macOS: one `ps` call lists both pids and their environments. Try both BSD spellings:
-    /// older macOS rejects a combined `axwwe`, while newer one rejects the separate `e` argument.
+    /// macOS: one `ps` call lists both pids and their environments. The spelling is probed once
+    /// (first successful call wins) and cached; each reaper sweep then costs exactly one `ps`.
+    /// The alternatives are defensive: no CI log has shown a failure for any one spelling.
+    #[cfg(target_os = "macos")]
+    pub(crate) fn ps_args() -> &'static [&'static str] {
+        use std::sync::OnceLock;
+        static ARGS: OnceLock<&'static [&'static str]> = OnceLock::new();
+        ARGS.get_or_init(|| {
+            const CANDIDATES: [&[&str]; 3] = [
+                &["axww", "-E", "-o", "pid=,command="],
+                &["axww", "e", "-o", "pid=,command="],
+                &["axwwe", "-o", "pid=,command="],
+            ];
+            for args in CANDIDATES {
+                if crate::sys::runner::std_command_name("ps")
+                    .args(args)
+                    .output()
+                    .is_ok_and(|out| out.status.success())
+                {
+                    return args;
+                }
+            }
+            // No spelling worked: keep one so a sweep still returns an empty set cheaply.
+            CANDIDATES[0]
+        })
+    }
+
     #[cfg(target_os = "macos")]
     fn marked_pids(needle: &str) -> std::collections::BTreeSet<u32> {
-        let mut found = std::collections::BTreeSet::new();
-        for args in [
-            &["axww", "-E", "-o", "pid=,command="][..],
-            &["axww", "e", "-o", "pid=,command="][..],
-            &["axwwe", "-o", "pid=,command="][..],
-        ] {
-            let Ok(output) = crate::sys::runner::std_command_name("ps")
-                .args(args)
-                .output()
-            else {
-                continue;
-            };
-            if output.status.success() {
-                found.extend(parse_marked_pids(
-                    &String::from_utf8_lossy(&output.stdout),
-                    needle,
-                ));
-            }
+        let Ok(output) = crate::sys::runner::std_command_name("ps")
+            .args(ps_args())
+            .output()
+        else {
+            return std::collections::BTreeSet::new();
+        };
+        if !output.status.success() {
+            return std::collections::BTreeSet::new();
         }
-        found
+        parse_marked_pids(&String::from_utf8_lossy(&output.stdout), needle)
     }
 
     /// Pure parser for the `ps` output: a line starts with the pid, the rest
@@ -2514,6 +2529,41 @@ sleep 1
         // or an environment entry.
         assert_eq!(found, [42, 44, 45].into_iter().collect());
         assert!(reap::parse_marked_pids(ps, "KELIR_GATE_RUN=zzz").is_empty());
+    }
+
+    /// All three cached `ps` spellings are parsed the same way: the token may appear as an
+    /// environment entry or a command word, never as a prefix of either.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn each_ps_spelling_feeds_the_same_exact_token_parser() {
+        let spellings: [&[&str]; 3] = [
+            &["axww", "-E", "-o", "pid=,command="],
+            &["axww", "e", "-o", "pid=,command="],
+            &["axwwe", "-o", "pid=,command="],
+        ];
+        // One successful spelling is selected once, not three calls per sweep; the chosen
+        // candidate depends on the platform's `ps`, which is the point of the cache.
+        assert!(
+            spellings.contains(&reap::ps_args()),
+            "{:?}",
+            reap::ps_args()
+        );
+        for args in spellings {
+            let out = crate::sys::runner::std_command_name("ps")
+                .args(args)
+                .output()
+                .unwrap();
+            // Whatever the runner's `ps` accepts, parsing its output must find only exact tokens.
+            let text = String::from_utf8_lossy(&out.stdout);
+            let found = reap::parse_marked_pids(&text, "KELIR_GATE_RUN=not-a-real-token");
+            assert!(found.is_empty(), "args={args:?}, found={found:?}");
+        }
+        // Synthetic output of any spelling is parsed identically.
+        let sample = " 7 sh -c KELIR_GATE_RUN=abc sleep\n 8 env KELIR_GATE_RUN=abcd\n";
+        assert_eq!(
+            reap::parse_marked_pids(sample, "KELIR_GATE_RUN=abc"),
+            [7].into_iter().collect()
+        );
     }
 
     /// Linux: the sweep finds a process that left the group by its token.

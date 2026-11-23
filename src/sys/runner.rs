@@ -12,7 +12,7 @@ use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::process::Command;
 
-use crate::proc::ProcessGroup;
+use crate::sys::proc::ProcessGroup;
 
 /// Variables a scrubbed child inherits, matched without regard to case (Windows has none).
 /// Nothing here is a provider key, `KELIR_TOKEN`, `KELIR_SOCK` or a `key_env` name.
@@ -216,7 +216,7 @@ pub fn command(spec: &Spec) -> Result<(Command, ProcessGroup), String> {
     #[cfg(windows)]
     if spec.no_window {
         // A console-less parent's child would otherwise get its own visible console.
-        command.creation_flags(crate::proc::win::CREATE_NO_WINDOW);
+        command.creation_flags(crate::sys::proc::win::CREATE_NO_WINDOW);
     }
     #[cfg(not(windows))]
     let _ = spec.no_window;
@@ -224,7 +224,7 @@ pub fn command(spec: &Spec) -> Result<(Command, ProcessGroup), String> {
     #[cfg(windows)]
     let group = match spec.job_name.as_deref() {
         Some(name) => {
-            let job = crate::proc::win::Job::create_named(name, true)
+            let job = crate::sys::proc::win::Job::create_named(name, true)
                 .ok_or_else(|| "cannot create a job object".to_string())?;
             group.with_job(job)
         }
@@ -395,7 +395,7 @@ pub fn std_command_name(program: &str) -> std::process::Command {
 }
 pub fn start_std(
     command: &mut std::process::Command,
-    group: &crate::proc::StdGroup,
+    group: &crate::sys::proc::StdGroup,
 ) -> Result<std::process::Child, String> {
     let child = command
         .spawn()
@@ -414,7 +414,7 @@ pub fn job(name: &str) -> Result<ProcessGroup, String> {
     let group = ProcessGroup::new();
     #[cfg(windows)]
     {
-        let handle = crate::proc::win::Job::create_named(name, true)
+        let handle = crate::sys::proc::win::Job::create_named(name, true)
             .ok_or_else(|| "cannot create a job object".to_string())?;
         Ok(group.with_job(handle))
     }

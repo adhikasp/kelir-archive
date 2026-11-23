@@ -13,7 +13,7 @@ use tokio::sync::mpsc;
 use super::keys;
 use super::{BannerLine, Tui, View};
 use crate::ipc::Incoming;
-use crate::theme::Theme;
+use crate::tui::theme::Theme;
 
 /// How long the input thread waits for a key before checking again.
 const KEY_POLL: Duration = Duration::from_millis(30);

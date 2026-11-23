@@ -58,7 +58,7 @@ pub fn from_raw(
             return Err(format!("invalid {at}: server `{name}` has timeout = 0"));
         }
         for capability in &server.declare_capabilities {
-            if crate::channel::forbidden_capability(capability) {
+            if crate::features::channel::forbidden_capability(capability) {
                 return Err(format!(
                     "invalid {at}: server `{name}` declares `{capability}`: kelir has no permission relay"
                 ));
@@ -83,7 +83,7 @@ pub fn from_raw(
                 reply_tool: server
                     .reply_tool
                     .clone()
-                    .unwrap_or_else(|| crate::channel::DEFAULT_REPLY_TOOL.to_string()),
+                    .unwrap_or_else(|| crate::features::channel::DEFAULT_REPLY_TOOL.to_string()),
                 declare_capabilities: server.declare_capabilities.clone(),
             },
         );

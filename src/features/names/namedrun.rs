@@ -10,10 +10,10 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
-use crate::cli::RunArgs;
-use crate::event::{EventBody, LogEvent};
-use crate::joblock::{self, Guard, Outcome};
-use crate::names::Target;
+use crate::features::names::Target;
+use crate::log::event::{EventBody, LogEvent};
+use crate::main_cli::RunArgs;
+use crate::sys::joblock::{self, Guard, Outcome};
 
 /// Exit codes a scheduled run uses.
 pub const EXIT_ERROR: u8 = 1;
@@ -86,18 +86,18 @@ pub struct Status {
 }
 
 pub fn status_path(name: &str) -> PathBuf {
-    crate::names::dir().join(format!("{name}.status.json"))
+    crate::features::names::dir().join(format!("{name}.status.json"))
 }
 
 pub fn lock_path(name: &str) -> PathBuf {
-    crate::names::dir().join(format!("{name}.lock"))
+    crate::features::names::dir().join(format!("{name}.lock"))
 }
 
 /// Write STATUS atomically: a reader sees a whole old file or a whole new one.
 pub fn write_status(status: &Status) -> Result<(), String> {
     let path = status_path(&status.name);
     let json = serde_json::to_string_pretty(status).map_err(|error| error.to_string())?;
-    crate::atomic::write_atomic(&path, json.as_bytes())
+    crate::sys::atomic::write_atomic(&path, json.as_bytes())
         .map_err(|error| format!("cannot write {}: {error}", crate::util::path_string(&path)))
 }
 
@@ -236,7 +236,7 @@ struct Run {
 }
 
 fn session_events(id: &str) -> Vec<LogEvent> {
-    crate::event::read_events(&crate::paths::session_dir(id).join("events.jsonl"))
+    crate::log::event::read_events(&crate::paths::session_dir(id).join("events.jsonl"))
         .map(|read| read.events)
         .unwrap_or_default()
 }
@@ -267,7 +267,7 @@ fn base_status(name: &str, outcome: &str, session: String, started: String) -> S
 type ResolvedTarget = (Option<String>, Option<String>, Option<String>);
 
 fn resolve_target(name: &str, fresh: bool) -> Result<ResolvedTarget, String> {
-    let (resume, planned) = match crate::names::resolve_for_run(name)? {
+    let (resume, planned) = match crate::features::names::resolve_for_run(name)? {
         Target::Resume(id) => (Some(id), None),
         Target::New(id) => (None, Some(id)),
     };
@@ -279,8 +279,8 @@ fn resolve_target(name: &str, fresh: bool) -> Result<ResolvedTarget, String> {
     };
     let events = session_events(&old);
     let carry = carry_text(&events, &crate::paths::session_dir(&old));
-    let fresh_id = crate::names::new_session_id();
-    crate::names::set(name, &fresh_id)?;
+    let fresh_id = crate::features::names::new_session_id();
+    crate::features::names::set(name, &fresh_id)?;
     Ok((None, Some(fresh_id), carry))
 }
 
@@ -290,7 +290,7 @@ pub async fn run(args: RunArgs) -> u8 {
     let Some(name) = args.name.clone() else {
         return EXIT_USAGE;
     };
-    if let Err(why) = crate::names::validate(&name) {
+    if let Err(why) = crate::features::names::validate(&name) {
         eprintln!("kelir: run: {why}");
         return EXIT_USAGE;
     }
@@ -326,7 +326,7 @@ pub async fn run(args: RunArgs) -> u8 {
         }
     };
     if args.single_flight
-        && let Err(error) = crate::paths::create_private_dir(&crate::names::dir())
+        && let Err(error) = crate::paths::create_private_dir(&crate::features::names::dir())
     {
         eprintln!("kelir: run: cannot create the names directory: {error}");
         return EXIT_ERROR;
@@ -345,9 +345,9 @@ pub async fn run(args: RunArgs) -> u8 {
             Ok(Outcome::Held(guard)) => Some(guard),
             Ok(Outcome::Busy(holder)) => {
                 let mut status =
-                    base_status(&name, "skipped", String::new(), crate::event::now_ts());
+                    base_status(&name, "skipped", String::new(), crate::log::event::now_ts());
                 status.exit_code = Some(i32::from(EXIT_SKIPPED));
-                status.finished = Some(crate::event::now_ts());
+                status.finished = Some(crate::log::event::now_ts());
                 status.error = Some(match holder.pid {
                     Some(pid) => format!("another run is in flight (pid {pid} holds the lock)"),
                     None if holder.reason.is_empty() => "another run is in flight".into(),
@@ -375,7 +375,7 @@ pub async fn run(args: RunArgs) -> u8 {
         None
     };
 
-    let started = crate::event::now_ts();
+    let started = crate::log::event::now_ts();
     let mut run = Run {
         name: name.clone(),
         started: started.clone(),
@@ -425,8 +425,8 @@ pub async fn run(args: RunArgs) -> u8 {
         step_cap: args.common.max_steps.filter(|value| *value > 0),
         state: Some(state.clone()),
     };
-    let code = crate::session::run_with_options(
-        crate::session::RunRequest {
+    let code = crate::core::session::run_with_options(
+        crate::core::session::RunRequest {
             common: args.common,
             json: args.json,
             keep: false,
@@ -450,7 +450,7 @@ async fn fail_early(mut run: Run, message: &str, code: u8) -> u8 {
             run.session_id.clone(),
             run.started.clone(),
         );
-        status.finished = Some(crate::event::now_ts());
+        status.finished = Some(crate::log::event::now_ts());
         status.exit_code = Some(i32::from(code));
         status.error = Some(message.to_string());
         if let Err(error) = write_status(&status) {
@@ -483,7 +483,7 @@ pub async fn finalize(
         .iter()
         .filter(|event| event.seq > run.start_seq)
         .collect();
-    let mut tally = crate::usage::Tally::default();
+    let mut tally = crate::provider::usage::Tally::default();
     for event in &fresh {
         tally.observe(event.seq, &event.body);
     }
@@ -536,7 +536,7 @@ pub async fn finalize(
         run.session_id.clone(),
         run.started.clone(),
     );
-    status.finished = Some(crate::event::now_ts());
+    status.finished = Some(crate::log::event::now_ts());
     status.exit_code = Some(i32::from(exit));
     status.steps = steps;
     status.tokens = Tokens {
@@ -557,7 +557,7 @@ pub async fn finalize(
         eprintln!("kelir: run: {message}");
     }
     if !run.session_id.is_empty() {
-        crate::names::release_owner(&session_dir);
+        crate::features::names::release_owner(&session_dir);
     }
     if let Some(mut guard) = run.guard {
         guard.release();

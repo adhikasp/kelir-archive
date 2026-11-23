@@ -6,9 +6,9 @@
 
 use serde_json::{Value, json};
 
-use crate::cli::DoctorArgs;
 use crate::config::{self, Config, PROVIDERS};
-use crate::credentials;
+use crate::main_cli::DoctorArgs;
+use crate::provider::keys;
 
 /// `kelir doctor [--json] [--provider <name>]`.
 pub fn doctor(args: DoctorArgs) -> u8 {
@@ -88,18 +88,18 @@ fn report(cfg: &Config, name: &str) -> Value {
         "expires_at": Value::Null,
         "read_ms": Value::Null,
     });
-    match credentials::resolve(&mut provider_cfg) {
+    match keys::resolve(&mut provider_cfg) {
         Ok(credential) => {
             value["ok"] = json!(true);
             value["key_origin"] = json!(credential.describe());
-            value["expires_at"] = json!(credential.expires_at_ms.map(credentials::format_ms));
+            value["expires_at"] = json!(credential.expires_at_ms.map(keys::format_ms));
             value["expiry"] = json!(credential.expiry_text());
             value["read_ms"] = json!(credential.read_ms);
-            let expired = credential.is_expired(crate::models::now_ms());
+            let expired = credential.is_expired(crate::provider::models::now_ms());
             value["expired"] = json!(expired);
             if expired {
                 value["ok"] = json!(false);
-                value["fix"] = json!(credentials::REFRESH_FIX);
+                value["fix"] = json!(keys::REFRESH_FIX);
             }
         }
         Err(error) => {
@@ -108,7 +108,7 @@ fn report(cfg: &Config, name: &str) -> Value {
             value["expired"] = json!(expired);
             value["error"] = json!(error);
             if name == config::PROVIDER_GO || expired {
-                value["fix"] = json!(credentials::REFRESH_FIX);
+                value["fix"] = json!(keys::REFRESH_FIX);
             }
         }
     }

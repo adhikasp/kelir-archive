@@ -1,6 +1,6 @@
 //! Proof: render the idle screen and a long wrapped prompt as plain text.
-use kelir::editor::Key;
-use kelir::event::{EventBody, LogEvent, Payload};
+use kelir::log::event::{EventBody, LogEvent, Payload};
+use kelir::tui::editor::Key;
 use kelir::tui::{self, App, Press, View};
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;

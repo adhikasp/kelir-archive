@@ -63,7 +63,7 @@ pub enum Verb {
     /// Add or replace one skill or instruction source. It arrives as a
     /// `source` message at the tail, never as a system rewrite.
     Skills {
-        kind: crate::sources::SourceKind,
+        kind: crate::features::sources::source::SourceKind,
         name: String,
         /// The file (or skill directory) to read at apply time.
         path: Option<String>,
@@ -78,7 +78,7 @@ pub enum Verb {
     },
     /// A job reported itself or changed state: `kelir bg run` sends this over the session socket, and the
     /// session's own watcher sends the same thing for a job that settled.
-    Bg(Box<crate::bg::Status>),
+    Bg(Box<crate::features::bg::Status>),
     /// `cancel <id>`: kill one of this session's background jobs and record it `cancelled`. A job
     /// id the session did not start is refused before it gets here.
     Cancel {
@@ -90,7 +90,7 @@ pub enum Verb {
     },
     /// A child of this session settled (or the root reaped it): the session's own bookkeeping, raised by
     /// the task that waited for it.
-    Child(Box<crate::child::ChildNote>),
+    Child(Box<crate::features::children::ChildNote>),
     End,
     /// `status`: read-only.
     Status,
@@ -287,8 +287,8 @@ pub fn parse(name: &str, args: &Value) -> Result<Verb, String> {
                 return Err("skills: pass `path` (a file or a skill directory) or `text`".into());
             }
             let kind = match args.get("kind").and_then(Value::as_str).unwrap_or("skill") {
-                "skill" => crate::sources::SourceKind::Skill,
-                "instruction" => crate::sources::SourceKind::Instruction,
+                "skill" => crate::features::sources::source::SourceKind::Skill,
+                "instruction" => crate::features::sources::source::SourceKind::Instruction,
                 other => {
                     return Err(format!(
                         "skills: unknown kind `{other}` (skill, instruction)"
@@ -324,7 +324,7 @@ pub fn parse(name: &str, args: &Value) -> Result<Verb, String> {
         // A job's status file, as sent by `kelir bg run` or the session's own watcher. The parser is
         // strict: a malformed report is refused and nothing is recorded.
         "bg" => {
-            let status: crate::bg::Status = serde_json::from_value(args.clone())
+            let status: crate::features::bg::Status = serde_json::from_value(args.clone())
                 .map_err(|error| format!("bg: not a job status: {error}"))?;
             if status.id.trim().is_empty() {
                 return Err("bg: the job has no id".into());
@@ -357,7 +357,7 @@ pub fn loggable_args(name: &str, args: &Value) -> Value {
         "brief" => &["text"],
         "bg" => {
             // A job status, re-serialised: only the fields the type knows.
-            return serde_json::from_value::<crate::bg::Status>(args.clone())
+            return serde_json::from_value::<crate::features::bg::Status>(args.clone())
                 .ok()
                 .and_then(|status| serde_json::to_value(status).ok())
                 .unwrap_or_else(|| json!({}));
@@ -558,7 +558,7 @@ fn is_mcp_tool_name(name: &str) -> bool {
         Some((server, tool)) => (server, Some(tool)),
         None => (rest, None),
     };
-    crate::mcp::config::valid_name(server) && tool.is_none_or(|tool| !tool.is_empty())
+    crate::features::mcp::config::valid_name(server) && tool.is_none_or(|tool| !tool.is_empty())
 }
 
 #[cfg(test)]
@@ -656,7 +656,7 @@ mod tests {
     /// (the socket, or the session's own watcher) and is logged like everything else.
     #[test]
     fn a_job_status_is_a_verb_that_applies_at_the_first_boundary() {
-        let status = crate::bg::Status {
+        let status = crate::features::bg::Status {
             id: "bg_1".into(),
             state: "exited".into(),
             pid: Some(42),
@@ -823,7 +823,7 @@ mod tests {
         assert_eq!(
             verb,
             Verb::Skills {
-                kind: crate::sources::SourceKind::Skill,
+                kind: crate::features::sources::source::SourceKind::Skill,
                 name: "sift".into(),
                 path: None,
                 text: Some("read the tail".into()),
@@ -841,7 +841,7 @@ mod tests {
         assert_eq!(
             verb,
             Verb::Skills {
-                kind: crate::sources::SourceKind::Instruction,
+                kind: crate::features::sources::source::SourceKind::Instruction,
                 name: "house.md".into(),
                 path: Some("a/b.md".into()),
                 text: None,

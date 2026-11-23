@@ -10,18 +10,18 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use tokio::sync::{mpsc, oneshot};
 
-use crate::child::{
+use crate::features::children::{
     self, Admission, Caps, ChildNote, Entry, Handoff, KIND_BRIEF, KIND_CHILD, Lineage, NewChild,
     Registry, RootChannel,
 };
 
 use crate::core::session::types::Session;
 use crate::core::session::util::new_session_id;
-use crate::event::{EventBody, LogEvent, Payload};
-use crate::features::children_ops::{run_child, wake_text};
+use crate::core::verbs::{Pending, Verb};
+use crate::features::children::ops::{run_child, wake_text};
 use crate::ipc::{self, Incoming, Request, Response};
+use crate::log::event::{EventBody, LogEvent, Payload};
 use crate::tui::{View, note_event};
-use crate::verbs::{Pending, Verb};
 
 /// What the session keeps about the family it is in.
 pub(crate) struct Kids {
@@ -61,7 +61,7 @@ impl Kids {
                 sock: handoff.root_sock.clone(),
                 token: handoff.root_token.clone(),
             }),
-            key: crate::trust::random_hex(16),
+            key: crate::sys::trust::random_hex(16),
             brief: handoff.is_some_and(|handoff| handoff.kind == KIND_BRIEF),
             lineage,
             running: HashMap::new(),
@@ -95,7 +95,7 @@ pub(crate) struct Plan {
     pub(crate) root: String,
     pub(crate) root_sock: String,
     pub(crate) root_token: String,
-    pub(crate) groups: crate::proc::SessionGroups,
+    pub(crate) groups: crate::sys::proc::SessionGroups,
     /// A brief: the by-value copy of the log, and the cache id it shares.
     pub(crate) snapshot: Option<(PathBuf, Vec<LogEvent>)>,
 }
@@ -109,7 +109,7 @@ pub(crate) const REMOTE_TEXT: usize = 16 * 1024;
 
 pub(crate) fn internal(key: &str, mut args: Value) -> Request {
     args["key"] = json!(key);
-    Request::new(child::VERB, args, child::FROM_INTERNAL)
+    Request::new(children::VERB, args, children::FROM_INTERNAL)
 }
 
 pub(crate) async fn ask_loop(
@@ -132,7 +132,7 @@ pub(crate) async fn ask_loop(
 pub(crate) async fn ask_root(plan: &Plan, mut args: Value) -> Result<Response, String> {
     args["session"] = json!(plan.me);
     let request =
-        Request::new(child::VERB, args, "child").with_token(Some(plan.root_token.clone()));
+        Request::new(children::VERB, args, "child").with_token(Some(plan.root_token.clone()));
     ipc::request_value_within(
         &plan.root_sock,
         &request,
@@ -161,12 +161,12 @@ impl Session {
             .and_then(Value::as_str)
             .unwrap_or("")
             .to_string();
-        let own = request.from == child::FROM_INTERNAL
+        let own = request.from == children::FROM_INTERNAL
             && request
                 .args
                 .get("key")
                 .and_then(Value::as_str)
-                .is_some_and(|key| crate::trust::same(key, &self.kids.key));
+                .is_some_and(|key| crate::sys::trust::same(key, &self.kids.key));
         match op.as_str() {
             "admit-local" | "up-local" | "settle-local" | "note-started" | "note-settled"
             | "running" | "reap" => {
@@ -236,7 +236,7 @@ impl Session {
             .filter(|model| !model.trim().is_empty())
             .unwrap_or_else(|| self.provider.model.clone());
         let snapshot = brief.then(|| {
-            let cut = child::snapshot_cut(&self.log.events);
+            let cut = children::snapshot_cut(&self.log.events);
             (self.log.dir.clone(), self.log.events[..cut].to_vec())
         });
         let (root_sock, root_token) = match &self.kids.root {
@@ -267,7 +267,7 @@ impl Session {
     /// Settle the children whose process is gone (a crashed child must not keep
     pub(crate) fn reap_children(&mut self) {
         let reaped = self.kids.registry.reap(
-            &|entry| child::process_alive(entry.pid.unwrap_or(0), entry.started_ms),
+            &|entry| children::process_alive(entry.pid.unwrap_or(0), entry.started_ms),
             DEAD_GRACE,
         );
         for entry in reaped {
@@ -296,11 +296,11 @@ impl Session {
             }
             "reap" => {
                 self.reap_children();
-                Response::ok(child::VERB, 0, "now", json!({}))
+                Response::ok(children::VERB, 0, "now", json!({}))
             }
             "running" => {
                 self.kids.running.insert(text("child_id"), text("session"));
-                Response::ok(child::VERB, 0, "now", json!({}))
+                Response::ok(children::VERB, 0, "now", json!({}))
             }
             "up-local" => self.registry_up(&self.log.id.clone(), args),
             "settle-local" => self.registry_settle(&self.log.id.clone(), args),
@@ -312,10 +312,10 @@ impl Session {
                 let task = Payload::text(text("task"));
                 let background = args.get("background").and_then(Value::as_bool) == Some(true);
                 let model = text("model");
-                let body = crate::event::call_start(
+                let body = crate::log::event::call_start(
                     &child_id,
                     "child",
-                    crate::event::CallInfo::child(
+                    crate::log::event::CallInfo::child(
                         task,
                         &session,
                         &self.log.id,
@@ -328,7 +328,7 @@ impl Session {
                 match self.record(body) {
                     Ok(_) => {
                         self.sync();
-                        Response::ok(child::VERB, 0, "now", json!({}))
+                        Response::ok(children::VERB, 0, "now", json!({}))
                     }
                     Err(error) => Response::error(error),
                 }
@@ -354,7 +354,7 @@ impl Session {
                     verb: Verb::Child(Box::new(note)),
                     from: "child".into(),
                 });
-                Response::ok(child::VERB, 0, "now", json!({}))
+                Response::ok(children::VERB, 0, "now", json!({}))
             }
             _ => Response::error("child: unknown internal operation"),
         }
@@ -412,10 +412,10 @@ impl Session {
             Ok(admission) => admission,
             Err(refusal) => return Response::error(refusal.message()),
         };
-        let body = crate::event::call_start(
+        let body = crate::log::event::call_start(
             &admission.child_id,
             "child",
-            crate::event::CallInfo::child(
+            crate::log::event::CallInfo::child(
                 Payload::text(task),
                 &admission.session,
                 parent,
@@ -432,7 +432,7 @@ impl Session {
         }
         self.sync();
         Response::ok(
-            child::VERB,
+            children::VERB,
             0,
             "now",
             json!({
@@ -461,7 +461,7 @@ impl Session {
             .registry
             .get(child_id)
             .is_some_and(|entry| entry.killed);
-        Response::ok(child::VERB, 0, "now", json!({"kill": killed}))
+        Response::ok(children::VERB, 0, "now", json!({"kill": killed}))
     }
 
     pub(crate) fn registry_settle(&mut self, who: &str, args: &Value) -> Response {
@@ -490,7 +490,7 @@ impl Session {
                 let outcome = entry.outcome.clone().unwrap_or_default();
                 self.log_child_settled(&entry, &outcome, exit_code, &result);
                 self.queue_child_note(&entry, &outcome, exit_code, &result);
-                Response::ok(child::VERB, 0, "now", json!({"outcome": outcome}))
+                Response::ok(children::VERB, 0, "now", json!({"outcome": outcome}))
             }
             // Already settled (reaped, or reported twice): the first word stands.
             None => {
@@ -500,7 +500,7 @@ impl Session {
                     .get(&child_id)
                     .and_then(|entry| entry.outcome.clone())
                     .unwrap_or_default();
-                Response::ok(child::VERB, 0, "now", json!({"outcome": outcome}))
+                Response::ok(children::VERB, 0, "now", json!({"outcome": outcome}))
             }
         }
     }
@@ -512,11 +512,11 @@ impl Session {
         exit_code: Option<i32>,
         result: &str,
     ) {
-        let body = crate::event::call_settle(
+        let body = crate::log::event::call_settle(
             &entry.child_id,
             "child",
             outcome,
-            crate::event::CallSettle::default()
+            crate::log::event::CallSettle::default()
                 .exit_code(exit_code)
                 .result(Payload::text(result)),
         );
@@ -559,11 +559,11 @@ impl Session {
                 if settle.kind == "child" && settle.id == note.child_id)
         });
         if !settled {
-            self.record(crate::event::call_settle(
+            self.record(crate::log::event::call_settle(
                 &note.child_id,
                 "child",
                 &note.outcome,
-                crate::event::CallSettle::default()
+                crate::log::event::CallSettle::default()
                     .exit_code(note.exit_code)
                     .result(Payload::text(note.result.clone())),
             ))?;
@@ -639,7 +639,7 @@ impl Session {
             json!({"op": "kill", "target": target, "tree": tree, "session": self.log.id.clone()});
         tokio::spawn(async move {
             let request =
-                Request::new(child::VERB, forwarded, "child").with_token(Some(link.token));
+                Request::new(children::VERB, forwarded, "child").with_token(Some(link.token));
             let answer = match ipc::request_value_within(
                 &link.sock,
                 &request,
@@ -665,9 +665,9 @@ pub(crate) fn watch_children(tx: mpsc::UnboundedSender<Incoming>, key: String) {
             tokio::time::sleep(Duration::from_secs(1)).await;
             let (reply, _answer) = oneshot::channel();
             let request = Request::new(
-                crate::child::VERB,
+                crate::features::children::VERB,
                 json!({"op": "reap", "key": key}),
-                crate::child::FROM_INTERNAL,
+                crate::features::children::FROM_INTERNAL,
             );
             if tx
                 .send(Incoming {
@@ -685,14 +685,14 @@ pub(crate) fn watch_children(tx: mpsc::UnboundedSender<Incoming>, key: String) {
 
 /// A child session ends when its parent does.
 pub(crate) fn watch_parent(
-    handoff: crate::child::Handoff,
+    handoff: crate::features::children::Handoff,
     tx: mpsc::UnboundedSender<Incoming>,
     token: String,
 ) {
     tokio::spawn(async move {
         loop {
             tokio::time::sleep(Duration::from_millis(500)).await;
-            if crate::child::parent_alive(&handoff) {
+            if crate::features::children::parent_alive(&handoff) {
                 continue;
             }
             let (reply, _answer) = oneshot::channel();

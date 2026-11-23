@@ -228,7 +228,7 @@ pub fn search(query: &str) -> Vec<Hit> {
 }
 
 /// `kelir docs [topic]`, `--list`, `--search <words>`, `--skill <name>`.
-pub fn cli(args: &crate::cli::DocsArgs) -> u8 {
+pub fn cli(args: &crate::main_cli::DocsArgs) -> u8 {
     if let Some(name) = &args.skill {
         return print_skill(name);
     }
@@ -294,7 +294,7 @@ fn print_search(words: &str) -> u8 {
 /// `kelir docs --skill <name>`: a builtin skill's whole text (it has no file the
 /// model could read with `cat`).
 fn print_skill(name: &str) -> u8 {
-    match crate::sources::BUILTIN_SKILLS
+    match crate::features::sources::BUILTIN_SKILLS
         .iter()
         .find(|(skill, _)| *skill == name)
     {
@@ -306,7 +306,7 @@ fn print_skill(name: &str) -> u8 {
             0
         }
         None => {
-            let names: Vec<&str> = crate::sources::BUILTIN_SKILLS
+            let names: Vec<&str> = crate::features::sources::BUILTIN_SKILLS
                 .iter()
                 .map(|(skill, _)| *skill)
                 .collect();

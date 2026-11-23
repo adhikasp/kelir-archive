@@ -9,15 +9,15 @@ use std::time::Instant;
 use ratatui::text::Line;
 use tokio::sync::{mpsc, oneshot};
 
-use crate::activity::{self, Activity, Kind};
-use crate::attachments;
-use crate::commands::{self, Action, Parsed};
-use crate::editor::{Chip, Editor, Key, Outcome};
-use crate::herdr;
+use crate::features::attachments;
+use crate::features::herdr;
 use crate::ipc::{Incoming, Request};
-use crate::markdown::Stream;
-use crate::theme::Theme;
-use crate::tools_view::{self, CallLine};
+use crate::tui::activity::{self, Activity, Kind};
+use crate::tui::commands::{self, Action, Parsed};
+use crate::tui::editor::{Chip, Editor, Key, Outcome};
+use crate::tui::markdown::Stream;
+use crate::tui::theme::Theme;
+use crate::tui::tools_view::{self, CallLine};
 
 use super::keys::Press;
 use super::view;
@@ -341,14 +341,14 @@ impl App {
     }
 
     /// The rows of the block still streaming, rendered from the draft text.
-    pub fn live_view(&self) -> Vec<crate::markdown::Row> {
+    pub fn live_view(&self) -> Vec<crate::tui::markdown::Row> {
         if self.draft.trim().is_empty() {
             return Vec::new();
         }
-        let layout = crate::markdown::Layout::with_glyphs(self.width, self.theme.glyphs);
-        let mut rows = crate::markdown::open_rows(&self.draft, None, self.draft.len(), layout);
+        let layout = crate::tui::markdown::Layout::with_glyphs(self.width, self.theme.glyphs);
+        let mut rows = crate::tui::markdown::open_rows(&self.draft, None, self.draft.len(), layout);
         if rows.is_empty() {
-            rows = crate::markdown::render(&self.draft, layout);
+            rows = crate::tui::markdown::render(&self.draft, layout);
         }
         rows
     }
@@ -356,7 +356,7 @@ impl App {
     pub fn live_lines(&self) -> Vec<Line<'static>> {
         self.live_view()
             .iter()
-            .map(|row| row.line(self.theme, &crate::markdown::NoHighlight))
+            .map(|row| row.line(self.theme, &crate::tui::markdown::NoHighlight))
             .collect()
     }
 
@@ -452,7 +452,8 @@ impl App {
                         }
                     }
                 }
-                let layout = crate::markdown::Layout::with_glyphs(self.width, self.theme.glyphs);
+                let layout =
+                    crate::tui::markdown::Layout::with_glyphs(self.width, self.theme.glyphs);
                 let from = self.stream.delivered_bytes();
                 let settled = self.stream.settle(layout, 3);
                 if !settled.is_empty() {
@@ -460,7 +461,7 @@ impl App {
                     let text = self.stream.open().get(from..to).unwrap_or("").to_string();
                     let lines: Vec<Line<'static>> = settled
                         .iter()
-                        .map(|row| row.line(self.theme, &crate::markdown::NoHighlight))
+                        .map(|row| row.line(self.theme, &crate::tui::markdown::NoHighlight))
                         .collect();
                     self.pending_new += lines.len();
                     self.cached_rows.extend(lines.iter().cloned());
@@ -522,8 +523,8 @@ impl App {
         }
     }
 
-    fn apply_log(&mut self, event: &crate::event::LogEvent) {
-        use crate::event::EventBody;
+    fn apply_log(&mut self, event: &crate::log::event::LogEvent) {
+        use crate::log::event::EventBody;
         let now = Instant::now();
         match &event.body {
             EventBody::SessionStarted {
@@ -708,7 +709,7 @@ impl App {
         }
     }
 
-    fn add_usage(&mut self, usage: &crate::event::Usage) {
+    fn add_usage(&mut self, usage: &crate::log::event::Usage) {
         self.status.prompt_tokens += usage.prompt_tokens;
         self.status.last_prompt_tokens = usage.prompt_tokens;
         self.status.completion_tokens += usage.completion_tokens;
@@ -1018,7 +1019,7 @@ impl App {
             },
             None => "no tool output yet".to_string(),
         };
-        self.tail = crate::scrollback::wrap(&text, self.width).into();
+        self.tail = crate::tui::scrollback::wrap(&text, self.width).into();
         self.show_tail = true;
     }
 
@@ -1127,20 +1128,20 @@ fn osc52(text: &str) -> String {
     out
 }
 
-fn payload_text(value: &crate::event::Payload) -> String {
+fn payload_text(value: &crate::log::event::Payload) -> String {
     match value {
-        crate::event::Payload::Inline(value) => match value {
+        crate::log::event::Payload::Inline(value) => match value {
             serde_json::Value::String(text) => text.clone(),
             other => other.to_string(),
         },
-        crate::event::Payload::Blob(reference) => reference.preview.clone(),
+        crate::log::event::Payload::Blob(reference) => reference.preview.clone(),
     }
 }
 
-fn payload_value(value: &crate::event::Payload) -> serde_json::Value {
+fn payload_value(value: &crate::log::event::Payload) -> serde_json::Value {
     match value {
-        crate::event::Payload::Inline(inner) => inner.clone(),
-        crate::event::Payload::Blob(reference) => {
+        crate::log::event::Payload::Inline(inner) => inner.clone(),
+        crate::log::event::Payload::Blob(reference) => {
             serde_json::json!({"path": reference.path, "bytes": reference.bytes})
         }
     }

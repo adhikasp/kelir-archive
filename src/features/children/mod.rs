@@ -4,6 +4,12 @@
 //! A child is a `kelir` process the **session** starts on behalf of a `bash` call, so it lands in
 //! the session's process group (Unix) or Job Object (Windows) and dies with it.
 
+pub mod cli;
+mod feature;
+pub mod ops;
+
+pub(crate) use feature::*;
+
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -11,7 +17,7 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::event::{EventBody, LogEvent, Payload};
+use crate::log::event::{EventBody, LogEvent, Payload};
 
 pub const DEFAULT_MAX_DEPTH: u32 = 3;
 pub const DEFAULT_MAX_CHILDREN: u32 = 10;
@@ -235,7 +241,7 @@ impl Registry {
                 cap: self.caps.live,
             });
         }
-        let child_id = format!("chd_{}", crate::trust::random_hex(16));
+        let child_id = format!("chd_{}", crate::sys::trust::random_hex(16));
         self.entries.push(Entry {
             child_id: child_id.clone(),
             session: new.session.clone(),
@@ -428,7 +434,7 @@ pub fn millis(time: std::time::SystemTime) -> u64 {
 
 /// The start time of `pid` in ms, when the platform can say.
 pub fn start_ms(pid: u32) -> Option<u64> {
-    crate::proc::start_time(pid).map(millis)
+    crate::sys::proc::start_time(pid).map(millis)
 }
 
 /// Is `pid` the process that started at `started_ms`, and still running? A
@@ -437,7 +443,7 @@ pub fn process_alive(pid: u32, started_ms: Option<u64>) -> bool {
     if pid == 0 {
         return false;
     }
-    if !crate::proc::alive(pid) {
+    if !crate::sys::proc::alive(pid) {
         return false;
     }
     #[cfg(target_os = "linux")]
@@ -472,7 +478,7 @@ pub fn kill_registered(pid: u32, started_ms: Option<u64>) -> bool {
     }
     #[cfg(windows)]
     {
-        crate::proc::terminate_tree(pid) > 0
+        crate::sys::proc::terminate_tree(pid) > 0
     }
 }
 
@@ -536,7 +542,7 @@ impl std::fmt::Debug for RootChannel {
 /// back on.
 pub struct Host {
     pub child: tokio::process::Child,
-    pub group: crate::proc::ProcessGroup,
+    pub group: crate::sys::proc::ProcessGroup,
     pub pid: u32,
 }
 
@@ -691,7 +697,7 @@ pub fn seed_snapshot(
     // The snapshot is a log that ended cleanly, so opening it with a new task
     // starts a fresh turn instead of continuing one.
     let last = events[..cut].last().map(|event| event.seq).unwrap_or(0);
-    let now = crate::event::now_ts();
+    let now = crate::log::event::now_ts();
     for (offset, body) in [
         json!({"type": "turn_ended", "outcome": "done", "final_text": ""}),
         json!({"type": "session_ended", "reason": "snapshot"}),
@@ -724,7 +730,7 @@ fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-/// A child of this session settled: queued as a [`crate::verbs::Verb::Child`]
+/// A child of this session settled: queued as a [`crate::core::verbs::Verb::Child`]
 /// and applied at the next boundary.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ChildNote {
@@ -992,10 +998,10 @@ mod tests {
         let started = |child: &str, seq: u64| {
             LogEvent::new(
                 seq,
-                crate::event::call_start(
+                crate::log::event::call_start(
                     child.to_string(),
                     "child",
-                    crate::event::CallInfo {
+                    crate::log::event::CallInfo {
                         session: Some(format!("ses_{child}")),
                         parent: Some("root".into()),
                         depth: Some(1),
@@ -1003,21 +1009,21 @@ mod tests {
                         model: Some("m".into()),
                         name: KIND_CHILD.into(),
                         input: Some("t".into()),
-                        ..crate::event::CallInfo::default()
+                        ..crate::log::event::CallInfo::default()
                     },
                 ),
             )
         };
         let settled = LogEvent::new(
             3,
-            crate::event::call_settle(
+            crate::log::event::call_settle(
                 "a",
                 "child",
                 "done",
-                crate::event::CallSettle {
+                crate::log::event::CallSettle {
                     exit_code: Some(0),
                     result: Some("ok".into()),
-                    ..crate::event::CallSettle::default()
+                    ..crate::log::event::CallSettle::default()
                 },
             ),
         );
@@ -1053,10 +1059,10 @@ mod tests {
                 reasoning: None,
                 tool_calls: calls
                     .iter()
-                    .map(|id| crate::event::LoggedToolCall {
+                    .map(|id| crate::log::event::LoggedToolCall {
                         id: (*id).into(),
                         name: "bash".into(),
-                        args: crate::event::Payload::value(json!({"command": "x"})),
+                        args: crate::log::event::Payload::value(json!({"command": "x"})),
                     })
                     .collect(),
                 finish_reason: None,
@@ -1068,18 +1074,18 @@ mod tests {
     fn tool_settled(seq: u64, call: &str) -> LogEvent {
         LogEvent::new(
             seq,
-            crate::event::call_settle(
+            crate::log::event::call_settle(
                 call.to_string(),
                 "tool",
                 "ok",
-                crate::event::CallSettle {
+                crate::log::event::CallSettle {
                     exit_code: Some(0),
                     bytes: Some(0),
                     lines: Some(0),
                     out_path: Some(String::new()),
                     spilled: Some(false),
                     result: Some("".into()),
-                    ..crate::event::CallSettle::default()
+                    ..crate::log::event::CallSettle::default()
                 },
             ),
         )
@@ -1117,7 +1123,7 @@ mod tests {
                 kelir_version: "0.1.0".into(),
                 provider: "openrouter".into(),
                 model: "m".into(),
-                system: crate::event::SystemInfo {
+                system: crate::log::event::SystemInfo {
                     text: "SYS".into(),
                     hash: "h".into(),
                 },
@@ -1171,8 +1177,8 @@ mod tests {
             }
             other => panic!("{other:?}"),
         }
-        let folded_parent = crate::fold::fold(&events[..4], &source).unwrap();
-        let folded_child = crate::fold::fold(&child, &dest).unwrap();
+        let folded_parent = crate::log::fold::fold(&events[..4], &source).unwrap();
+        let folded_child = crate::log::fold::fold(&child, &dest).unwrap();
         assert_eq!(folded_child.system, folded_parent.system);
         assert_eq!(
             serde_json::to_value(&folded_child.messages).unwrap(),
@@ -1223,7 +1229,7 @@ mod tests {
                 reasoning: None,
                 tool_calls: vec![],
                 finish_reason: None,
-                usage: Some(crate::event::test_usage(1000, 10, 500, None)),
+                usage: Some(crate::log::event::test_usage(1000, 10, 500, None)),
             },
         )
     }
@@ -1233,7 +1239,7 @@ mod tests {
     #[test]
     fn a_brief_is_listed_as_a_brief_and_counts_only_its_own_tokens() {
         let mut events = vec![session_started("ses_brief"), user(2), usage_event(3)];
-        let plain = crate::childcli::node_from("ses_brief", &events, false).unwrap();
+        let plain = crate::features::children::cli::node_from("ses_brief", &events, false).unwrap();
         assert_eq!(plain.kind, "session");
         assert_eq!(own_start(&events), usize::MAX);
 
@@ -1248,10 +1254,10 @@ mod tests {
         ));
         events.push(usage_event(5));
         assert_eq!(own_start(&events), 3);
-        let node = crate::childcli::node_from("ses_brief", &events, false).unwrap();
+        let node = crate::features::children::cli::node_from("ses_brief", &events, false).unwrap();
         assert_eq!(node.kind, KIND_BRIEF);
         assert_eq!(node.task, "BRIEFQ why?");
-        let tally = crate::usage::Tally::from_events(&events, Default::default());
+        let tally = crate::provider::usage::Tally::from_events(&events, Default::default());
         assert_eq!(tally.requests, 1);
         assert_eq!(tally.last.as_ref().map(|last| last.prompt), Some(1000));
     }

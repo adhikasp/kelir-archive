@@ -10,13 +10,13 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use crate::cli::RunArgs as RunCliArgs;
+use crate::main_cli::RunArgs as RunCliArgs;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::mcp::broker::Broker;
-use crate::mcp::rpc::Notification;
+use crate::features::mcp::broker::Broker;
+use crate::features::mcp::rpc::Notification;
 
 /// The task of every session in this process comes from a remote chat user.
 /// Set once by `kelir channel`; no scheduler or CLI run sets it.
@@ -107,8 +107,8 @@ impl Message {
             slug(&self.server),
             slug(&self.conversation)
         );
-        if name.len() > crate::names::MAX_LEN {
-            name.truncate(crate::names::MAX_LEN);
+        if name.len() > crate::features::names::MAX_LEN {
+            name.truncate(crate::features::names::MAX_LEN);
             while name.ends_with('.') {
                 name.pop();
             }
@@ -261,7 +261,7 @@ pub fn parse_notification(note: &Notification) -> Result<Message, Drop> {
         .and_then(Value::as_array)
         .cloned()
         .unwrap_or_default();
-    if attachments.len() > crate::attachments::MAX_PER_PROMPT
+    if attachments.len() > crate::features::attachments::MAX_PER_PROMPT
         || attachments.iter().any(|item| {
             !item.is_object()
                 || item.as_object().is_some_and(|o| o.len() > 8)
@@ -312,7 +312,7 @@ struct Record {
 impl Spool {
     /// Open the server's spool, or create it.
     pub fn open(state: &Path, server: &str) -> Result<Spool, String> {
-        if !crate::mcp::config::valid_name(server) {
+        if !crate::features::mcp::config::valid_name(server) {
             return Err(format!("invalid channel server name `{server}`"));
         }
         let dir = state.join("spool");
@@ -504,7 +504,7 @@ impl Spool {
             body.push_str(&serde_json::to_string(&record).map_err(|e| e.to_string())?);
             body.push('\n');
         }
-        crate::atomic::write_atomic(&self.path, body.as_bytes())
+        crate::sys::atomic::write_atomic(&self.path, body.as_bytes())
             .map_err(|error| format!("cannot compact {}: {error}", self.path.display()))?;
         self.bytes = body.len() as u64;
         self.next_seq = next + 1;
@@ -527,7 +527,7 @@ pub fn forbidden_capability(name: &str) -> bool {
 
 /// Capabilities a channel server declared in `config.toml`, or the default. A
 /// forbidden one is filtered out even if a config bypassed validation.
-pub fn capabilities(config: &crate::mcp::config::ServerConfig) -> Value {
+pub fn capabilities(config: &crate::features::mcp::config::ServerConfig) -> Value {
     let list: Vec<&str> = if config.declare_capabilities.is_empty() {
         vec![DEFAULT_CAPABILITY]
     } else {
@@ -588,12 +588,12 @@ pub enum Outcome {
 }
 
 /// Read a session's newest `turn_ended` and the final assistant text.
-pub fn outcome(events: &[crate::event::LogEvent]) -> Outcome {
+pub fn outcome(events: &[crate::log::event::LogEvent]) -> Outcome {
     if let Some(turn) = events
         .iter()
         .rev()
-        .find(|event| matches!(event.body, crate::event::EventBody::TurnEnded { .. }))
-        && let crate::event::EventBody::TurnEnded {
+        .find(|event| matches!(event.body, crate::log::event::EventBody::TurnEnded { .. }))
+        && let crate::log::event::EventBody::TurnEnded {
             outcome,
             final_text,
             ..
@@ -608,8 +608,8 @@ pub fn outcome(events: &[crate::event::LogEvent]) -> Outcome {
     // No `turn_ended`: a gate deny counts only when no `user` event follows it.
     for event in events.iter().rev() {
         match &event.body {
-            crate::event::EventBody::User { .. } => break,
-            crate::event::EventBody::Gate {
+            crate::log::event::EventBody::User { .. } => break,
+            crate::log::event::EventBody::Gate {
                 decision, reason, ..
             } if decision == "deny" => return Outcome::Gated(reason.clone()),
             _ => {}
@@ -698,9 +698,11 @@ pub fn save_attachments(message: &Message, session_dir: &Path) -> Vec<String> {
         };
         if written.is_some() {
             let bytes = std::fs::metadata(&target).map(|m| m.len()).unwrap_or(0);
-            pointers.push(crate::attachments::pointer(
+            pointers.push(crate::features::attachments::pointer(
                 &format!("attachments/{base}"),
-                crate::attachments::dimensions(&std::fs::read(&target).unwrap_or_default()),
+                crate::features::attachments::dimensions(
+                    &std::fs::read(&target).unwrap_or_default(),
+                ),
                 bytes,
             ));
         }
@@ -773,25 +775,25 @@ fn reply_tool(broker: &Broker, server: &str) -> String {
 /// Start a turn in the conversation's named session. A fresh session takes the envelope as
 /// its task; a resumed one takes it as a new message.
 async fn start_turn(
-    common: &crate::cli::CommonArgs,
+    common: &crate::main_cli::CommonArgs,
     message: Message,
 ) -> Result<Option<Active>, String> {
     let name = message.session_name();
     // A channel conversation is a named session, but its task is a remote user message, not a
     // job's: `from: channel` on the user event and `prompt_submit` gates on the envelope.
-    let target = crate::names::resolve_for_run(&name)?;
+    let target = crate::features::names::resolve_for_run(&name)?;
     let (session, resume) = match target {
-        crate::names::Target::Resume(id) => (id, true),
-        crate::names::Target::New(id) => (id, false),
+        crate::features::names::Target::Resume(id) => (id, true),
+        crate::features::names::Target::New(id) => (id, false),
     };
     let dir = crate::paths::session_dir(&session);
     // `/stop` from chat maps to the `stop` verb (never a prompt): only the
     // session's own token, read from its dir, authorises it.
     if let Some(reason) = stop_command(&message.text) {
-        let args = crate::verbs::cli_args(
+        let args = crate::core::verbs::cli_args(
             "stop",
             &[],
-            &crate::verbs::CliFlags {
+            &crate::core::verbs::CliFlags {
                 reason: Some(reason),
                 ..Default::default()
             },
@@ -801,12 +803,12 @@ async fn start_turn(
             &dir,
             &session,
             &request,
-            crate::child::FOREGROUND_WAIT,
+            crate::features::children::FOREGROUND_WAIT,
         )
         .await;
         return Ok(None);
     }
-    let start_seq = crate::event::read_events(&dir.join("events.jsonl"))
+    let start_seq = crate::log::event::read_events(&dir.join("events.jsonl"))
         .map(|read| read.events.len() as u64)
         .unwrap_or(0);
     let pointers = save_attachments(&message, &dir);
@@ -832,7 +834,7 @@ async fn start_turn(
             timeout: None,
             task_file: None,
         };
-        crate::channel::with_next_id(started, crate::session::run(task)).await
+        crate::features::channel::with_next_id(started, crate::core::session::run(task)).await
     };
     if code != 0 {
         return Err(format!("session {session} exited {code}"));
@@ -840,9 +842,9 @@ async fn start_turn(
     Ok(Some(Active { session, start_seq }))
 }
 
-fn turn_events(active: &Active) -> Vec<crate::event::LogEvent> {
+fn turn_events(active: &Active) -> Vec<crate::log::event::LogEvent> {
     let path = crate::paths::session_dir(&active.session).join("events.jsonl");
-    let read = crate::event::read_events(&path).unwrap_or_default();
+    let read = crate::log::event::read_events(&path).unwrap_or_default();
     read.events
         .into_iter()
         .skip(active.start_seq as usize)
@@ -1001,19 +1003,19 @@ fn write_status(state: &Path, status: &Status) {
         return;
     }
     let bytes = serde_json::to_vec(status).unwrap_or_default();
-    let _ = crate::atomic::write_atomic(&crate::paths::channel_status_path_in(state), &bytes);
+    let _ = crate::sys::atomic::write_atomic(&crate::paths::channel_status_path_in(state), &bytes);
 }
 
 /// Everything the concurrent turns share. One thread (a `LocalSet`), so plain
 /// `RefCell`s; no borrow is ever held across an `.await`.
 struct Shared {
-    common: crate::cli::CommonArgs,
+    common: crate::main_cli::CommonArgs,
     broker: Broker,
     cfg: Config,
     state: PathBuf,
     spools: std::cell::RefCell<BTreeMap<String, Spool>>,
     counters: std::cell::RefCell<Counters>,
-    herdr: std::cell::RefCell<Option<crate::herdr::Herdr>>,
+    herdr: std::cell::RefCell<Option<crate::features::herdr::Herdr>>,
     dispatcher: std::cell::RefCell<Dispatcher>,
     inflight: std::cell::Cell<usize>,
 }
@@ -1038,7 +1040,7 @@ impl Shared {
         }
     }
 
-    fn report(&self, state: crate::herdr::State) {
+    fn report(&self, state: crate::features::herdr::State) {
         if let Some(writer) = self.herdr.borrow_mut().as_mut() {
             writer.report(state);
         }
@@ -1067,7 +1069,7 @@ async fn process(message: Message, shared: Rc<Shared>) {
     process_turn(message, &shared).await;
     shared.dispatcher.borrow_mut().finish(&conversation);
     if shared.dispatcher.borrow().active() == 0 {
-        shared.report(crate::herdr::State::Idle);
+        shared.report(crate::features::herdr::State::Idle);
     }
     write_status(&shared.state, &shared.snapshot());
 }
@@ -1085,7 +1087,7 @@ async fn process_turn(message: Message, shared: &Shared) {
             return;
         }
     }
-    shared.report(crate::herdr::State::Working);
+    shared.report(crate::features::herdr::State::Working);
     let turn = start_turn(&shared.common, message.clone()).await;
     let final_outcome = match &turn {
         Err(error) => Outcome::Failed(error.clone()),
@@ -1110,7 +1112,7 @@ async fn process_turn(message: Message, shared: &Shared) {
         if let Err(error) = spool.done(&message.id) {
             eprintln!("kelir channel: spool done: {error}");
         }
-        if let Ok(true) = spool.compact(shared.cfg.spool_limit, &crate::event::now_ts())
+        if let Ok(true) = spool.compact(shared.cfg.spool_limit, &crate::log::event::now_ts())
             && let Ok(fresh) = Spool::open(&shared.state, &server)
         {
             // The compaction rewrite is durable; reopen so the handle follows
@@ -1121,7 +1123,7 @@ async fn process_turn(message: Message, shared: &Shared) {
 }
 
 /// `kelir channel`: run all configured channel servers until interrupted.
-pub async fn run(args: crate::cli::ChannelArgs) -> u8 {
+pub async fn run(args: crate::main_cli::ChannelArgs) -> u8 {
     // Turns run concurrently on one thread (their futures are not `Send`), hence a `LocalSet`.
     let (tx, rx) = tokio::sync::oneshot::channel();
     let spawned = std::thread::Builder::new()
@@ -1150,8 +1152,8 @@ pub async fn run(args: crate::cli::ChannelArgs) -> u8 {
     rx.await.unwrap_or(1)
 }
 
-async fn drive(args: crate::cli::ChannelArgs) -> u8 {
-    crate::signals::install();
+async fn drive(args: crate::main_cli::ChannelArgs) -> u8 {
+    crate::sys::signals::install();
     let cfg = match crate::config::load(args.common.config.as_deref()) {
         Ok(cfg) => cfg,
         Err(error) => {
@@ -1208,11 +1210,12 @@ async fn drive(args: crate::cli::ChannelArgs) -> u8 {
             }
         }
     }
-    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<crate::mcp::rpc::Notification>();
+    let (tx, mut rx) =
+        tokio::sync::mpsc::unbounded_channel::<crate::features::mcp::rpc::Notification>();
     broker.set_channel_sink(tx);
-    let mut herdr = crate::herdr::Herdr::detect(false);
+    let mut herdr = crate::features::herdr::Herdr::detect(false);
     if let Some(writer) = herdr.as_mut() {
-        writer.report(crate::herdr::State::Idle);
+        writer.report(crate::features::herdr::State::Idle);
     }
     // Connect each channel server now: capability negotiation is what makes a
     // bridge start sending. Failures are logged, never fatal for other servers.
@@ -1308,7 +1311,7 @@ async fn drive(args: crate::cli::ChannelArgs) -> u8 {
                 }
             }
             _ = checked.tick() => {}
-            _ = crate::signals::interrupted() => break,
+            _ = crate::sys::signals::interrupted() => break,
         }
         // Replay unfinished messages, then start what the caps allow.
         let mut pending: Vec<Message> = shared
@@ -1352,7 +1355,7 @@ async fn drive(args: crate::cli::ChannelArgs) -> u8 {
             return 0;
         }
     }
-    shared.report(crate::herdr::State::Idle);
+    shared.report(crate::features::herdr::State::Idle);
     0
 }
 
@@ -1595,20 +1598,20 @@ mod tests {
         let a = message("m1").session_name();
         let b = message("m1").session_name();
         assert_eq!(a, b);
-        crate::names::validate(&a).unwrap();
+        crate::features::names::validate(&a).unwrap();
         let odd = Message {
             conversation: "Topic / with spaces!".into(),
             ..message("m2")
         }
         .session_name();
-        crate::names::validate(&odd).unwrap();
+        crate::features::names::validate(&odd).unwrap();
         let long = Message {
             conversation: "x".repeat(100),
             ..message("m3")
         }
         .session_name();
-        assert!(long.len() <= crate::names::MAX_LEN);
-        crate::names::validate(&long).unwrap();
+        assert!(long.len() <= crate::features::names::MAX_LEN);
+        crate::features::names::validate(&long).unwrap();
         assert_ne!(
             message("m").session_name(),
             Message {

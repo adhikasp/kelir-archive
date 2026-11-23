@@ -34,7 +34,7 @@ const EVENT_TOPICS: &[&str] = &[
 /// The `note.kind` values a producer writes. A value in this list must be
 /// described in `events.md`; a value the docs describe must be written here.
 const NOTE_KINDS: &[(&str, &str)] = &[
-    ("prompt_tokens", include_str!("../usage.rs")),
+    ("prompt_tokens", include_str!("../provider/usage.rs")),
     ("notify", include_str!("../core/session/report.rs")),
 ];
 
@@ -98,13 +98,13 @@ fn reference_mentions_everything() {
             missing.push(format!("{label} `{name}` (docs/reference/{topic}.md)"));
         }
     };
-    for name in crate::verbs::Verb::NAMES {
+    for name in crate::core::verbs::Verb::NAMES {
         check("verbs", name, "verb");
     }
     for name in crate::config::KEYS {
         check("config", name, "config key");
     }
-    for name in crate::event::EventBody::NAMES {
+    for name in crate::log::event::EventBody::NAMES {
         check("events", name, "event");
     }
     for var in crate::envs::VARS {
@@ -223,8 +223,8 @@ fn the_base_prompt_names_kelir_docs_within_its_budget() {
 
 #[test]
 fn the_builtin_skill_is_a_valid_agent_skill_that_points_at_the_reference() {
-    let skill = crate::sources::parse_skill(SKILL).expect("the builtin skill parses");
-    assert_eq!(skill.name, crate::sources::BUILTIN_SKILL_NAME);
+    let skill = crate::features::sources::parse_skill(SKILL).expect("the builtin skill parses");
+    assert_eq!(skill.name, crate::features::sources::BUILTIN_SKILL_NAME);
     // The description is the "when": it has to say what the skill is for, and
     // name the surface, because it is all a pushed hint would show.
     let description = skill.description.to_ascii_lowercase();
@@ -246,7 +246,7 @@ fn the_builtin_skill_is_a_valid_agent_skill_that_points_at_the_reference() {
         );
     }
     assert!(
-        SKILL.len() <= crate::sources::MAX_SKILL_BYTES,
+        SKILL.len() <= crate::features::sources::MAX_SKILL_BYTES,
         "the builtin skill is {} bytes",
         SKILL.len()
     );
@@ -256,8 +256,9 @@ fn the_builtin_skill_is_a_valid_agent_skill_that_points_at_the_reference() {
 
 #[test]
 fn the_delegation_and_herdr_skills_are_valid_short_and_say_what_they_must() {
-    for (name, text) in crate::sources::BUILTIN_SKILLS {
-        let skill = crate::sources::parse_skill(text).unwrap_or_else(|e| panic!("{name}: {e}"));
+    for (name, text) in crate::features::sources::BUILTIN_SKILLS {
+        let skill =
+            crate::features::sources::parse_skill(text).unwrap_or_else(|e| panic!("{name}: {e}"));
         assert_eq!(skill.name, name);
         assert!(!skill.description.is_empty(), "{name}: no description");
         assert!(text.len() <= 6 * 1024, "{name}: skill too long");
@@ -271,8 +272,8 @@ fn the_delegation_and_herdr_skills_are_valid_short_and_say_what_they_must() {
         }
     }
     let (delegation, herdr) = (
-        crate::sources::BUILTIN_SKILLS[1].1,
-        crate::sources::BUILTIN_SKILLS[2].1,
+        crate::features::sources::BUILTIN_SKILLS[1].1,
+        crate::features::sources::BUILTIN_SKILLS[2].1,
     );
     for (text, needles) in [
         (
@@ -366,9 +367,9 @@ fn commands_in(text: &str) -> Vec<(String, Vec<String>, Vec<String>)> {
 #[test]
 fn builtin_skills_name_only_subcommands_and_flags_kelir_help_lists() {
     use clap::CommandFactory as _;
-    let root = crate::cli::Cli::command();
+    let root = crate::main_cli::Cli::command();
     let mut checked = 0;
-    for (name, text) in crate::sources::BUILTIN_SKILLS {
+    for (name, text) in crate::features::sources::BUILTIN_SKILLS {
         for (line, path, flags) in commands_in(text) {
             let mut command = &root;
             let mut walked = Vec::new();
@@ -422,7 +423,7 @@ and `kelir run --warp`
 ",
     );
     assert_eq!(found.len(), 3);
-    let root = crate::cli::Cli::command();
+    let root = crate::main_cli::Cli::command();
     // The real ones resolve (the merge of children made `--child` and `brief` real)...
     let run = root.find_subcommand("run").unwrap();
     assert!(

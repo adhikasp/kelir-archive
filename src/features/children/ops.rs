@@ -4,11 +4,11 @@ use serde_json::{Value, json};
 use std::path::Path;
 use tokio::sync::oneshot;
 
-use crate::child::{self, ChildNote, Entry, Handoff, KIND_BRIEF, Registry};
 use crate::core::session::types::Session;
+use crate::core::verbs::Verb;
+use crate::features::children::{self, ChildNote, Entry, Handoff, KIND_BRIEF, Registry};
 use crate::features::children::{Plan, REMOTE_TEXT, ask_loop, ask_root, internal, state_of};
 use crate::ipc::{Request, Response};
-use crate::verbs::Verb;
 
 impl Session {
     /// Kill the live descendants of `asker` that `target` (or `tree`) names.
@@ -71,7 +71,7 @@ impl Session {
                 continue;
             }
             if let Some(pid) = entry.pid {
-                child::kill_registered(pid, entry.started_ms);
+                children::kill_registered(pid, entry.started_ms);
             }
             stopped.push(entry.session);
         }
@@ -81,7 +81,7 @@ impl Session {
             format!("stopped {}: {}", stopped.len(), stopped.join(", "))
         };
         Response::ok(
-            child::VERB,
+            children::VERB,
             0,
             "now",
             json!({"message": message, "stopped": stopped}),
@@ -145,7 +145,7 @@ pub(crate) async fn run_child(plan: Plan, reply: oneshot::Sender<Response>) {
     let admit_args = json!({
         "kind": plan.kind,
         "background": plan.background,
-        "task": child::clip(&plan.task, REMOTE_TEXT),
+        "task": children::clip(&plan.task, REMOTE_TEXT),
         "model": plan.model,
     });
     let root_is_me = plan.me == plan.root;
@@ -193,9 +193,10 @@ pub(crate) async fn run_child(plan: Plan, reply: oneshot::Sender<Response>) {
     };
 
     // 2. A brief's snapshot.
-    let dir = child::session_dir(&session);
+    let dir = children::session_dir(&session);
     if let Some((source, events)) = &plan.snapshot
-        && let Err(message) = child::seed_snapshot(source, &dir, events, &session, &plan.me, depth)
+        && let Err(message) =
+            children::seed_snapshot(source, &dir, events, &session, &plan.me, depth)
     {
         let outcome = settle("error".into(), None, message.clone()).await;
         let _ = outcome;
@@ -213,7 +214,7 @@ pub(crate) async fn run_child(plan: Plan, reply: oneshot::Sender<Response>) {
         cwd: plan.cwd.clone(),
         parent: plan.me.clone(),
         parent_pid: std::process::id(),
-        parent_start_ms: child::start_ms(std::process::id()),
+        parent_start_ms: children::start_ms(std::process::id()),
         depth,
         root: plan.root.clone(),
         root_sock: plan.root_sock.clone(),
@@ -221,7 +222,7 @@ pub(crate) async fn run_child(plan: Plan, reply: oneshot::Sender<Response>) {
         cache_id: (plan.kind == KIND_BRIEF).then(|| plan.me.clone()),
     };
     let _ = crate::paths::create_private_dir(&dir);
-    let mut host = match child::spawn_host(&handoff, &dir.join("host.err")).await {
+    let mut host = match children::spawn_host(&handoff, &dir.join("host.err")).await {
         Ok(host) => host,
         Err(message) => {
             settle("error".into(), None, message.clone()).await;
@@ -231,7 +232,7 @@ pub(crate) async fn run_child(plan: Plan, reply: oneshot::Sender<Response>) {
     plan.groups.keep(host.group.clone());
     let up = json!({
         "child_id": child_id, "pid": host.pid,
-        "started_ms": child::start_ms(host.pid),
+        "started_ms": children::start_ms(host.pid),
     });
     let upped = if root_is_me {
         ask_loop(
@@ -262,7 +263,7 @@ pub(crate) async fn run_child(plan: Plan, reply: oneshot::Sender<Response>) {
         && let Some(reply) = reply.take()
     {
         let _ = reply.send(Response::ok(
-            child::VERB,
+            children::VERB,
             0,
             "now",
             json!({"child_id": child_id, "session": session, "depth": depth}),
@@ -276,7 +277,7 @@ pub(crate) async fn run_child(plan: Plan, reply: oneshot::Sender<Response>) {
             use tokio::io::AsyncReadExt as _;
             let mut bytes = Vec::new();
             let _ = stdout
-                .take(child::RESULT_LIMIT as u64 + 1)
+                .take(children::RESULT_LIMIT as u64 + 1)
                 .read_to_end(&mut bytes)
                 .await;
             out = String::from_utf8_lossy(&bytes).into_owned();
@@ -306,7 +307,7 @@ pub(crate) async fn run_child(plan: Plan, reply: oneshot::Sender<Response>) {
                 result
             };
             (
-                child::outcome_of(code, signalled).to_string(),
+                children::outcome_of(code, signalled).to_string(),
                 Some(code),
                 result,
             )
@@ -326,10 +327,10 @@ pub(crate) async fn run_child(plan: Plan, reply: oneshot::Sender<Response>) {
     if let Some(reply) = reply.take() {
         let exit = exit_code.unwrap_or(-1);
         let _ = reply.send(Response::ok(
-            child::VERB,
+            children::VERB,
             0,
             "now",
-            child::answer(&child_id, &session, &settled, exit, &result),
+            children::answer(&child_id, &session, &settled, exit, &result),
         ));
     }
 }
@@ -387,7 +388,7 @@ pub(crate) async fn settle_child(
 ) -> String {
     let body = json!({
         "child_id": child_id, "outcome": outcome,
-        "exit_code": exit_code, "result": child::clip(result, REMOTE_TEXT),
+        "exit_code": exit_code, "result": children::clip(result, REMOTE_TEXT),
     });
     let root_is_me = plan.me == plan.root;
     let answered = if root_is_me {
@@ -425,7 +426,7 @@ impl Session {
     /// parent that started this child, or the parent asking a brief.
     pub(crate) fn task_from(&self) -> &'static str {
         if self.kids.root.is_none() {
-            if crate::channel::is_channel_mode() {
+            if crate::features::channel::is_channel_mode() {
                 return "channel";
             }
             self.run.task_from
@@ -440,7 +441,7 @@ impl Session {
     /// (validated by the verb parser, then run like `kelir brief`).
     pub(crate) fn child_or_brief(&mut self, request: Request, reply: oneshot::Sender<Response>) {
         if request.verb == "brief" {
-            return match crate::verbs::parse("brief", &request.args) {
+            return match crate::core::verbs::parse("brief", &request.args) {
                 Ok(Verb::Brief { question }) => {
                     let _ = self.log_verb("brief", &request.args, &request.from, "now", None);
                     self.sync();

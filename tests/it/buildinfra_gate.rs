@@ -207,7 +207,7 @@ fn locked_command(lock: &Path, timeout_s: u32, command: &str) -> Command {
     {
         use std::os::windows::process::CommandExt as _;
         // No console window for a console-less parent, and no shared group.
-        cmd.creation_flags(kelir::proc::win::CREATE_NO_WINDOW | 0x0000_0200);
+        cmd.creation_flags(kelir::sys::proc::win::CREATE_NO_WINDOW | 0x0000_0200);
     }
     cmd
 }
@@ -521,7 +521,7 @@ fn the_linux_gate_runs_with_core_dumps_off() {
     {
         use std::os::windows::process::CommandExt as _;
         // No console window from a console-less parent, no shared group.
-        command.creation_flags(kelir::proc::win::CREATE_NO_WINDOW | 0x0000_0200);
+        command.creation_flags(kelir::sys::proc::win::CREATE_NO_WINDOW | 0x0000_0200);
     }
     let out = command.output().expect("the prologue runs");
     let said = stdout_of(&out);

@@ -19,10 +19,13 @@ pub(crate) struct Options {
     /// A bound name's session id for a fresh run; otherwise a new id is minted.
     pub(crate) id: Option<String>,
     /// This process is a child session: who started it, where the root is.
-    pub(crate) child: Option<crate::child::Handoff>,
+    pub(crate) child: Option<crate::features::children::Handoff>,
     /// A scheduled run's explicit options and pre-task sources, or `None` for
     /// an ordinary interactive/CLI run.
-    pub(crate) run_options: Option<(crate::namedrun::RunOptions, Vec<(String, EventBody)>)>,
+    pub(crate) run_options: Option<(
+        crate::features::names::namedrun::RunOptions,
+        Vec<(String, EventBody)>,
+    )>,
 }
 
 pub(crate) enum Failure {
@@ -67,7 +70,7 @@ pub(crate) struct Prepared {
     pub(crate) config_path: Option<PathBuf>,
     /// The frozen system prompt: the text, its hash, and the sources that went
     /// in (`session_started.system` and `sources[]`).
-    pub(crate) system: crate::sources::Rendered,
+    pub(crate) system: crate::features::sources::source::Rendered,
     pub(crate) sock: String,
     pub(crate) json: bool,
     pub(crate) ask: bool,
@@ -80,7 +83,7 @@ pub(crate) struct Prepared {
     pub(crate) task_from: &'static str,
     pub(crate) step_cap: Option<u32>,
     /// Set when this process is a child session.
-    pub(crate) child: Option<crate::child::Handoff>,
+    pub(crate) child: Option<crate::features::children::Handoff>,
     /// The window compaction measures against, and where it came from
     /// (`config`, `api`, `cache`, `default`).
     pub(crate) window: u64,
@@ -90,13 +93,13 @@ pub(crate) struct Prepared {
     pub(crate) window_note: Option<String>,
     /// The provider's model list as this process learned it, so a `model` swap
     /// resolves without the network.
-    pub(crate) models: Option<crate::models::Cache>,
+    pub(crate) models: Option<crate::provider::models::Cache>,
     /// A metadata fetch still running (or its answer, waiting to be taken): resolved at the next
     /// `before_step`, so a slow list never holds the first request.
     pub(crate) models_fetch: Option<Fetch>,
     /// The opt-in concurrency governor for the provider this session starts with
     /// (`max_concurrent_requests`); `None` when the provider config has no limit.
-    pub(crate) governor: Option<crate::governor::Governor>,
+    pub(crate) governor: Option<crate::provider::governor::Governor>,
 }
 
 /// What a resume reads out of the log before the session continues it.
@@ -118,14 +121,14 @@ pub(crate) struct Reopened {
     pub(crate) system_text: String,
     /// The sources the frozen system was rendered from, as `session_started`
     /// recorded them: the watcher re-checks exactly these.
-    pub(crate) sources: Vec<crate::event::SourceInfo>,
+    pub(crate) sources: Vec<crate::log::event::SourceInfo>,
     pub(crate) cwd: PathBuf,
 }
 
 /// The log and its identity: the one writer, its blobs, the folded events and
 /// whether the session was reopened and already named.
 pub(crate) struct Log {
-    pub(crate) writer: crate::event::EventLog,
+    pub(crate) writer: crate::log::event::EventLog,
     pub(crate) blobs: Blobs,
     pub(crate) events: Vec<LogEvent>,
     pub(crate) id: String,
@@ -142,7 +145,7 @@ pub(crate) struct Provider {
     pub(crate) provider_name: String,
     pub(crate) model: String,
     pub(crate) refused_fields: BTreeSet<String>,
-    pub(crate) governor: Option<crate::governor::Governor>,
+    pub(crate) governor: Option<crate::provider::governor::Governor>,
 }
 
 /// Where a session's output goes: stdout shapes, the UI sink and the Herdr status.
@@ -204,9 +207,9 @@ pub(crate) struct Session {
     /// Every feature's state, dispatched through the `Feature` boundaries.
     pub(crate) features: crate::features::Features,
     /// This session's socket trust boundary: its token and the jobs it owns.
-    pub(crate) trust: std::sync::Arc<crate::trust::Trust>,
+    pub(crate) trust: std::sync::Arc<crate::sys::trust::Trust>,
     /// What this session has spent, folded from the log as it is written.
-    pub(crate) tally: crate::usage::Tally,
+    pub(crate) tally: crate::provider::usage::Tally,
     /// This session's place in the family of sessions and its registry of children.
     pub(crate) kids: crate::features::children::Kids,
     /// The retry or slot wait in progress, for `status`.
@@ -319,7 +322,7 @@ pub(crate) struct Applied {
 }
 
 pub(crate) enum StreamEnd {
-    Assembled(crate::stream::Assembler),
+    Assembled(crate::provider::stream::Assembler),
     Stopped(String),
     End,
     /// The provider stayed unavailable past the request's waiting budget: the turn pauses (it
@@ -383,7 +386,7 @@ impl PauseReport {
             "provider unavailable after {} attempt{}, {}: ",
             self.attempts,
             if self.attempts == 1 { "" } else { "s" },
-            crate::retry::seconds_text(self.waited)
+            crate::provider::retry::seconds_text(self.waited)
         );
         text.push_str(&self.detail);
         text.push_str("; say continue to retry");
@@ -408,7 +411,7 @@ impl RequestFor<'_> {
             RequestFor::Step => {
                 // The fold cannot fail here for a reason a rebuild would fix;
                 // an unreadable blob is the parser's error to report.
-                let messages = crate::fold::fold(&session.log.events, &session.log.dir)
+                let messages = crate::log::fold::fold(&session.log.events, &session.log.dir)
                     .map(|folded| folded.request_messages())
                     .unwrap_or_default();
                 // The same builder `drive_turn` used for the first attempt, so a retry keeps's capability decisions
@@ -443,7 +446,7 @@ pub(crate) fn at_once_verb(request: &Request) -> bool {
 }
 
 pub(crate) enum Attempt {
-    Ok(crate::stream::Assembler),
+    Ok(crate::provider::stream::Assembler),
     Failed(provider::ProviderError),
     /// A verb ended the turn while the request was in flight.
     End(StreamEnd),
@@ -463,7 +466,7 @@ pub(crate) enum Waited {
 /// What waiting for a governor slot ended as: a slot (or none, when the
 /// governor is off), or a verb ending the turn.
 pub(crate) enum SlotWait {
-    Taken(Option<crate::governor::Slot>),
+    Taken(Option<crate::provider::governor::Slot>),
     Interrupted(StreamEnd),
 }
 

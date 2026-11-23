@@ -5,7 +5,7 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::event::{LogEvent, SourceInfo};
+use crate::log::event::{LogEvent, SourceInfo};
 
 pub const SKILLS_PLACEHOLDER: &str = "{{skills_dirs}}";
 
@@ -238,14 +238,14 @@ const INSTRUCTION_FILES: [&str; 2] = ["AGENTS.md", "CLAUDE.md"];
 
 /// The skill kelir ships about itself (`src/docs/skill-kelir.md`, Agent Skills format).
 pub const BUILTIN_SKILL_NAME: &str = "kelir";
-pub const BUILTIN_SKILL: &str = include_str!("docs/skill-kelir.md");
+pub const BUILTIN_SKILL: &str = include_str!("../../docs/skill-kelir.md");
 
 /// The skills compiled into the binary besides `kelir`: guidance on delegating to children and on
 /// living inside a Herdr pane.
 pub const BUILTIN_SKILLS: [(&str, &str); 3] = [
     (BUILTIN_SKILL_NAME, BUILTIN_SKILL),
-    ("delegation", include_str!("docs/skill-delegation.md")),
-    ("herdr", include_str!("docs/skill-herdr.md")),
+    ("delegation", include_str!("../../docs/skill-delegation.md")),
+    ("herdr", include_str!("../../docs/skill-herdr.md")),
 ];
 
 /// The builtin skills, each a valid Agent Skill (a broken one would be a
@@ -311,7 +311,7 @@ pub fn discover_with_notes(places: &Places, notes: &mut Vec<String>) -> Vec<Foun
     }
     // The configured memory directory: one source per file, project layer.
     if let Some(directory) = &places.memory_dir {
-        found.extend(crate::memory::scan(directory, notes));
+        found.extend(crate::features::memory::scan(directory, notes));
     }
     // The skill kelir ships about itself: machine layer, so a project (or
     // machine) skill directory of the same name replaces it.
@@ -537,7 +537,7 @@ pub fn read_source(path: &Path, limit: usize) -> Option<(String, Vec<String>)> {
 pub fn limit_for(kind: SourceKind) -> usize {
     match kind {
         SourceKind::Skill => MAX_SKILL_BYTES,
-        SourceKind::Memory => crate::memory::MAX_FILE_BYTES,
+        SourceKind::Memory => crate::features::memory::MAX_FILE_BYTES,
         SourceKind::Base | SourceKind::Instruction | SourceKind::Herdr => MAX_INSTRUCTION_BYTES,
     }
 }
@@ -786,7 +786,7 @@ pub fn render_system(inputs: &Inputs) -> Rendered {
     }
     if let Some(line) = inputs.herdr {
         sources.push(info(
-            crate::herdr_ctx::SOURCE_NAME,
+            crate::features::herdr::ctx::SOURCE_NAME,
             &SourcePath::Embedded,
             SourceKind::Herdr,
             line,
@@ -932,7 +932,7 @@ impl Watch {
     pub fn rebuild(events: &[LogEvent], dir: &Path) -> Watch {
         let mut watch = Watch::from_sources(&sources_of(events));
         for event in events {
-            let crate::event::EventBody::Source {
+            let crate::log::event::EventBody::Source {
                 kind,
                 name,
                 text,
@@ -960,7 +960,7 @@ impl Watch {
         // A `source` event a standing compaction folds into its summary is not in the context any more: the
         // resume says what the file holds at its first boundary, exactly as a live session would after the
         for event in events {
-            if let crate::event::EventBody::Compacted {
+            if let crate::log::event::EventBody::Compacted {
                 through_seq,
                 pinned_seqs,
                 ..
@@ -1011,7 +1011,7 @@ impl Watch {
             if event.seq > through_seq || pinned.contains(&event.seq) {
                 continue;
             }
-            if let crate::event::EventBody::Source { name, .. } = &event.body {
+            if let crate::log::event::EventBody::Source { name, .. } = &event.body {
                 self.forget(name);
             }
         }
@@ -1079,7 +1079,7 @@ pub fn sources_of(events: &[LogEvent]) -> Vec<SourceInfo> {
     events
         .iter()
         .find_map(|event| match &event.body {
-            crate::event::EventBody::SessionStarted { sources, .. } => Some(sources.clone()),
+            crate::log::event::EventBody::SessionStarted { sources, .. } => Some(sources.clone()),
             _ => None,
         })
         .unwrap_or_default()

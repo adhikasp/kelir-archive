@@ -10,15 +10,15 @@ use std::path::PathBuf;
 use serde_json::Value;
 use tokio::sync::mpsc;
 
-use crate::event::{EventBody, LogEvent};
+use crate::log::event::{EventBody, LogEvent};
 
 /// The narrow view of the core a feature may use. Features never hold the log writer,
 /// the inbox, or the UI sink: they go through this context. Fields not yet used by
 /// an extracted feature are kept here so every later move reuses the same boundary.
 #[allow(dead_code)]
 pub struct Cx<'a> {
-    pub(crate) writer: &'a mut crate::event::EventLog,
-    pub(crate) blobs: &'a mut crate::event::Blobs,
+    pub(crate) writer: &'a mut crate::log::event::EventLog,
+    pub(crate) blobs: &'a mut crate::log::event::Blobs,
     pub(crate) events: &'a mut Vec<LogEvent>,
     pub(crate) ui: &'a Option<mpsc::UnboundedSender<crate::tui::View>>,
     pub(crate) cfg: &'a crate::config::Config,
@@ -28,9 +28,9 @@ pub struct Cx<'a> {
     pub(crate) provider_name: &'a mut String,
     pub(crate) client: &'a mut crate::provider::Client,
     pub(crate) active_provider: &'a mut crate::config::ProviderConfig,
-    pub(crate) governor: &'a mut Option<crate::governor::Governor>,
+    pub(crate) governor: &'a mut Option<crate::provider::governor::Governor>,
     pub(crate) ctx: &'a crate::tools::Ctx,
-    pub(crate) tally: &'a mut crate::usage::Tally,
+    pub(crate) tally: &'a mut crate::provider::usage::Tally,
     pub(crate) json: bool,
 }
 
@@ -44,7 +44,7 @@ impl<'a> Cx<'a> {
     /// `EventBody::User` events.
     pub(crate) fn record(&mut self, body: EventBody) -> Result<LogEvent, String> {
         let seq = self.writer.next_seq();
-        let body = crate::event::spill_payloads(body, self.blobs, seq)?;
+        let body = crate::log::event::spill_payloads(body, self.blobs, seq)?;
         let event = self
             .writer
             .append(body)

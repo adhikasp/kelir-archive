@@ -172,9 +172,9 @@ impl Session {
         // Only `cmd`, `shell`, `cwd` and a filtered `env` are the caller's; the kind, the socket,
         // the token, the job name and the call are the session's own.
         let call_is_live = |call: &str| self.tools.live_calls.iter().any(|live| live == call);
-        match crate::trust::spawn_request(request).and_then(|spawn| {
+        match crate::sys::trust::spawn_request(request).and_then(|spawn| {
             let spawn = spawn.pinned(&self.ctx.sock, &self.ctx.token, call_is_live);
-            crate::bg::spawn_shim_for_client(&self.trust, &spawn)
+            crate::features::bg::spawn_shim_for_client(&self.trust, &spawn)
         }) {
             Ok(spawned) => Response::ok("bg-spawn", 0, "now", json!({"id": spawned.id})),
             Err(error) => Response::error(error),
@@ -242,7 +242,7 @@ impl Session {
         from: &str,
         boundary: &str,
         error: Option<String>,
-    ) -> Result<crate::event::LogEvent, String> {
+    ) -> Result<crate::log::event::LogEvent, String> {
         self.record(EventBody::Verb {
             name: name.to_string(),
             // Never the request's args wholesale: a whitelist per verb
@@ -299,7 +299,7 @@ impl Session {
                     }
                     // The text carries the pointers; the list carries the paths they name, so a reader (and a
                     // later tool) can see which images a message was about without parsing prose .
-                    let attachments = crate::attachments::paths_in(&text)
+                    let attachments = crate::features::attachments::paths_in(&text)
                         .into_iter()
                         .map(serde_json::Value::String)
                         .collect();
@@ -394,7 +394,7 @@ impl Session {
                 Verb::Status => {}
                 // A job of this session's own, killed on request.
                 Verb::Cancel { id } => {
-                    match crate::bg::cancel_in(&self.trust.bg_dir(), &id).await {
+                    match crate::features::bg::cancel_in(&self.trust.bg_dir(), &id).await {
                         Ok(text) => self.ui_note(format!("· {text}")),
                         Err(text) => {
                             self.record(EventBody::Error {

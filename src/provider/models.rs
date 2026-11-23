@@ -429,7 +429,7 @@ pub fn resolve(
     if let Some(window) = cache.and_then(|cache| cache.context_for(model)) {
         return (window, if fetched_now { "api" } else { "cache" });
     }
-    (crate::compact::DEFAULT_WINDOW, "default")
+    (crate::core::compact::DEFAULT_WINDOW, "default")
 }
 
 /// A fetch failure in a few words, for `state` and the banner.
@@ -731,11 +731,11 @@ mod tests {
         );
         assert_eq!(
             resolve(None, Some(&cache), true, "unknown/model"),
-            (crate::compact::DEFAULT_WINDOW, "default")
+            (crate::core::compact::DEFAULT_WINDOW, "default")
         );
         assert_eq!(
             resolve(None, None, false, "unknown/model"),
-            (crate::compact::DEFAULT_WINDOW, "default")
+            (crate::core::compact::DEFAULT_WINDOW, "default")
         );
         // A zero is not a window; the next source answers.
         assert_eq!(

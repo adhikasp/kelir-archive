@@ -273,7 +273,7 @@ impl Broker {
         // A channel server learns that kelir is ready to receive its messages
         // from the capabilities of `initialize`. Never a permission relay.
         let capabilities = if entry.config.channel {
-            Some(crate::channel::capabilities(&entry.config))
+            Some(crate::features::channel::capabilities(&entry.config))
         } else {
             None
         };

@@ -7,9 +7,11 @@
 use std::cell::RefCell;
 use std::time::Instant;
 
-use kelir::event::{CallInfo, CallSettle, CallStart, EventBody, LogEvent, Note, Payload, Usage};
-use kelir::herdr::State as HerdrState;
+use kelir::features::herdr::State as HerdrState;
 use kelir::ipc::Response;
+use kelir::log::event::{
+    CallInfo, CallSettle, CallStart, EventBody, LogEvent, Note, Payload, Usage,
+};
 use kelir::tui::{App, Live, Phase, View};
 use serde_json::Value;
 

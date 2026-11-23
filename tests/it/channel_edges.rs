@@ -7,11 +7,11 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-use kelir::channel::{
+use kelir::features::channel::{
     INBOUND_METHOD, Message, Spool, capabilities, forbidden_capability, parse_notification,
     stop_command,
 };
-use kelir::mcp::config::ServerConfig;
+use kelir::features::mcp::config::ServerConfig;
 use serde_json::{Value, json};
 
 use crate::support::*;
@@ -37,8 +37,8 @@ fn msg(id: &str, conversation: &str) -> Message {
     }
 }
 
-fn note(method: &str, params: Value) -> kelir::mcp::rpc::Notification {
-    kelir::mcp::rpc::Notification {
+fn note(method: &str, params: Value) -> kelir::features::mcp::rpc::Notification {
+    kelir::features::mcp::rpc::Notification {
         server: "fake".into(),
         method: method.into(),
         params,
@@ -213,7 +213,7 @@ fn r6_oversized_notification_is_dropped_without_echo() {
 #[test]
 fn r7_status_snapshot_path_matches_docs() {
     let state = temp("status");
-    let status = kelir::channel::Status {
+    let status = kelir::features::channel::Status {
         runtime: "channel".into(),
         ..Default::default()
     };
@@ -223,7 +223,7 @@ fn r7_status_snapshot_path_matches_docs() {
     std::fs::create_dir_all(documented.parent().unwrap()).unwrap();
     std::fs::write(&documented, serde_json::to_vec(&status).unwrap()).unwrap();
     assert!(
-        kelir::channel::read_status(&state).is_some(),
+        kelir::features::channel::read_status(&state).is_some(),
         "read_status must agree with docs/reference/channels.md: spool/status.json"
     );
     // The old, separate root is not a fallback reader: only one location is read.
@@ -231,7 +231,7 @@ fn r7_status_snapshot_path_matches_docs() {
     let stale = state.join("channel-status").join("status.json");
     std::fs::create_dir_all(stale.parent().unwrap()).unwrap();
     std::fs::write(&stale, serde_json::to_vec(&status).unwrap()).unwrap();
-    assert!(kelir::channel::read_status(&state).is_none());
+    assert!(kelir::features::channel::read_status(&state).is_none());
 }
 
 /// R8: the drop reason for a malformed notification must be shape-only: no
@@ -254,7 +254,7 @@ fn r8_drop_reason_never_echoes_the_payload() {
         json!({"content": canary.to_string(), "message_id": "m"}),
     ));
     match bad {
-        Err(kelir::channel::Drop::Malformed(reason)) => {
+        Err(kelir::features::channel::Drop::Malformed(reason)) => {
             assert!(
                 !reason.contains(canary),
                 "drop reason leaked a canary: {reason}"
@@ -418,8 +418,8 @@ async fn r14_max_active_should_allow_parallel_conversations() {
 /// message was "blocked by policy" and uses the wrong fallback.
 #[test]
 fn r13_a_stale_gate_deny_must_not_poison_a_later_turn() {
-    use kelir::channel::{Outcome, outcome};
-    use kelir::event::{EventBody, LogEvent};
+    use kelir::features::channel::{Outcome, outcome};
+    use kelir::log::event::{EventBody, LogEvent};
     // Turn 2 was killed mid-provider-call: no `turn_ended` event exists yet.
     // The stale deny from turn 1 must not be reported as the outcome of turn 2.
     let events = vec![
@@ -438,7 +438,7 @@ fn r13_a_stale_gate_deny_must_not_poison_a_later_turn() {
         LogEvent::new(
             2,
             EventBody::User {
-                text: kelir::event::Payload::text("second message"),
+                text: kelir::log::event::Payload::text("second message"),
                 from: "channel".into(),
                 delivery: "now".into(),
                 attachments: Vec::new(),

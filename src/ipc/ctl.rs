@@ -4,16 +4,17 @@
 //! session by accident).
 //! The verb is validated locally, and the answer is printed as one JSON line.
 
-use crate::cli::CtlArgs;
+use crate::core::verbs;
 use crate::ipc::{self, Request};
-use crate::{paths, verbs};
+use crate::main_cli::CtlArgs;
+use crate::paths;
 
 pub async fn ctl(args: CtlArgs) -> u8 {
     // `observe` is a read, not a steer: it needs no boundary, no token and no log line, so it is answered
     // from the session's log (same as `kelir observe`; `ctl <s> observe raw` prints the exact body).
     if args.verb == "observe" {
         let raw = args.args.iter().any(|arg| arg == "raw" || arg == "--raw");
-        return crate::observe::run(&args.session, raw, None);
+        return crate::ipc::observe::run(&args.session, raw, None);
     }
     let flags = verbs::CliFlags {
         now: args.now,
@@ -49,8 +50,13 @@ pub async fn ctl(args: CtlArgs) -> u8 {
         // The token comes from the session's own `<session dir>/token`, which only its owner can read: a
         // human's terminal knows which session it is steering, so it reads that file rather than the
         let sent = if args.verb == "brief" {
-            ipc::request_with_token_file_within(&dir, id, &request, crate::child::FOREGROUND_WAIT)
-                .await
+            ipc::request_with_token_file_within(
+                &dir,
+                id,
+                &request,
+                crate::features::children::FOREGROUND_WAIT,
+            )
+            .await
         } else {
             ipc::request_with_token_file(&dir, id, &request).await
         };
@@ -63,7 +69,7 @@ pub async fn ctl(args: CtlArgs) -> u8 {
                         println!("{}", state["result"].as_str().unwrap_or(""));
                     }
                     ("status", Some(state), false) if response.ok => {
-                        println!("{}", crate::usage::render_text(state));
+                        println!("{}", crate::provider::usage::render_text(state));
                     }
                     _ => println!("{}", response.line()),
                 }

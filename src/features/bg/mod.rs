@@ -9,8 +9,8 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
-use crate::cli::{BgCommand, BgOutArgs, BgRunArgs, BgShimArgs, BgWaitArgs};
-use crate::event::Payload;
+use crate::log::event::Payload;
+use crate::main_cli::{BgCommand, BgOutArgs, BgRunArgs, BgShimArgs, BgWaitArgs};
 use crate::util::path_string;
 
 /// How often the shim looks at its command, its markers and its owner.
@@ -97,7 +97,7 @@ impl Status {
             shim_started: None,
             pid_started: None,
             exit_code: None,
-            started: crate::event::now_ts(),
+            started: crate::log::event::now_ts(),
             finished: None,
             cmd: cmd.to_string(),
             cmd_path: None,
@@ -132,7 +132,11 @@ impl Status {
         };
         let mut lost = self.clone();
         lost.state = STATE_LOST.into();
-        lost.finished = Some(self.finished.clone().unwrap_or_else(crate::event::now_ts));
+        lost.finished = Some(
+            self.finished
+                .clone()
+                .unwrap_or_else(crate::log::event::now_ts),
+        );
         lost.error = Some(error.into());
         lost
     }
@@ -214,11 +218,11 @@ fn identity(pid: Option<u32>, recorded: Option<&str>) -> ShimIdentity {
     };
     // Liveness first: a killed process keeps its creation time until the
     // kernel object is reaped, so a start time alone would call it alive.
-    if !crate::proc::alive(pid) {
+    if !crate::sys::proc::alive(pid) {
         return ShimIdentity::Different;
     }
     // Alive, but its start time is not ours to read (macOS).
-    let Some(actual) = crate::proc::start_time(pid) else {
+    let Some(actual) = crate::sys::proc::start_time(pid) else {
         return ShimIdentity::NoPlatform;
     };
     let Some(recorded) = recorded.and_then(parse_ts) else {
@@ -461,11 +465,11 @@ pub fn shim_command(launch: &Launch) -> Result<tokio::process::Command, String> 
     // The token goes through the environment, never the argv: a command line is world-readable on Linux
     // (`/proc/<pid>/cmdline`) and a token in it would be a token anyone could read.
     if let Some(token) = &launch.token {
-        command.env(crate::trust::TOKEN_ENV, token);
+        command.env(crate::sys::trust::TOKEN_ENV, token);
     }
     // Where this session sits in the family of sessions: a command that
     // runs `kelir ls` or `kelir run --child` knows its root, parent and depth.
-    for (name, value) in crate::child::lineage_env() {
+    for (name, value) in crate::features::children::lineage_env() {
         command.env(name, value);
     }
     // The command inherits this directory; the shim sets nothing of its own.
@@ -501,9 +505,9 @@ pub fn detach(command: &mut tokio::process::Command) {
         windows => {
             use std::os::windows::process::CommandExt as _;
             command.as_std_mut().creation_flags(
-                crate::proc::win::CREATE_NO_WINDOW
-                    | crate::proc::win::CREATE_NEW_PROCESS_GROUP
-                    | crate::proc::win::CREATE_BREAKAWAY_FROM_JOB,
+                crate::sys::proc::win::CREATE_NO_WINDOW
+                    | crate::sys::proc::win::CREATE_NEW_PROCESS_GROUP
+                    | crate::sys::proc::win::CREATE_BREAKAWAY_FROM_JOB,
             );
         }
         _ => {
@@ -611,7 +615,7 @@ fn filter_spawn_env(env: Vec<(String, String)>) -> Vec<(String, String)> {
         let sound = !name.is_empty()
             && !name.contains(['=', '\0'])
             && !value.contains('\0')
-            && !name.eq_ignore_ascii_case(crate::trust::TOKEN_ENV)
+            && !name.eq_ignore_ascii_case(crate::sys::trust::TOKEN_ENV)
             && !name.eq_ignore_ascii_case("KELIR_SOCK");
         total += name.len() + value.len();
         if !sound || out.len() >= SPAWN_ENV_MAX_VARS || total > SPAWN_ENV_MAX_BYTES {
@@ -663,9 +667,10 @@ fn spawn_shim(launch: &Launch<'_>, escape: bool) -> Result<(), String> {
         use std::os::windows::process::CommandExt as _;
         // `CREATE_NO_WINDOW`, not `DETACHED_PROCESS`: the shim is a console program, and a detached one leaves
         // its console-subsystem child (`bash.exe`) to allocate a fresh console — a new `conhost.exe` per job,
-        let flags = crate::proc::win::CREATE_NO_WINDOW | crate::proc::win::CREATE_NEW_PROCESS_GROUP;
+        let flags = crate::sys::proc::win::CREATE_NO_WINDOW
+            | crate::sys::proc::win::CREATE_NEW_PROCESS_GROUP;
         command.as_std_mut().creation_flags(if escape {
-            flags | crate::proc::win::CREATE_BREAKAWAY_FROM_JOB
+            flags | crate::sys::proc::win::CREATE_BREAKAWAY_FROM_JOB
         } else {
             flags
         });
@@ -689,7 +694,7 @@ pub struct Spawned {
 /// The session's half of [`SpawnRequest`]: start the shim for a client and answer at once
 /// (`kelir bg run` waits for the status file; the session must not block on a job).
 pub fn spawn_shim_for_client(
-    trust: &crate::trust::Trust,
+    trust: &crate::sys::trust::Trust,
     spawn: &SpawnRequest,
 ) -> Result<Spawned, String> {
     if spawn.id.as_deref().is_some_and(|id| !id.trim().is_empty()) {
@@ -700,9 +705,9 @@ pub fn spawn_shim_for_client(
     let shell_args: Vec<String> = spawn.shell.iter().skip(1).cloned().collect();
     // A job owns exactly one directory: its script goes there with its status and output.
     let script_dir = job_dir(&dir, &id);
-    let cmd_file = match crate::shellcmd::input(&spawn.cmd, &shell_args, &script_dir, &id) {
-        Ok(crate::shellcmd::ShellInput::Argument(_)) => None,
-        Ok(crate::shellcmd::ShellInput::Script { path, .. }) => Some(path),
+    let cmd_file = match crate::sys::shell::input(&spawn.cmd, &shell_args, &script_dir, &id) {
+        Ok(crate::sys::shell::ShellInput::Argument(_)) => None,
+        Ok(crate::sys::shell::ShellInput::Script { path, .. }) => Some(path),
         Err(error) => {
             trust.forget(&id);
             return Err(format!("bg-spawn: {error}"));
@@ -756,7 +761,7 @@ pub fn wake_text(status: &Status) -> String {
     }
     let out = PathBuf::from(&status.out);
     text.push_str(&format!("\noutput: {}", status.out));
-    if let Ok(partial) = crate::spill::partial(&out) {
+    if let Ok(partial) = crate::log::spill::partial(&out) {
         text.push_str(&format!(
             " ({} bytes, {} lines)",
             partial.bytes, partial.lines
@@ -845,7 +850,7 @@ pub async fn shim_main(args: BgShimArgs) -> u8 {
     status.job = args.job.clone();
     // The shim reads *its own* start time from the OS, in this process: a reader in another process
     // compares that exact value with what the OS says about the pid before it signals anything, which is
-    status.shim_started = crate::proc::start_time_text(std::process::id());
+    status.shim_started = crate::sys::proc::start_time_text(std::process::id());
 
     // The Job Object: for a call the session created it and the shim only opens it (so the tree is in the
     // call's job before the command runs); for a `kelir bg run` job the shim creates it.
@@ -856,8 +861,8 @@ pub async fn shim_main(args: BgShimArgs) -> u8 {
             return 1;
         };
         // A job the shim creates must outlive everything: no kill-on-close.
-        let job = crate::proc::win::Job::open(&name)
-            .or_else(|| crate::proc::win::Job::create_named(&name, false));
+        let job = crate::sys::proc::win::Job::open(&name)
+            .or_else(|| crate::sys::proc::win::Job::create_named(&name, false));
         match job {
             Some(job) => Some(job),
             None => {
@@ -921,14 +926,14 @@ pub async fn shim_main(args: BgShimArgs) -> u8 {
     // A caller that already wrote the script (the bash call, which had to keep the shim's own
     // argv short) decided it; otherwise the shim decides from the command and the shell.
     let shell_input = match &script {
-        Some(path) => match crate::shellcmd::script_input(path, &args.shell_args) {
+        Some(path) => match crate::sys::shell::script_input(path, &args.shell_args) {
             Ok(input) => input,
             Err(error) => {
                 fail(&dir, &status, &error);
                 return 1;
             }
         },
-        None => match crate::shellcmd::input(&args.cmd, &args.shell_args, &script_dir, "") {
+        None => match crate::sys::shell::input(&args.cmd, &args.shell_args, &script_dir, "") {
             Ok(input) => input,
             Err(error) => {
                 fail(&dir, &status, &error);
@@ -938,13 +943,14 @@ pub async fn shim_main(args: BgShimArgs) -> u8 {
     };
     let mut command = crate::sys::runner::tokio_command(&argv[0]);
     match &shell_input {
-        crate::shellcmd::ShellInput::Argument(cmd) => {
+        crate::sys::shell::ShellInput::Argument(cmd) => {
             command.args(&argv[1..]).arg(cmd);
         }
-        crate::shellcmd::ShellInput::Script { path, keep_switch } => {
+        crate::sys::shell::ShellInput::Script { path, keep_switch } => {
             // The switch is kept for a shell that needs one even with a file (`cmd.exe /C <script>`, `pwsh -File
             // <script>`): dropping `/C` starts an interactive cmd.exe, which runs nothing and exits 0.
-            let rest = crate::shellcmd::script_args(&args.shell_args, keep_switch.as_deref(), path);
+            let rest =
+                crate::sys::shell::script_args(&args.shell_args, keep_switch.as_deref(), path);
             command.args(&rest);
             // A reader of the status file (and the model, in a `bg` report) gets a reference, never a 40 KB
             // command; `cmd.sh` has the bytes.
@@ -968,7 +974,7 @@ pub async fn shim_main(args: BgShimArgs) -> u8 {
     }
     // The model's tools do not get the provider's keys: the shim and the
     // session keep them, a command that needs one says so in its own command.
-    for name in crate::credentials::PROVIDER_KEY_ENVS {
+    for name in crate::provider::keys::PROVIDER_KEY_ENVS {
         command.env_remove(name);
     }
     if let Some(call) = &args.call {
@@ -983,7 +989,8 @@ pub async fn shim_main(args: BgShimArgs) -> u8 {
     {
         use std::os::windows::process::CommandExt as _;
         command.as_std_mut().creation_flags(
-            crate::proc::win::CREATE_SUSPENDED | crate::proc::win::CREATE_NEW_PROCESS_GROUP,
+            crate::sys::proc::win::CREATE_SUSPENDED
+                | crate::sys::proc::win::CREATE_NEW_PROCESS_GROUP,
         );
     }
     let mut child = match command.spawn() {
@@ -1001,10 +1008,10 @@ pub async fn shim_main(args: BgShimArgs) -> u8 {
     if let Some(job) = &job {
         let assigned = job
             .assign(pid)
-            .and_then(|()| crate::proc::win::resume(pid).map_err(|error| error.to_string()));
+            .and_then(|()| crate::sys::proc::win::resume(pid).map_err(|error| error.to_string()));
         if let Err(error) = assigned {
             // A call outside its job cannot be stopped: refuse to run it.
-            crate::proc::win::terminate(pid);
+            crate::sys::proc::win::terminate(pid);
             fail(
                 &dir,
                 &status,
@@ -1023,7 +1030,7 @@ pub async fn shim_main(args: BgShimArgs) -> u8 {
     status.pid = Some(pid);
     // The command's own start time, read here once: `cancel` uses it to prove that the pid it walks a lost
     // job's tree from is the command, not its recycled pid.
-    status.pid_started = crate::proc::start_time_text(pid);
+    status.pid_started = crate::sys::proc::start_time_text(pid);
     if let Err(error) = status.write(&status_path(&dir, &args.id)) {
         eprintln!("kelir bg-shim: cannot write the status file: {error}");
     }
@@ -1044,7 +1051,7 @@ pub async fn shim_main(args: BgShimArgs) -> u8 {
         if let Ok(Some(exit)) = child.try_wait() {
             status.state = STATE_EXITED.into();
             status.exit_code = exit.code();
-            status.finished = Some(crate::event::now_ts());
+            status.finished = Some(crate::log::event::now_ts());
             if let Err(error) = status.write(&status_file) {
                 eprintln!("kelir bg-shim: cannot write the status file: {error}");
             }
@@ -1077,7 +1084,7 @@ pub async fn shim_main(args: BgShimArgs) -> u8 {
             // The session that owns this call is gone and never promoted it: take the tree down, as the
             // session would have. The status goes first, because on Unix the kill includes this process.
             status.state = STATE_CANCELLED.into();
-            status.finished = Some(crate::event::now_ts());
+            status.finished = Some(crate::log::event::now_ts());
             status.error = Some("the session exited".into());
             let _ = status.write(&status_file);
             kill_tree(std::process::id(), &args.job);
@@ -1092,7 +1099,7 @@ pub async fn shim_main(args: BgShimArgs) -> u8 {
 pub fn harden_process() -> Result<(), String> {
     #[cfg(windows)]
     {
-        crate::proc::win::deny_same_user_memory_access()
+        crate::sys::proc::win::deny_same_user_memory_access()
     }
     #[cfg(target_os = "linux")]
     {
@@ -1128,7 +1135,7 @@ fn linger(owner: &Owner) {
             return;
         }
         if std::time::Instant::now() >= scan_at {
-            match crate::proc::group_others(std::process::id()) {
+            match crate::sys::proc::group_others(std::process::id()) {
                 // Nothing but this shim is left in the group: done.
                 Some(0) => return,
                 Some(_) => {
@@ -1155,13 +1162,13 @@ fn linger(_owner: &Owner) {}
 struct Owner {
     pid: Option<u32>,
     #[cfg(windows)]
-    watch: Option<crate::proc::win::OwnerWatch>,
+    watch: Option<crate::sys::proc::win::OwnerWatch>,
 }
 
 impl Owner {
     fn new(pid: Option<u32>) -> Self {
         #[cfg(windows)]
-        let watch = pid.and_then(crate::proc::win::OwnerWatch::open);
+        let watch = pid.and_then(crate::sys::proc::win::OwnerWatch::open);
         Self {
             pid,
             #[cfg(windows)]
@@ -1201,7 +1208,7 @@ fn fail(dir: &Path, status: &Status, message: &str) {
     let mut status = status.clone();
     status.state = STATE_EXITED.into();
     status.exit_code = None;
-    status.finished = Some(crate::event::now_ts());
+    status.finished = Some(crate::log::event::now_ts());
     status.error = Some(message.to_string());
     let _ = status.write(&status_path(dir, &status.id));
     eprintln!("kelir bg-shim: {message}");
@@ -1224,13 +1231,13 @@ fn kill_tree(pid: u32, job: &Option<String>) {
         }
         windows => {
             if let Some(name) = job
-                && let Some(job) = crate::proc::win::Job::open(name)
+                && let Some(job) = crate::sys::proc::win::Job::open(name)
             {
                 job.terminate_job();
                 return;
             }
             if pid != 0 {
-                crate::proc::win::terminate(pid);
+                crate::sys::proc::win::terminate(pid);
             }
         }
         _ => {
@@ -1281,7 +1288,7 @@ async fn run(args: BgRunArgs) -> u8 {
                 .filter(|call| !call.is_empty()),
             job: None,
             sock: Some(sock.clone()),
-            token: crate::trust::token_from_env(),
+            token: crate::sys::trust::token_from_env(),
             cwd: std::env::current_dir().ok().map(|cwd| path_string(&cwd)),
             env: crate::envs::all(),
         };
@@ -1297,9 +1304,9 @@ async fn run(args: BgRunArgs) -> u8 {
         let out = out_path(&dir, &id);
         let shell_args: Vec<String> = shell.iter().skip(1).cloned().collect();
         let script_dir = job_dir(&dir, &id);
-        let cmd_file = match crate::shellcmd::input(&command, &shell_args, &script_dir, &id) {
-            Ok(crate::shellcmd::ShellInput::Argument(_)) => None,
-            Ok(crate::shellcmd::ShellInput::Script { path, .. }) => Some(path),
+        let cmd_file = match crate::sys::shell::input(&command, &shell_args, &script_dir, &id) {
+            Ok(crate::sys::shell::ShellInput::Argument(_)) => None,
+            Ok(crate::sys::shell::ShellInput::Script { path, .. }) => Some(path),
             Err(error) => {
                 eprintln!("kelir: bg run: {error}");
                 return 1;
@@ -1664,11 +1671,11 @@ async fn cancel_at(dir: &Path, id: &str, out: &mut dyn CancelOut) -> u8 {
     kill_tree(status.shim.or(status.pid).unwrap_or(0), &status.job);
     #[cfg(windows)]
     if let Some(shim) = status.shim {
-        crate::proc::win::terminate(shim);
+        crate::sys::proc::win::terminate(shim);
     }
     let deadline = std::time::Instant::now() + CANCEL_WAIT;
     while let Some(shim) = status.shim {
-        if !crate::proc::alive(shim) || std::time::Instant::now() >= deadline {
+        if !crate::sys::proc::alive(shim) || std::time::Instant::now() >= deadline {
             break;
         }
         tokio::time::sleep(POLL).await;
@@ -1683,7 +1690,7 @@ async fn cancel_at(dir: &Path, id: &str, out: &mut dyn CancelOut) -> u8 {
         return 0;
     }
     final_status.state = STATE_CANCELLED.into();
-    final_status.finished = Some(crate::event::now_ts());
+    final_status.finished = Some(crate::log::event::now_ts());
     match final_status.write(&status_path(dir, &final_status.id)) {
         Ok(()) => {
             out.line(format!("{} cancelled", final_status.id));
@@ -1720,7 +1727,7 @@ impl Drop for CancelMarker {
 /// The session's `cancel` verb: the same kill, in *this session's* `bg/`, with the answer as a sentence
 /// (the client's `kelir ctl` prints it).
 pub async fn cancel_in(dir: &Path, id: &str) -> Result<String, String> {
-    if !crate::trust::valid_job_id(id) {
+    if !crate::sys::trust::valid_job_id(id) {
         return Err(format!("`{id}` is not a job id"));
     }
     if Status::read(&status_path(dir, id)).is_none() {
@@ -1775,14 +1782,14 @@ fn stop_lost(status: &Status, out: &mut dyn CancelOut) -> u8 {
     };
     // A live process with the shim's pid that is not the shim is a recycled
     // pid: its group is somebody else's.
-    if crate::proc::alive(shim) && shim_identity(status) != ShimIdentity::Same {
+    if crate::sys::proc::alive(shim) && shim_identity(status) != ShimIdentity::Same {
         out.fail(format!(
             "{} is lost and pid {shim} now belongs to another process; nothing was signalled",
             status.id
         ));
         return 1;
     }
-    match crate::proc::group_members(shim) {
+    match crate::sys::proc::group_members(shim) {
         Some(members) if !members.is_empty() => {
             // The group is led by the dead shim's pid; a pid number cannot be reused while a group with
             // that number still has a member, so this group is the job's tree and nothing else's.
@@ -1815,7 +1822,7 @@ fn stop_lost(status: &Status, out: &mut dyn CancelOut) -> u8 {
     // First the job object: a live handle somewhere (another process in the
     // tree) keeps the name, and terminating the job is exact.
     if let Some(name) = status.job.as_deref()
-        && let Some(job) = crate::proc::win::Job::open(name)
+        && let Some(job) = crate::sys::proc::win::Job::open(name)
     {
         job.terminate_job();
         out.line(format!(
@@ -1829,7 +1836,7 @@ fn stop_lost(status: &Status, out: &mut dyn CancelOut) -> u8 {
     match pid_identity(status) {
         ShimIdentity::Same => {
             let pid = status.pid.unwrap_or(0);
-            let killed = crate::proc::terminate_tree(pid);
+            let killed = crate::sys::proc::terminate_tree(pid);
             out.line(format!(
                 "{} lost (its shim is gone; stopped {killed} process(es) from its recorded pid)",
                 status.id
@@ -1874,20 +1881,20 @@ fn stop_lost(status: &Status, out: &mut dyn CancelOut) -> u8 {
 }
 
 /// The `call_started`/`call_settled` payloads for a background job, from a status file.
-pub fn started_body(status: &Status) -> crate::event::EventBody {
-    crate::event::call_start(
+pub fn started_body(status: &Status) -> crate::log::event::EventBody {
+    crate::log::event::call_start(
         &status.id,
         "bg",
-        crate::event::CallInfo::bg(Payload::text(status.cmd.clone())),
+        crate::log::event::CallInfo::bg(Payload::text(status.cmd.clone())),
     )
 }
 
-pub fn settled_body(status: &Status) -> crate::event::EventBody {
-    crate::event::call_settle(
+pub fn settled_body(status: &Status) -> crate::log::event::EventBody {
+    crate::log::event::call_settle(
         &status.id,
         "bg",
         "exited",
-        crate::event::CallSettle::default()
+        crate::log::event::CallSettle::default()
             .exit_code(status.exit_code)
             .state(&status.state)
             .out_path(&status.out),
@@ -2065,17 +2072,17 @@ mod tests {
     #[test]
     fn a_status_is_matched_with_its_own_process_not_just_its_pid() {
         let me = std::process::id();
-        let mine = crate::proc::start_time_text(me);
+        let mine = crate::sys::proc::start_time_text(me);
         // Where the platform cannot report a start time (macOS) identity falls
         // back to liveness: `NoPlatform`, never `Same`.
-        let recorded = if crate::proc::start_time_text(me).is_some() {
+        let recorded = if crate::sys::proc::start_time_text(me).is_some() {
             ShimIdentity::Same
         } else {
             ShimIdentity::NoPlatform
         };
         let mut status = sample();
         status.shim = Some(me);
-        status.started = crate::event::now_ts();
+        status.started = crate::log::event::now_ts();
         status.shim_started = mine.clone();
         assert_eq!(shim_identity(&status), recorded);
         assert_eq!(status.observed().state, STATE_RUNNING);
@@ -2092,7 +2099,7 @@ mod tests {
         );
         assert_eq!(
             status.observed().state,
-            if crate::proc::start_time(me).is_some() {
+            if crate::sys::proc::start_time(me).is_some() {
                 // The platform can tell, so "no record" is not proof of life.
                 STATE_LOST
             } else {
@@ -2104,7 +2111,7 @@ mod tests {
             // A pid whose process started years after the recorded time is a
             // recycled pid, even though the job's own `started` is close.
             status.shim_started = Some("2020-01-01T00:00:00Z".into());
-            status.started = crate::event::now_ts();
+            status.started = crate::log::event::now_ts();
             assert_eq!(shim_identity(&status), ShimIdentity::Different);
             assert_eq!(status.observed().state, STATE_LOST);
             // Identity never depends on `started` once the shim is gone.
@@ -2128,10 +2135,10 @@ mod tests {
         let me = std::process::id();
         let mut status = sample();
         status.pid = Some(me);
-        status.pid_started = crate::proc::start_time_text(me);
+        status.pid_started = crate::sys::proc::start_time_text(me);
         // macOS cannot report a process start time, so a live pid is only
         // `NoPlatform` there; Windows and Linux still have to prove `Same`.
-        let recorded = if crate::proc::start_time(me).is_some() {
+        let recorded = if crate::sys::proc::start_time(me).is_some() {
             ShimIdentity::Same
         } else {
             ShimIdentity::NoPlatform
@@ -2142,7 +2149,7 @@ mod tests {
         // recycled pid on every platform that can report start times.
         assert_eq!(
             pid_identity(&status),
-            if crate::proc::start_time(me).is_some() {
+            if crate::sys::proc::start_time(me).is_some() {
                 ShimIdentity::Different
             } else {
                 ShimIdentity::NoPlatform
@@ -2153,7 +2160,7 @@ mod tests {
         status.pid_started = None;
         assert_eq!(
             pid_identity(&status),
-            if crate::proc::start_time(me).is_some() {
+            if crate::sys::proc::start_time(me).is_some() {
                 ShimIdentity::NoRecord
             } else {
                 ShimIdentity::NoPlatform

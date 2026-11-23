@@ -12,8 +12,8 @@ use serde_json::{Value, json};
 use tokio::sync::{mpsc, oneshot};
 
 use crate::core::boundary::Feature;
-use crate::event::{EventBody, Payload};
 use crate::ipc::{Incoming, Request, Response};
+use crate::log::event::{EventBody, Payload};
 
 struct McpPending {
     reply: oneshot::Sender<Response>,
@@ -22,18 +22,18 @@ struct McpPending {
 /// The core operations the MCP feature needs. `Session` implements this; the feature
 /// cannot see the writer or the rest of the loop.
 pub(crate) trait McpCore {
-    fn record(&mut self, body: EventBody) -> Result<crate::event::LogEvent, String>;
+    fn record(&mut self, body: EventBody) -> Result<crate::log::event::LogEvent, String>;
     fn sync(&mut self);
     fn disabled(&self) -> &std::collections::BTreeSet<String>;
     fn live_calls(&self) -> &[String];
     fn turn(&self) -> u32;
-    fn gates(&self) -> Option<Arc<crate::gates::Runner>>;
+    fn gates(&self) -> Option<Arc<crate::features::gates::Runner>>;
     fn inbox(&self) -> Option<mpsc::UnboundedSender<Incoming>>;
 }
 
 /// The MCP feature's own state, moved out of `Session`.
 pub(crate) struct Mcp {
-    pub(crate) broker: crate::mcp::broker::Broker,
+    pub(crate) broker: crate::features::mcp::broker::Broker,
     pending: HashMap<String, McpPending>,
     /// Channel messages that arrived while a tool batch was settling; the next boundary
     /// writes them, so a call's results stay contiguous.
@@ -41,7 +41,7 @@ pub(crate) struct Mcp {
 }
 
 impl Mcp {
-    pub(crate) fn new(broker: crate::mcp::broker::Broker) -> Self {
+    pub(crate) fn new(broker: crate::features::mcp::broker::Broker) -> Self {
         Self {
             broker,
             pending: HashMap::new(),
@@ -61,15 +61,16 @@ impl Mcp {
         reply: oneshot::Sender<Response>,
     ) {
         match request.verb.as_str() {
-            crate::mcp::broker::VERB_SETTLE | crate::mcp::broker::VERB_NOTIFY => {
-                let internal = request.from == crate::mcp::broker::FROM_INTERNAL
+            crate::features::mcp::broker::VERB_SETTLE
+            | crate::features::mcp::broker::VERB_NOTIFY => {
+                let internal = request.from == crate::features::mcp::broker::FROM_INTERNAL
                     && request.args.get("key").and_then(Value::as_str) == Some(self.broker.key());
                 if !internal {
                     let _ = reply.send(Response::error(format!(
                         "{}: an internal verb",
                         request.verb
                     )));
-                } else if request.verb == crate::mcp::broker::VERB_SETTLE {
+                } else if request.verb == crate::features::mcp::broker::VERB_SETTLE {
                     self.settle(core, &request.args);
                     let _ = reply.send(Response::error("settled"));
                 } else {
@@ -88,7 +89,7 @@ impl Mcp {
         request: Request,
         reply: oneshot::Sender<Response>,
     ) {
-        use crate::mcp::broker as broker_mod;
+        use crate::features::mcp::broker as broker_mod;
         let args = request.args;
         if args.get("op").and_then(Value::as_str) != Some("call") {
             let broker = self.broker.clone();
@@ -116,13 +117,13 @@ impl Mcp {
         let arguments = args.get("args").cloned().unwrap_or_else(|| json!({}));
         let envelope = args.get("envelope").and_then(Value::as_bool) == Some(true);
         let mcp_id = format!("mcp_{}", ulid::Ulid::generate().to_string().to_lowercase());
-        if let Err(message) = core.record(crate::event::call_start(
+        if let Err(message) = core.record(crate::log::event::call_start(
             &mcp_id,
             "mcp",
-            crate::event::CallInfo::mcp(
+            crate::log::event::CallInfo::mcp(
                 &server,
                 &tool,
-                Payload::value(crate::mcp::loggable_args(&arguments)),
+                Payload::value(crate::features::mcp::loggable_args(&arguments)),
             ),
         )) {
             let _ = reply.send(Response::error(message));
@@ -131,8 +132,8 @@ impl Mcp {
         core.sync();
         self.pending.insert(mcp_id.clone(), McpPending { reply });
         let Some(inbox) = core.inbox() else {
-            let output = crate::mcp::CallOutput::failed(
-                crate::mcp::render::EXIT_UNAVAILABLE,
+            let output = crate::features::mcp::CallOutput::failed(
+                crate::features::mcp::render::EXIT_UNAVAILABLE,
                 "unavailable",
                 "kelir mcp: the session is not serving MCP calls",
             );
@@ -144,8 +145,8 @@ impl Mcp {
         if core.disabled().contains(&format!("mcp:{server}.{tool}"))
             || core.disabled().contains(&format!("mcp:{server}"))
         {
-            let output = crate::mcp::CallOutput::failed(
-                crate::mcp::render::EXIT_TOOL_ERROR,
+            let output = crate::features::mcp::CallOutput::failed(
+                crate::features::mcp::render::EXIT_TOOL_ERROR,
                 "disabled",
                 format!("kelir mcp: {server}.{tool}: disabled by user"),
             );
@@ -175,9 +176,9 @@ impl Mcp {
             let (settle_reply, _dropped) = oneshot::channel();
             let _ = inbox.send(Incoming {
                 request: Request::new(
-                    crate::mcp::broker::VERB_SETTLE,
+                    crate::features::mcp::broker::VERB_SETTLE,
                     args,
-                    crate::mcp::broker::FROM_INTERNAL,
+                    crate::features::mcp::broker::FROM_INTERNAL,
                 ),
                 reply: settle_reply,
                 action: None,
@@ -192,24 +193,22 @@ impl Mcp {
         let Some(pending) = self.pending.remove(id) else {
             return;
         };
-        let output: crate::mcp::CallOutput = args
+        let output: crate::features::mcp::CallOutput = args
             .get("output")
             .cloned()
             .and_then(|value| serde_json::from_value(value).ok())
             .unwrap_or_else(|| {
-                crate::mcp::CallOutput::failed(
-                    crate::mcp::render::EXIT_UNAVAILABLE,
+                crate::features::mcp::CallOutput::failed(
+                    crate::features::mcp::render::EXIT_UNAVAILABLE,
                     "unavailable",
                     "kelir mcp: the broker lost the result",
                 )
             });
         // The gates that ran on this call (they ran off the loop, so the loop
         // is the one that writes them down).
-        if let Some(runs) = args
-            .get("gate_runs")
-            .cloned()
-            .and_then(|value| serde_json::from_value::<Vec<crate::gates::Run>>(value).ok())
-        {
+        if let Some(runs) = args.get("gate_runs").cloned().and_then(|value| {
+            serde_json::from_value::<Vec<crate::features::gates::Run>>(value).ok()
+        }) {
             for run in runs {
                 let _ = core.record(EventBody::Gate {
                     gate: run.gate.clone(),
@@ -222,11 +221,11 @@ impl Mcp {
                 });
             }
         }
-        let recorded = core.record(crate::event::call_settle(
+        let recorded = core.record(crate::log::event::call_settle(
             id,
             "mcp",
             &output.outcome,
-            crate::event::CallSettle::default()
+            crate::log::event::CallSettle::default()
                 .exit_code(Some(output.exit_code))
                 .bytes(output.bytes)
                 .out_path(&output.out_path),
@@ -234,7 +233,7 @@ impl Mcp {
         core.sync();
         let answer = match recorded {
             Ok(_) => Response::ok(
-                crate::mcp::broker::VERB,
+                crate::features::mcp::broker::VERB,
                 0,
                 "now",
                 serde_json::to_value(&output).unwrap_or(Value::Null),
@@ -318,15 +317,18 @@ impl Feature for Mcp {}
 /// Run the `before_tool`/`after_tool` gates around one MCP call. The gates run off
 /// the loop; their log records are written by the loop when the call settles.
 async fn gated_mcp_call(
-    gates: Option<&crate::gates::Runner>,
-    broker: &crate::mcp::broker::Broker,
+    gates: Option<&crate::features::gates::Runner>,
+    broker: &crate::features::mcp::broker::Broker,
     (server, tool): (&str, &str),
     mut arguments: Value,
     envelope: bool,
     mcp_id: &str,
     turn: u32,
-) -> (crate::mcp::CallOutput, Vec<crate::gates::Run>) {
-    use crate::gates::{Event, Verdict};
+) -> (
+    crate::features::mcp::CallOutput,
+    Vec<crate::features::gates::Run>,
+) {
+    use crate::features::gates::{Event, Verdict};
     let name = format!("mcp:{server}.{tool}");
     let mut runs = Vec::new();
     if let Some(gates) = gates.filter(|gates| gates.has(Event::BeforeTool, Some(&name))) {
@@ -337,8 +339,8 @@ async fn gated_mcp_call(
         runs.extend(chain.runs);
         match chain.verdict {
             Verdict::Deny { gate, reason } => {
-                let output = crate::mcp::CallOutput::failed(
-                    crate::mcp::render::EXIT_TOOL_ERROR,
+                let output = crate::features::mcp::CallOutput::failed(
+                    crate::features::mcp::render::EXIT_TOOL_ERROR,
                     "denied",
                     crate::tools::denied_text(&gate, &reason),
                 );
@@ -389,9 +391,9 @@ mod tests {
     }
 
     impl McpCore for Core {
-        fn record(&mut self, body: EventBody) -> Result<crate::event::LogEvent, String> {
+        fn record(&mut self, body: EventBody) -> Result<crate::log::event::LogEvent, String> {
             self.events.push(body);
-            Ok(crate::event::LogEvent {
+            Ok(crate::log::event::LogEvent {
                 seq: self.events.len() as u64,
                 ts: "2026-01-01T00:00:00Z".into(),
                 body: self.events.last().unwrap().clone(),
@@ -407,7 +409,7 @@ mod tests {
         fn turn(&self) -> u32 {
             self.turn
         }
-        fn gates(&self) -> Option<Arc<crate::gates::Runner>> {
+        fn gates(&self) -> Option<Arc<crate::features::gates::Runner>> {
             None
         }
         fn inbox(&self) -> Option<mpsc::UnboundedSender<Incoming>> {
@@ -415,8 +417,8 @@ mod tests {
         }
     }
 
-    fn broker() -> crate::mcp::broker::Broker {
-        crate::mcp::broker::Broker::with_servers(
+    fn broker() -> crate::features::mcp::broker::Broker {
+        crate::features::mcp::broker::Broker::with_servers(
             Default::default(),
             None,
             std::env::temp_dir(),

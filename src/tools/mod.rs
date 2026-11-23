@@ -9,7 +9,7 @@ use std::path::PathBuf;
 
 use serde_json::{Value, json};
 
-use crate::proc::{Running, SessionGroups};
+use crate::sys::proc::{Running, SessionGroups};
 
 #[derive(Debug, Clone)]
 pub struct Ctx {
@@ -62,7 +62,7 @@ impl Ctx {
         crate::paths::call_dir(&self.session_dir, dir)
     }
 
-    pub fn keep_group(&self, group: crate::proc::ProcessGroup) {
+    pub fn keep_group(&self, group: crate::sys::proc::ProcessGroup) {
         self.groups.keep(group);
     }
 }
@@ -153,7 +153,7 @@ impl ToolOutcome {
 
     fn new(outcome: &str, result: String, exit_code: Option<i32>) -> Self {
         let bytes = result.len() as u64;
-        let lines = crate::spill::count_lines(result.as_bytes());
+        let lines = crate::log::spill::count_lines(result.as_bytes());
         Self {
             outcome: outcome.into(),
             exit_code,

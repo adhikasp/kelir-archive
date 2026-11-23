@@ -42,12 +42,12 @@ pub fn global_job_root(state: &Path) -> PathBuf {
 
 /// A session job's status file: the job owns `<session>/calls/<id>/`.
 pub fn job_status_path(session_dir: &Path, id: &str) -> PathBuf {
-    kelir::bg::status_path(&kelir::paths::calls_dir(session_dir), id)
+    kelir::features::bg::status_path(&kelir::paths::calls_dir(session_dir), id)
 }
 
 /// A session job's output file.
 pub fn job_out_path(session_dir: &Path, id: &str) -> PathBuf {
-    kelir::bg::out_path(&kelir::paths::calls_dir(session_dir), id)
+    kelir::features::bg::out_path(&kelir::paths::calls_dir(session_dir), id)
 }
 
 /// A session job's root, `<session>/calls/`.

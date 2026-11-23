@@ -227,7 +227,7 @@ fn store_credential(
 ) -> Result<Credential, String> {
     let started = Instant::now();
     let mut credential = read_store(run)?;
-    let now = crate::models::now_ms();
+    let now = crate::provider::models::now_ms();
     if credential.expires_within_margin(now) {
         pause_before_reread();
         if let Ok(fresh) = read_store(run)
@@ -238,7 +238,7 @@ fn store_credential(
         }
     }
     credential.read_ms = started.elapsed().as_millis() as u64;
-    if credential.is_expired(crate::models::now_ms()) {
+    if credential.is_expired(crate::provider::models::now_ms()) {
         let at = credential
             .expires_at_ms
             .map(format_ms)
@@ -375,7 +375,7 @@ fn run_command_bounded(
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    let group = crate::proc::StdGroup::new()?;
+    let group = crate::sys::proc::StdGroup::new()?;
     group.configure(&mut command);
     let started = Instant::now();
     let mut child = crate::sys::runner::start_std(&mut command, &group)
@@ -593,7 +593,7 @@ mod tests {
             assert!(parse_auth_export(text).is_err(), "{text}");
         }
 
-        let now = crate::models::now_ms();
+        let now = crate::provider::models::now_ms();
         let past = now.saturating_sub(60_000);
         let later = now + 3_600_000;
         let export = |access: &str, expires: u64| {

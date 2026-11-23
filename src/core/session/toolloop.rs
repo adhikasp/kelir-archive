@@ -23,7 +23,7 @@ impl Session {
                 .gates
                 .as_ref()
                 .expect("gates feature")
-                .gated(crate::gates::Event::BeforeTool, Some(&name))
+                .gated(crate::features::gates::Event::BeforeTool, Some(&name))
             {
                 continue;
             }
@@ -43,14 +43,14 @@ impl Session {
         let mut plan: Vec<(String, ToolCall)> = Vec::with_capacity(calls.len());
         for (index, call) in calls.iter().enumerate() {
             let dir_name = format!("{}-{}-{}", self.log.writer.next_seq(), step, index + 1);
-            self.record(crate::event::call_start(
+            self.record(crate::log::event::call_start(
                 &call.id,
                 "tool",
-                crate::event::CallInfo {
+                crate::log::event::CallInfo {
                     name: call.name.clone(),
                     input: Some(Payload::value(call.args.clone())),
                     dir: Some(dir_name.clone()),
-                    ..crate::event::CallInfo::default()
+                    ..crate::log::event::CallInfo::default()
                 },
             ))?;
             let dir = dir_name;
@@ -265,7 +265,7 @@ impl Session {
                     .gates
                     .as_ref()
                     .expect("gates feature")
-                    .gated(crate::gates::Event::AfterTool, Some(&call.name))
+                    .gated(crate::features::gates::Event::AfterTool, Some(&call.name))
             {
                 let payload = json!({
                     "tool": call.name,
@@ -276,8 +276,12 @@ impl Session {
                     "exit_code": outcome.exit_code,
                     "out_path": outcome.out_path,
                 });
-                if let crate::gates::Verdict::Rewrite(value) = self
-                    .gates_call(crate::gates::Event::AfterTool, Some(&call.name), payload)
+                if let crate::features::gates::Verdict::Rewrite(value) = self
+                    .gates_call(
+                        crate::features::gates::Event::AfterTool,
+                        Some(&call.name),
+                        payload,
+                    )
                     .await?
                     && let Some(result) = value.get("result").and_then(Value::as_str)
                 {
@@ -295,11 +299,11 @@ impl Session {
                     .or_else(|| last_result_line(&outcome.result))
                     .unwrap_or_default()
             };
-            self.record(crate::event::call_settle(
+            self.record(crate::log::event::call_settle(
                 &call.id,
                 "tool",
                 &outcome.outcome,
-                crate::event::CallSettle::default()
+                crate::log::event::CallSettle::default()
                     .exit_code(outcome.exit_code)
                     .bytes(outcome.bytes)
                     .lines(outcome.lines)
@@ -336,10 +340,9 @@ impl Session {
         self.sync();
         // Now that the batch's results are all in the log, a promoted call's job can be recorded
         for dir in promoted {
-            if let Some(status) = crate::bg::Status::read(&crate::bg::status_path(
-                &crate::paths::calls_dir(&self.log.dir),
-                &dir,
-            )) {
+            if let Some(status) = crate::features::bg::Status::read(
+                &crate::features::bg::status_path(&crate::paths::calls_dir(&self.log.dir), &dir),
+            ) {
                 let _ = self.note_bg(&status);
             }
         }
@@ -357,7 +360,7 @@ impl Session {
     /// the file, and the last 1 KB, so the model can pick up the partial work.
     pub(crate) fn stopped_outcome(&self, dir: &str, reason: &str) -> ToolOutcome {
         let out_path = self.ctx.call_dir(dir).join("out");
-        match crate::spill::partial(&out_path) {
+        match crate::log::spill::partial(&out_path) {
             Ok(partial) if partial.bytes > 0 => ToolOutcome::stopped_with_output(
                 reason,
                 &crate::util::path_string(&out_path),
@@ -424,7 +427,7 @@ impl Session {
     pub(crate) async fn await_slot(
         &mut self,
         rx: &mut Inbox,
-        governor: &crate::governor::Governor,
+        governor: &crate::provider::governor::Governor,
         inbox_open: &mut bool,
     ) -> Result<SlotWait, String> {
         let mut announced = false;
@@ -463,7 +466,7 @@ impl Session {
     /// Say what is happening and start the status line's countdown. The `error`
     /// event was already recorded, so NDJSON carries it; this is the human line.
     pub(crate) fn show_wait(&mut self, status: Option<u16>, wait: Duration, attempt: u32) {
-        let line = crate::retry::wait_line(status, wait, attempt);
+        let line = crate::provider::retry::wait_line(status, wait, attempt);
         self.ui_note(format!("» {line}"));
         if !self.out.json && !self.out.tui {
             eprintln!("kelir: {line}");

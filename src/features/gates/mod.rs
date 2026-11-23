@@ -4,6 +4,9 @@
 //! return the same types in process).
 //! Opinions ("verify before you claim", "check the note you edited") live in gates, never in the
 
+mod feature;
+pub(crate) use feature::*;
+
 pub mod builtin;
 
 use std::collections::BTreeMap;
@@ -729,13 +732,16 @@ pub fn skill_binding(metadata: &str) -> Option<String> {
 
 /// Gates declared by the skills in `found`: a skill whose metadata says `kelir-gate:
 /// <event>[=<script>][; <event>=<script>…]` binds a file under its own `scripts/` directory.
-pub fn from_skills(found: &[crate::sources::Found], notes: &mut Vec<String>) -> Vec<GateDef> {
+pub fn from_skills(
+    found: &[crate::features::sources::source::Found],
+    notes: &mut Vec<String>,
+) -> Vec<GateDef> {
     let mut defs = Vec::new();
     for source in found {
-        if source.builtin || source.kind != crate::sources::SourceKind::Skill {
+        if source.builtin || source.kind != crate::features::sources::source::SourceKind::Skill {
             continue;
         }
-        let Ok(skill) = crate::sources::parse_skill(&source.text) else {
+        let Ok(skill) = crate::features::sources::source::parse_skill(&source.text) else {
             continue;
         };
         let Some(metadata) = skill.metadata.as_deref() else {
@@ -770,7 +776,8 @@ pub fn from_skills(found: &[crate::sources::Found], notes: &mut Vec<String>) -> 
                         options: toml::Table::new(),
                         tools: Vec::new(),
                         env: BTreeMap::new(),
-                        origin: if source.layer == crate::sources::Layer::Project {
+                        origin: if source.layer == crate::features::sources::source::Layer::Project
+                        {
                             format!("project skill {}", skill.name)
                         } else {
                             format!("skill {}", skill.name)
@@ -916,18 +923,18 @@ pub enum Parsed {
     Allow {
         reason: String,
         context: Option<Context>,
-        usage: Option<crate::stream::Usage>,
+        usage: Option<crate::provider::stream::Usage>,
     },
     Deny {
         reason: String,
         context: Option<Context>,
-        usage: Option<crate::stream::Usage>,
+        usage: Option<crate::provider::stream::Usage>,
     },
     Rewrite {
         reason: String,
         input: Value,
         context: Option<Context>,
-        usage: Option<crate::stream::Usage>,
+        usage: Option<crate::provider::stream::Usage>,
     },
 }
 
@@ -946,7 +953,7 @@ pub struct Context {
 
 /// Take the shared fields out of a parsed decision so the runner can record
 /// `context`/`usage` before it matches on the decision-specific fields.
-fn split_answer(parsed: &mut Parsed) -> (Option<Context>, Option<crate::stream::Usage>) {
+fn split_answer(parsed: &mut Parsed) -> (Option<Context>, Option<crate::provider::stream::Usage>) {
     match parsed {
         Parsed::Allow { context, usage, .. }
         | Parsed::Deny { context, usage, .. }
@@ -1009,9 +1016,9 @@ pub fn parse_decision(stdout: &str) -> Result<Parsed, String> {
     };
     let context = answer_context(object)?;
     let usage = match object.get("usage").filter(|usage| !usage.is_null()) {
-        Some(Value::Object(usage)) => {
-            Some(crate::stream::parse_usage(&Value::Object(usage.clone())))
-        }
+        Some(Value::Object(usage)) => Some(crate::provider::stream::parse_usage(&Value::Object(
+            usage.clone(),
+        ))),
         Some(_) => return Err("`usage` is not an object".into()),
         None => None,
     };
@@ -1077,7 +1084,7 @@ pub struct Chain {
     /// `context` from every gate that answered with one, in declaration order.
     pub contexts: Vec<Context>,
     /// Token usage a built-in reported from its own provider call.
-    pub usages: Vec<(String, crate::stream::Usage)>,
+    pub usages: Vec<(String, crate::provider::stream::Usage)>,
 }
 
 impl Chain {
@@ -1214,7 +1221,7 @@ pub struct GateCtx<'a> {
     pub provider_name: &'a str,
     /// A line to record in the session log (a note from this built-in).
     pub note: &'a (dyn Fn(&str) + Sync),
-    pub events: &'a [crate::event::LogEvent],
+    pub events: &'a [crate::log::event::LogEvent],
     pub dir: &'a Path,
     /// Where skills are discovered, from the session's config.
     pub skills_dirs: &'a [std::path::PathBuf],
@@ -1231,7 +1238,7 @@ pub struct GateAnswer {
     pub decision: &'static str,
     pub input: Option<Value>,
     pub context: Option<Context>,
-    pub usage: Option<crate::stream::Usage>,
+    pub usage: Option<crate::provider::stream::Usage>,
 }
 
 impl GateAnswer {
@@ -1387,7 +1394,8 @@ impl Runner {
                             .unwrap_or_else(|e| e.into_inner())
                             .push(message.to_string());
                     };
-                    let ctx_with_notes = ctx.map(|ctx| crate::gates::GateCtx { note, ..*ctx });
+                    let ctx_with_notes =
+                        ctx.map(|ctx| crate::features::gates::GateCtx { note, ..*ctx });
                     match ctx_with_notes.as_ref() {
                         Some(ctx) => {
                             tokio::time::timeout(self.timeout, gate.run(&input, ctx)).await
@@ -1536,15 +1544,15 @@ impl Runner {
         let shell_args: Vec<String> = self.shell.iter().skip(1).cloned().collect();
         let dir = self.session_dir.join("gates");
         let line = adapt_for_shell(&def.command, program);
-        let input = crate::shellcmd::input(&line, &shell_args, &dir, &format!("g{index}"))?;
+        let input = crate::sys::shell::input(&line, &shell_args, &dir, &format!("g{index}"))?;
         let mut gate_args = shell_args.clone();
         match &input {
-            crate::shellcmd::ShellInput::Argument(text) => {
+            crate::sys::shell::ShellInput::Argument(text) => {
                 gate_args.push(text.clone());
             }
-            crate::shellcmd::ShellInput::Script { path, keep_switch } => {
+            crate::sys::shell::ShellInput::Script { path, keep_switch } => {
                 let mut script_args =
-                    crate::shellcmd::script_args(&shell_args, keep_switch.as_deref(), path);
+                    crate::sys::shell::script_args(&shell_args, keep_switch.as_deref(), path);
                 gate_args.append(&mut script_args);
             }
         }
@@ -1561,7 +1569,7 @@ impl Runner {
         #[cfg(windows)]
         let job_name = {
             let n = JOBS.fetch_add(1, Ordering::SeqCst);
-            Some(crate::bg::job_name(
+            Some(crate::features::bg::job_name(
                 &self.session_id,
                 &format!("gate-{}-{n}", std::process::id()),
             ))
@@ -1877,12 +1885,12 @@ session_end = { command = "git push" }
         }
         let found = |metadata: &str| {
             let text = format!("---\nname: verify\ndescription: d\n{metadata}\n---\nbody\n");
-            vec![crate::sources::Found {
-                kind: crate::sources::SourceKind::Skill,
+            vec![crate::features::sources::source::Found {
+                kind: crate::features::sources::source::SourceKind::Skill,
                 name: "verify".into(),
                 path: root.join("SKILL.md"),
                 text,
-                layer: crate::sources::Layer::Project,
+                layer: crate::features::sources::source::Layer::Project,
                 builtin: false,
             }]
         };
@@ -2189,7 +2197,7 @@ session_end = { command = "git push" }
     #[test]
     fn the_gate_processes_of_a_whole_family_are_bounded() {
         // The cap is per process; the family's total follows from the child caps.
-        let live_children = crate::child::DEFAULT_MAX_LIVE as usize;
+        let live_children = crate::features::children::DEFAULT_MAX_LIVE as usize;
         assert_eq!(root_bound(live_children), 8 + 16 * 2);
         assert!(root_bound(live_children) <= 40);
         const { assert!(MAX_LIVE_CHILD >= 1 && MAX_LIVE_CHILD < MAX_LIVE) };

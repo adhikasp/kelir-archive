@@ -8,7 +8,7 @@ use super::*;
 pub(crate) async fn drive(opts: Options) -> u8 {
     // One interrupt listener for the process, installed before *anything* observable: before `prepare`
     // (which records `session_started`) and so before any client can see the session and signal it.
-    crate::signals::install();
+    crate::sys::signals::install();
     let mut prepared = match prepare(&opts).await {
         Ok(prepared) => prepared,
         Err(failure) => {
@@ -44,7 +44,7 @@ pub(crate) async fn drive(opts: Options) -> u8 {
         }
     };
 
-    crate::names::write_owner(&prepared.dir);
+    crate::features::names::write_owner(&prepared.dir);
 
     // Bind before `session_started` is written, so a client that sees the event
     // can connect.
@@ -63,10 +63,10 @@ pub(crate) async fn drive(opts: Options) -> u8 {
     prepared.sock = ipc::value(&prepared.dir, &prepared.id);
 
     // The trust boundary: a token for this session, and the registry of the jobs it may be told about.
-    if let Err(error) = crate::bg::harden_process() {
+    if let Err(error) = crate::features::bg::harden_process() {
         eprintln!("kelir: warning: {error}");
     }
-    let trust = match crate::trust::Trust::create(prepared.dir.clone()) {
+    let trust = match crate::sys::trust::Trust::create(prepared.dir.clone()) {
         Ok(trust) => std::sync::Arc::new(trust),
         Err(message) => {
             eprintln!("kelir: {message}");
@@ -170,7 +170,7 @@ pub(crate) async fn drive(opts: Options) -> u8 {
             &banner,
             session.cfg.max_steps,
             token.clone(),
-            crate::theme::Theme::from_env(),
+            crate::tui::theme::Theme::from_env(),
         ) {
             Ok(mut handle) => {
                 // The session dir is where a pasted image is saved, and where
@@ -184,7 +184,7 @@ pub(crate) async fn drive(opts: Options) -> u8 {
                     .events
                     .iter()
                     .find_map(|event| match &event.body {
-                        crate::event::EventBody::SessionTitle { title } => Some(title.clone()),
+                        crate::log::event::EventBody::SessionTitle { title } => Some(title.clone()),
                         _ => None,
                     })
                 {
@@ -240,7 +240,7 @@ fn watch_deadline(
     deadline: Duration,
     tx: mpsc::UnboundedSender<Incoming>,
     token: String,
-    state: std::sync::Arc<crate::namedrun::RunState>,
+    state: std::sync::Arc<crate::features::names::namedrun::RunState>,
 ) {
     tokio::spawn(async move {
         tokio::time::sleep(deadline).await;
@@ -260,8 +260,8 @@ fn watch_deadline(
             reply,
             action: None,
         });
-        tokio::time::sleep(crate::namedrun::FORCE_AFTER).await;
-        crate::namedrun::force_timeout(state).await;
+        tokio::time::sleep(crate::features::names::namedrun::FORCE_AFTER).await;
+        crate::features::names::namedrun::force_timeout(state).await;
     });
 }
 
@@ -272,8 +272,8 @@ fn watch_bg(dir: PathBuf, tx: mpsc::UnboundedSender<Incoming>) {
         let mut seen: std::collections::HashSet<(String, String)> =
             std::collections::HashSet::new();
         loop {
-            tokio::time::sleep(crate::bg::WATCH).await;
-            for status in crate::bg::list(&dir) {
+            tokio::time::sleep(crate::features::bg::WATCH).await;
+            for status in crate::features::bg::list(&dir) {
                 if !status.is_job() {
                     continue;
                 }
@@ -325,8 +325,12 @@ pub(crate) async fn prepare(opts: &Options) -> Result<Prepared, Failure> {
         let (list, models_fetch) =
             begin_models(&reopened.client, &reopened.provider_name, &base_url).await;
         let over = cfg.override_window(&reopened.model);
-        let (window, window_source) =
-            crate::models::resolve(over, list.cache.as_ref(), list.fetched, &reopened.model);
+        let (window, window_source) = crate::provider::models::resolve(
+            over,
+            list.cache.as_ref(),
+            list.fetched,
+            &reopened.model,
+        );
         let window_note = models::window_note(over, list.why.as_deref(), window_source);
         return Ok(Prepared {
             run_sources: opts
@@ -348,8 +352,8 @@ pub(crate) async fn prepare(opts: &Options) -> Result<Prepared, Failure> {
             keep: opts.keep,
             tui: opts.tui,
             herdr,
-            system: crate::sources::Rendered {
-                hash: crate::sources::hash_of(&reopened.reopened.system_text),
+            system: crate::features::sources::source::Rendered {
+                hash: crate::features::sources::source::hash_of(&reopened.reopened.system_text),
                 text: reopened.reopened.system_text.clone(),
                 sources: reopened.reopened.sources.clone(),
                 // A resume renders nothing: the frozen prefix is the log's, and
@@ -423,13 +427,13 @@ pub(crate) async fn prepare(opts: &Options) -> Result<Prepared, Failure> {
                     .as_ref()
                     .and_then(|(options, _)| options.planned_id.clone())
             })
-            .or_else(crate::channel::next_id)
+            .or_else(crate::features::channel::next_id)
             .unwrap_or_else(new_session_id),
     };
     // The key is resolved here, at session start, and held in memory only. `config::load` stays pure: reading opencode's store is a
     // process read, and a config load happens in tests and in `doctor` too.
     let mut provider_cfg = provider_cfg;
-    let credential = credentials::resolve(&mut provider_cfg).map_err(Failure::Usage)?;
+    let credential = keys::resolve(&mut provider_cfg).map_err(Failure::Usage)?;
     let client = Client::new(provider_cfg.clone(), &id, cfg.cache_ttl.clone())
         .map_err(|error| Failure::Usage(error.message))?;
     // Model metadata from the provider, cached beside the session state and fetched beside the session
@@ -438,7 +442,7 @@ pub(crate) async fn prepare(opts: &Options) -> Result<Prepared, Failure> {
     let (list, models_fetch) = begin_models(&client, &provider_name, &base_url).await;
     let over = cfg.override_window(&model);
     let (window, window_source) =
-        crate::models::resolve(over, list.cache.as_ref(), list.fetched, &model);
+        crate::provider::models::resolve(over, list.cache.as_ref(), list.fetched, &model);
     let window_note = models::window_note(over, list.why.as_deref(), window_source);
     let dir = crate::paths::session_dir(&id);
     crate::paths::create_private_dir(&crate::paths::calls_dir(&dir)).map_err(|error| {
@@ -450,9 +454,9 @@ pub(crate) async fn prepare(opts: &Options) -> Result<Prepared, Failure> {
     // The one Herdr line: asked once, here, with a deadline; a pane that cannot answer is a note, never a
     // failed start.
     let probe = if opts.child.is_some() {
-        crate::herdr_ctx::Probe::default()
+        crate::features::herdr::ctx::Probe::default()
     } else {
-        tokio::task::spawn_blocking(crate::herdr_ctx::probe)
+        tokio::task::spawn_blocking(crate::features::herdr::ctx::probe)
             .await
             .unwrap_or_default()
     };
@@ -513,10 +517,12 @@ pub(crate) async fn prepare(opts: &Options) -> Result<Prepared, Failure> {
 
 /// The opt-in governor for one provider config: `max_concurrent_requests` slots, advisory
 /// file locks under the state root. `None` (the default) is no limit at all.
-fn governor_for(provider: &crate::config::ProviderConfig) -> Option<crate::governor::Governor> {
+fn governor_for(
+    provider: &crate::config::ProviderConfig,
+) -> Option<crate::provider::governor::Governor> {
     provider
         .max_concurrent_requests
-        .map(|slots| crate::governor::Governor::new(&provider_base(provider), slots))
+        .map(|slots| crate::provider::governor::Governor::new(&provider_base(provider), slots))
 }
 
 /// The governor's identity for a provider: its base URL, which is what "one provider" means
@@ -623,7 +629,7 @@ pub(crate) async fn reopen(
         .provider(&provider_name)
         .map_err(|error| Failure::Usage(error.to_string()))?;
     let mut provider_cfg = provider_cfg;
-    credentials::resolve(&mut provider_cfg).map_err(Failure::Usage)?;
+    keys::resolve(&mut provider_cfg).map_err(Failure::Usage)?;
     // A brief shares its parent's provider cache: the snapshot is the parent's
     // own prefix, so the parent's session key is what makes it hit.
     let client = Client::new(

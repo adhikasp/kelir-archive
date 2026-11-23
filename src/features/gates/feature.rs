@@ -11,7 +11,7 @@ use std::sync::Arc;
 use serde_json::{Value, json};
 
 use crate::core::boundary::Feature;
-use crate::event::{EventBody, LogEvent, Payload};
+use crate::log::event::{EventBody, LogEvent, Payload};
 use crate::tui::{View, note_event};
 
 /// The core operations the gates feature needs. `Session` implements this.
@@ -22,7 +22,7 @@ pub(crate) trait GatesCore {
     fn turn(&self) -> u32;
     fn tui(&self) -> bool;
     fn task_from(&self) -> &'static str;
-    fn gate_ctx(&self) -> crate::gates::GateCtx<'_>;
+    fn gate_ctx(&self) -> crate::features::gates::GateCtx<'_>;
     fn gates_config(&self) -> GatesConfig<'_>;
     fn events(&self) -> &[LogEvent];
 }
@@ -33,8 +33,8 @@ fn view_note(text: String) -> View {
 
 /// What the feature reads from the core to build the gate runner once at start.
 pub(crate) struct GatesConfig<'a> {
-    pub(crate) gates: &'a [crate::gates::GateDef],
-    pub(crate) project_gates: &'a [crate::gates::GateDef],
+    pub(crate) gates: &'a [crate::features::gates::GateDef],
+    pub(crate) project_gates: &'a [crate::features::gates::GateDef],
     pub(crate) skills_dirs: &'a [std::path::PathBuf],
     pub(crate) trusted_projects: &'a [std::path::PathBuf],
     pub(crate) config_dir: Option<&'a std::path::Path>,
@@ -46,7 +46,7 @@ pub(crate) struct GatesConfig<'a> {
 
 /// The gates feature's state, moved out of `Session`.
 pub(crate) struct Gates {
-    runner: Option<Arc<crate::gates::Runner>>,
+    runner: Option<Arc<crate::features::gates::Runner>>,
     /// A `turn_end` gate already blocked this turn: it blocks at most once.
     turn_blocked: bool,
     /// Tool calls the turn has started, given to `turn_end` gates.
@@ -57,7 +57,7 @@ pub(crate) struct Gates {
     /// Problems found while reading gate declarations; logged once at start.
     notes: Vec<String>,
     /// Context contributed before the user message it belongs to was recorded.
-    pending_context: Vec<crate::gates::Context>,
+    pending_context: Vec<crate::features::gates::Context>,
 }
 
 impl Gates {
@@ -76,30 +76,35 @@ impl Gates {
     /// when there are none (the default), so nothing below costs a thing.
     pub(crate) fn build<C: GatesCore>(&mut self, core: &C) {
         // A kelir that a gate started runs no gates: a gate never triggers gates.
-        if crate::gates::started_by_a_gate(crate::envs::var("KELIR_GATE_EVENT").as_deref()) {
+        if crate::features::gates::started_by_a_gate(
+            crate::envs::var("KELIR_GATE_EVENT").as_deref(),
+        ) {
             self.runner = None;
             return;
         }
         let cfg = core.gates_config();
         let mut defs = cfg.gates.to_vec();
         for def in cfg.project_gates.to_vec() {
-            crate::gates::push_unique(&mut defs, def);
+            crate::features::gates::push_unique(&mut defs, def);
         }
-        let places =
-            crate::sources::places(cfg.cwd, cfg.skills_dirs, cfg.config_dir.map(PathBuf::from));
-        let found = crate::sources::discover(&places);
+        let places = crate::features::sources::source::places(
+            cfg.cwd,
+            cfg.skills_dirs,
+            cfg.config_dir.map(PathBuf::from),
+        );
+        let found = crate::features::sources::source::discover(&places);
         let mut notes = Vec::new();
-        for def in crate::gates::from_skills(&found, &mut notes) {
-            crate::gates::push_unique(&mut defs, def);
+        for def in crate::features::gates::from_skills(&found, &mut notes) {
+            crate::features::gates::push_unique(&mut defs, def);
         }
-        let trusted = crate::gates::project_trusted(cfg.cwd, cfg.trusted_projects);
-        let defs = crate::gates::apply_trust(defs, trusted, &mut notes);
+        let trusted = crate::features::gates::project_trusted(cfg.cwd, cfg.trusted_projects);
+        let defs = crate::features::gates::apply_trust(defs, trusted, &mut notes);
         self.notes = notes;
         if defs.is_empty() {
             self.runner = None;
             return;
         }
-        self.runner = Some(Arc::new(crate::gates::Runner::new(
+        self.runner = Some(Arc::new(crate::features::gates::Runner::new(
             defs,
             cfg.shell.to_vec(),
             cfg.cwd.to_path_buf(),
@@ -109,13 +114,13 @@ impl Gates {
     }
 
     /// Whether any gate would run at `event` for `tool`.
-    pub(crate) fn gated(&self, event: crate::gates::Event, tool: Option<&str>) -> bool {
+    pub(crate) fn gated(&self, event: crate::features::gates::Event, tool: Option<&str>) -> bool {
         self.runner
             .as_ref()
             .is_some_and(|gates| gates.has(event, tool))
     }
 
-    pub(crate) fn runner(&self) -> Option<Arc<crate::gates::Runner>> {
+    pub(crate) fn runner(&self) -> Option<Arc<crate::features::gates::Runner>> {
         self.runner.clone()
     }
 
@@ -144,7 +149,7 @@ impl Gates {
     fn record_runs<C: GatesCore>(
         &mut self,
         core: &mut C,
-        runs: &[crate::gates::Run],
+        runs: &[crate::features::gates::Run],
     ) -> Result<(), String> {
         for run in runs {
             core.record(EventBody::Gate {
@@ -165,15 +170,15 @@ impl Gates {
     pub(crate) async fn gate<C: GatesCore>(
         &mut self,
         core: &mut C,
-        event: crate::gates::Event,
+        event: crate::features::gates::Event,
         tool: Option<&str>,
         payload: Value,
-    ) -> Result<crate::gates::Verdict, String> {
+    ) -> Result<crate::features::gates::Verdict, String> {
         let Some(gates) = self.runner.clone() else {
-            return Ok(crate::gates::Verdict::Allow);
+            return Ok(crate::features::gates::Verdict::Allow);
         };
         if !gates.has(event, tool) {
-            return Ok(crate::gates::Verdict::Allow);
+            return Ok(crate::features::gates::Verdict::Allow);
         }
         let chain = gates
             .run_event(event, tool, core.turn(), payload, Some(&core.gate_ctx()))
@@ -190,7 +195,7 @@ impl Gates {
             });
         }
         for usage in &chain.usages {
-            let _ = core.record(EventBody::StepUsage(crate::event::Usage {
+            let _ = core.record(EventBody::StepUsage(crate::log::event::Usage {
                 prompt_tokens: usage.1.prompt_tokens,
                 completion_tokens: usage.1.completion_tokens,
                 cached_tokens: usage.1.cached_tokens,
@@ -199,7 +204,7 @@ impl Gates {
                 kind: Some(usage.0.clone()),
             }));
         }
-        if event == crate::gates::Event::PromptSubmit {
+        if event == crate::features::gates::Event::PromptSubmit {
             self.pending_context.extend(chain.contexts);
         } else {
             self.record_context(core, &chain.contexts);
@@ -210,7 +215,11 @@ impl Gates {
 
     /// The one place a gate's `context` becomes a `source` event, shared by
     /// external and built-in gates.
-    fn record_context<C: GatesCore>(&mut self, core: &mut C, contexts: &[crate::gates::Context]) {
+    fn record_context<C: GatesCore>(
+        &mut self,
+        core: &mut C,
+        contexts: &[crate::features::gates::Context],
+    ) {
         for context in contexts {
             let _ = core.record(EventBody::Source {
                 kind: context.kind.clone(),
@@ -250,7 +259,7 @@ impl Gates {
         text: String,
         delivery: &'static str,
     ) -> Result<(), String> {
-        if self.gated(crate::gates::Event::PromptSubmit, None) {
+        if self.gated(crate::features::gates::Event::PromptSubmit, None) {
             self.initial_task = Some((text, delivery, core.task_from()));
             return Ok(());
         }
@@ -272,24 +281,29 @@ impl Gates {
         from: &str,
     ) -> Result<Option<String>, String> {
         if matches!(from, "job" | "gate" | "parent" | "brief" | "child")
-            || !self.gated(crate::gates::Event::PromptSubmit, None)
+            || !self.gated(crate::features::gates::Event::PromptSubmit, None)
         {
             return Ok(Some(text));
         }
         let payload = json!({"text": text, "from": from});
         match self
-            .gate(core, crate::gates::Event::PromptSubmit, None, payload)
+            .gate(
+                core,
+                crate::features::gates::Event::PromptSubmit,
+                None,
+                payload,
+            )
             .await?
         {
-            crate::gates::Verdict::Allow => Ok(Some(text)),
-            crate::gates::Verdict::Rewrite(value) => Ok(Some(
+            crate::features::gates::Verdict::Allow => Ok(Some(text)),
+            crate::features::gates::Verdict::Rewrite(value) => Ok(Some(
                 value
                     .get("text")
                     .and_then(Value::as_str)
                     .unwrap_or(&text)
                     .to_string(),
             )),
-            crate::gates::Verdict::Deny { gate, reason } => {
+            crate::features::gates::Verdict::Deny { gate, reason } => {
                 let message = format!(
                     "prompt dropped by gate {gate}{}",
                     if reason.is_empty() {
@@ -324,7 +338,12 @@ impl Gates {
             "resumed": resumed,
         });
         let _ = self
-            .gate(core, crate::gates::Event::SessionStart, None, payload)
+            .gate(
+                core,
+                crate::features::gates::Event::SessionStart,
+                None,
+                payload,
+            )
             .await;
         let Some((text, delivery, from)) = self.initial_task.take() else {
             return true;
@@ -349,7 +368,7 @@ impl Gates {
         let _ = self
             .gate(
                 core,
-                crate::gates::Event::SessionEnd,
+                crate::features::gates::Event::SessionEnd,
                 None,
                 json!({"reason": reason}),
             )
@@ -395,12 +414,12 @@ impl Feature for Gates {}
 
 pub(crate) fn apply_turn_verdict(
     session: &mut crate::core::session::types::Session,
-    verdict: crate::gates::Verdict,
+    verdict: crate::features::gates::Verdict,
     blocked: bool,
 ) -> Result<bool, String> {
-    use crate::event::EventBody;
+    use crate::log::event::EventBody;
     match verdict {
-        crate::gates::Verdict::Deny { gate, reason } if !blocked => {
+        crate::features::gates::Verdict::Deny { gate, reason } if !blocked => {
             session.gates_do(|gates, _| gates.set_turn_blocked(true));
             let reason = if reason.trim().is_empty() {
                 "no reason given".to_string()
@@ -416,7 +435,7 @@ pub(crate) fn apply_turn_verdict(
             session.sync();
             Ok(true)
         }
-        crate::gates::Verdict::Deny { gate, .. } => {
+        crate::features::gates::Verdict::Deny { gate, .. } => {
             // Blocks at most once per turn: a second deny is logged, not enforced.
             let _ = session.record(EventBody::Error {
                 location: "gate".into(),
@@ -430,13 +449,13 @@ pub(crate) fn apply_turn_verdict(
             });
             Ok(false)
         }
-        crate::gates::Verdict::Rewrite(value) => {
+        crate::features::gates::Verdict::Rewrite(value) => {
             if let Some(new) = value.get("text").and_then(serde_json::Value::as_str) {
                 session.run.final_text = new.to_string();
             }
             Ok(false)
         }
-        crate::gates::Verdict::Allow => Ok(false),
+        crate::features::gates::Verdict::Allow => Ok(false),
     }
 }
 
@@ -454,12 +473,16 @@ pub(crate) async fn apply_tool_verdict(
         "input": input,
     });
     match session
-        .gates_call(crate::gates::Event::BeforeTool, Some(name), payload)
+        .gates_call(
+            crate::features::gates::Event::BeforeTool,
+            Some(name),
+            payload,
+        )
         .await?
     {
-        crate::gates::Verdict::Deny { gate, reason } => Ok((input, Some((gate, reason)))),
-        crate::gates::Verdict::Rewrite(args) => Ok((args, None)),
-        crate::gates::Verdict::Allow => Ok((input, None)),
+        crate::features::gates::Verdict::Deny { gate, reason } => Ok((input, Some((gate, reason)))),
+        crate::features::gates::Verdict::Rewrite(args) => Ok((args, None)),
+        crate::features::gates::Verdict::Allow => Ok((input, None)),
     }
 }
 

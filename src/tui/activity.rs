@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 
-use crate::theme::Theme;
+use crate::tui::theme::Theme;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -235,7 +235,7 @@ impl Activity {
         let mut spans = vec![glyph, Span::styled(head.clone(), style)];
         let detail = self.detail_text(now);
         if !detail.is_empty() {
-            let used = crate::scrollback::display_width(&format!(" {head} "));
+            let used = crate::tui::scrollback::display_width(&format!(" {head} "));
             let room = width.saturating_sub(used + 3);
             if room >= 8 {
                 let detail = crate::tui::fit(&detail, room);

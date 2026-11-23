@@ -130,7 +130,10 @@ async fn a_lost_session_after_the_send_is_exit_4_and_not_run_again() {
     let id = "ses_fake_m6fix";
     let listener = kelir::ipc::bind(&dir, id).unwrap();
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<kelir::ipc::Incoming>();
-    let trust = std::sync::Arc::new(kelir::trust::Trust::new(dir.clone(), "fake-token".into()));
+    let trust = std::sync::Arc::new(kelir::sys::trust::Trust::new(
+        dir.clone(),
+        "fake-token".into(),
+    ));
     kelir::ipc::serve(listener, trust, tx);
     tokio::spawn(async move {
         while let Some(incoming) = rx.recv().await {
@@ -238,7 +241,7 @@ async fn broker_requests_need_the_session_token_and_no_canary_leaks() {
     let mut live =
         LiveSession::start_with_mcp(&mock, &["run", "--keep", "--json", "go"], "", &toml).await;
     live.wait_for("turn_ended").await;
-    let token = kelir::trust::read_token(&live.session_dir).unwrap();
+    let token = kelir::sys::trust::read_token(&live.session_dir).unwrap();
     let call = json!({"op": "call", "server": "demo", "tool": "pid",
                       "args": {"secret": arg_canary, "nested": [arg_canary]}});
     let mut answers = Vec::new();

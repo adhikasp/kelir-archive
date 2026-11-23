@@ -36,7 +36,7 @@ pub struct Probe {
 /// Probe the pane named by `HC_TERMINAL_ID` (unset or empty: not in Herdr).
 pub fn probe() -> Probe {
     let id = crate::envs::var("HC_TERMINAL_ID");
-    probe_with(id.as_deref(), &crate::credentials::run_command)
+    probe_with(id.as_deref(), &crate::provider::keys::run_command)
 }
 
 /// [`probe`] with the helper runner spelled out, so every fail-open path is a

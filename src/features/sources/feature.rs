@@ -3,22 +3,22 @@
 //! calls the boundary at `before_step`.
 
 use crate::core::boundary::{Cx, Feature};
-use crate::event::{EventBody, Payload};
+use crate::log::event::{EventBody, Payload};
 use crate::tui::{View, note_event};
 
 pub struct Sources {
-    watch: crate::sources::Watch,
+    watch: crate::features::sources::source::Watch,
 }
 
 impl Sources {
-    pub fn new(watch: crate::sources::Watch) -> Self {
+    pub fn new(watch: crate::features::sources::source::Watch) -> Self {
         Self { watch }
     }
 
     /// Called by compaction when a range of events has been folded away.
     pub fn forget_folded(
         &mut self,
-        events: &[crate::event::LogEvent],
+        events: &[crate::log::event::LogEvent],
         through: u64,
         pinned: &[u64],
     ) {
@@ -29,7 +29,7 @@ impl Sources {
     /// verb's own text) and add it to the context as a `source` message.
     pub fn apply_skills(
         &mut self,
-        kind: crate::sources::SourceKind,
+        kind: crate::features::sources::source::SourceKind,
         name: &str,
         path: Option<&str>,
         text: Option<&str>,
@@ -44,15 +44,17 @@ impl Sources {
                 } else {
                     path.join("SKILL.md")
                 };
-                let (body, notes) =
-                    crate::sources::read_source(&file, crate::sources::limit_for(kind))
-                        .ok_or_else(|| {
-                            format!("skills: cannot read {}", crate::util::path_string(&file))
-                        })?;
+                let (body, notes) = crate::features::sources::source::read_source(
+                    &file,
+                    crate::features::sources::source::limit_for(kind),
+                )
+                .ok_or_else(|| {
+                    format!("skills: cannot read {}", crate::util::path_string(&file))
+                })?;
                 // A skill's front matter must parse: a broken `SKILL.md` is refused here rather than handed
                 // to the model as if it were one.
-                if kind == crate::sources::SourceKind::Skill {
-                    let skill = crate::sources::parse_skill(&body)?;
+                if kind == crate::features::sources::source::SourceKind::Skill {
+                    let skill = crate::features::sources::source::parse_skill(&body)?;
                     if skill.name != name {
                         return Err(format!(
                             "skills: {} names itself `{}`, not `{name}`",
@@ -65,7 +67,7 @@ impl Sources {
             }
             (None, None) => return Err("skills: nothing to add".into()),
         };
-        let hash = crate::sources::hash_of(&body);
+        let hash = crate::features::sources::source::hash_of(&body);
         if self.latest_source_is(cx, kind, name, &hash) {
             return Err(format!(
                 "skills: `{name}` already carries exactly this text"
@@ -82,8 +84,8 @@ impl Sources {
             })?;
         }
         let logged = match &resolved {
-            Some(path) => crate::sources::SourcePath::File(path.clone()),
-            None => crate::sources::SourcePath::Embedded,
+            Some(path) => crate::features::sources::source::SourcePath::File(path.clone()),
+            None => crate::features::sources::source::SourcePath::Embedded,
         };
         self.record_source(kind, name, &body, &logged, cx)?;
         cx.emit(View::Log(note_event(format!("» skills: {name}"))));
@@ -95,7 +97,7 @@ impl Sources {
     pub fn latest_source_is(
         &self,
         cx: &Cx<'_>,
-        kind: crate::sources::SourceKind,
+        kind: crate::features::sources::source::SourceKind,
         name: &str,
         hash: &str,
     ) -> bool {
@@ -105,13 +107,15 @@ impl Sources {
                 name: event_name,
                 text,
                 ..
-            } if event_name == name && crate::sources::SourceKind::parse(event_kind) == kind => {
+            } if event_name == name
+                && crate::features::sources::source::SourceKind::parse(event_kind) == kind =>
+            {
                 // A big body is spilled to a blob: read it back, or a
                 // repeat of the current text would slip through.
                 Some(
                     text.as_ref()
                         .and_then(|text| text.resolve_text(cx.dir).ok())
-                        .map(|text| crate::sources::hash_of(&text)),
+                        .map(|text| crate::features::sources::source::hash_of(&text)),
                 )
             }
             _ => None,
@@ -141,7 +145,7 @@ impl Sources {
             ))));
             // The model curates its memory, so a note it can no longer find must not stay a live fact in
             // its context: a one-line tail message, the system prefix untouched.
-            if removed.kind == crate::sources::SourceKind::Memory {
+            if removed.kind == crate::features::sources::source::SourceKind::Memory {
                 // Recorded directly, not through `record_source`: that would
                 // re-arm the watcher and announce the same absence every time.
                 cx.record(EventBody::Source {
@@ -173,7 +177,7 @@ impl Sources {
                 change.kind,
                 &change.name,
                 &change.text,
-                &crate::sources::SourcePath::File(path.clone()),
+                &crate::features::sources::source::SourcePath::File(path.clone()),
                 cx,
             )?;
             cx.emit(View::Log(note_event(format!(
@@ -185,13 +189,13 @@ impl Sources {
         // wrote a new file) is announced like a changed one.
         let mut count = count;
         if let Some(dir) = cx.cfg.memory_dir.clone() {
-            let dir = crate::memory::resolve(&dir, &cx.ctx.cwd);
-            for found in crate::memory::unseen(&dir, self.watch.tracked()) {
+            let dir = crate::features::memory::resolve(&dir, &cx.ctx.cwd);
+            for found in crate::features::memory::unseen(&dir, self.watch.tracked()) {
                 self.record_source(
                     found.kind,
                     &found.name,
                     &found.text,
-                    &crate::sources::SourcePath::File(found.path.clone()),
+                    &crate::features::sources::source::SourcePath::File(found.path.clone()),
                     cx,
                 )?;
                 cx.emit(View::Log(note_event(format!(
@@ -209,10 +213,10 @@ impl Sources {
 
     pub fn record_source(
         &mut self,
-        kind: crate::sources::SourceKind,
+        kind: crate::features::sources::source::SourceKind,
         name: &str,
         text: &str,
-        path: &crate::sources::SourcePath,
+        path: &crate::features::sources::source::SourcePath,
         cx: &mut Cx<'_>,
     ) -> Result<(), String> {
         cx.record(EventBody::Source {
@@ -223,8 +227,12 @@ impl Sources {
         })?;
         // The context's current word on the source is now this message: the watcher compares against this one
         // hash, so the file on disk and the watcher agree at once (no second announcement) and an edit back to
-        self.watch
-            .add(kind, name, path, &crate::sources::hash_of(text));
+        self.watch.add(
+            kind,
+            name,
+            path,
+            &crate::features::sources::source::hash_of(text),
+        );
         Ok(())
     }
 }

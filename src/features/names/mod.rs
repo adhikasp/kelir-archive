@@ -1,14 +1,16 @@
 //! Named sessions: `names/<name>` -> a session id, and `kelir ls sessions`.
 //! A name is a file in `<state>/names/` holding one small JSON object.
-//! It is published create-or-fail ([`crate::atomic::publish_new`]) so two processes naming one
+//! It is published create-or-fail ([`crate::sys::atomic::publish_new`]) so two processes naming one
 //! session at once cannot both win, and replaced with a rename so a reader never sees half of one.
 //! A name whose file is unreadable is tolerated: it reads as "no such name" (with a warning) and
+
+pub mod namedrun;
 
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::atomic::{Published, publish_new, write_atomic};
+use crate::sys::atomic::{Published, publish_new, write_atomic};
 
 pub const MAX_LEN: usize = 64;
 pub const OWNER_FILE: &str = "owner";
@@ -88,7 +90,7 @@ pub struct Entry {
 
 impl Entry {
     fn new(session: &str) -> Entry {
-        let now = crate::event::now_ts();
+        let now = crate::log::event::now_ts();
         Entry {
             session: session.to_string(),
             created: now.clone(),
@@ -181,7 +183,7 @@ pub fn rename(old: &str, new: &str) -> Result<(), String> {
         return Ok(());
     }
     let moved = Entry {
-        updated: crate::event::now_ts(),
+        updated: crate::log::event::now_ts(),
         ..entry
     };
     match publish_new(&path_of(new), &moved.bytes()) {
@@ -239,7 +241,7 @@ pub fn write_owner(dir: &Path) {
     let pid = std::process::id();
     let body = serde_json::json!({
         "pid": pid,
-        "start": crate::child::start_ms(pid),
+        "start": crate::features::children::start_ms(pid),
     });
     let _ = write_atomic(&dir.join(OWNER_FILE), body.to_string().as_bytes());
 }
@@ -255,7 +257,7 @@ pub fn holder(dir: &Path) -> Option<u32> {
     let value: serde_json::Value = serde_json::from_str(&text).ok()?;
     let pid = u32::try_from(value.get("pid")?.as_u64()?).ok()?;
     let start = value.get("start").and_then(|start| start.as_u64());
-    crate::child::process_alive(pid, start).then_some(pid)
+    crate::features::children::process_alive(pid, start).then_some(pid)
 }
 
 // ------------------------------------------------------- run --name / resolve
@@ -341,13 +343,13 @@ pub struct Summary {
 /// Summarise one session from its log, or `None` when it has none.
 pub fn summarize(id: &str, names: &std::collections::HashMap<String, String>) -> Option<Summary> {
     let dir = crate::paths::session_dir(id);
-    let read = crate::event::read_events(&dir.join("events.jsonl")).ok()?;
+    let read = crate::log::event::read_events(&dir.join("events.jsonl")).ok()?;
     let events = read.events;
     let first = events.first()?;
     let (mut model, mut parent) = (String::new(), None);
     for event in &events {
         match &event.body {
-            crate::event::EventBody::SessionStarted {
+            crate::log::event::EventBody::SessionStarted {
                 format: 1,
                 model: m,
                 parent: p,
@@ -356,17 +358,20 @@ pub fn summarize(id: &str, names: &std::collections::HashMap<String, String>) ->
                 model = m.clone();
                 parent = p.clone();
             }
-            crate::event::EventBody::StepStarted { model: m, .. } => model = m.clone(),
+            crate::log::event::EventBody::StepStarted { model: m, .. } => model = m.clone(),
             _ => {}
         }
     }
-    let tally = crate::usage::Tally::from_events(&events, crate::usage::Warn::default());
+    let tally = crate::provider::usage::Tally::from_events(
+        &events,
+        crate::provider::usage::Warn::default(),
+    );
     let pid = holder(&dir);
     let state = if pid.is_some() {
         "running".to_string()
     } else if matches!(
         events.last().map(|event| &event.body),
-        Some(crate::event::EventBody::SessionEnded { .. })
+        Some(crate::log::event::EventBody::SessionEnded { .. })
     ) && tally.state == "running"
     {
         "stopped".to_string()
@@ -385,7 +390,7 @@ pub fn summarize(id: &str, names: &std::collections::HashMap<String, String>) ->
         last_activity: events.last().map(|e| e.ts.clone()).unwrap_or_default(),
         steps: events
             .iter()
-            .filter(|e| matches!(e.body, crate::event::EventBody::StepStarted { .. }))
+            .filter(|e| matches!(e.body, crate::log::event::EventBody::StepStarted { .. }))
             .count(),
         tokens: tally.prompt + tally.completion,
         cache_hit_ratio: (tally.prompt > 0).then(|| tally.cached as f64 / tally.prompt as f64),
@@ -394,7 +399,11 @@ pub fn summarize(id: &str, names: &std::collections::HashMap<String, String>) ->
         outcome: names
             .iter()
             .find(|(session, _)| session.as_str() == id)
-            .and_then(|(_, name)| crate::namedrun::read_status(name).ok().flatten())
+            .and_then(|(_, name)| {
+                crate::features::names::namedrun::read_status(name)
+                    .ok()
+                    .flatten()
+            })
             .map(|status| status.outcome),
     })
 }
@@ -409,7 +418,7 @@ fn name_index() -> std::collections::HashMap<String, String> {
 /// How many unnamed root sessions `kelir ls sessions` adds to the named ones.
 const RECENT: usize = 20;
 
-pub fn sessions_ls(args: &crate::cli::SessionsLsArgs) -> u8 {
+pub fn sessions_ls(args: &crate::main_cli::SessionsLsArgs) -> u8 {
     let index = name_index();
     let mut rows: Vec<Summary> = Vec::new();
     let mut unnamed = 0usize;
@@ -455,7 +464,7 @@ pub fn sessions_ls(args: &crate::cli::SessionsLsArgs) -> u8 {
                         cache_hit_ratio: None,
                         pid: None,
                         parent: None,
-                        outcome: crate::namedrun::read_status(&row.name)
+                        outcome: crate::features::names::namedrun::read_status(&row.name)
                             .ok()
                             .flatten()
                             .map(|status| status.outcome),
@@ -498,7 +507,7 @@ pub fn sessions_ls(args: &crate::cli::SessionsLsArgs) -> u8 {
     0
 }
 
-pub fn sessions_rename(args: &crate::cli::SessionsRenameArgs) -> u8 {
+pub fn sessions_rename(args: &crate::main_cli::SessionsRenameArgs) -> u8 {
     match rename(&args.old, &args.new) {
         Ok(()) => {
             println!("renamed `{}` to `{}`", args.old, args.new);
@@ -511,7 +520,7 @@ pub fn sessions_rename(args: &crate::cli::SessionsRenameArgs) -> u8 {
     }
 }
 
-pub fn sessions_forget(args: &crate::cli::SessionsForgetArgs) -> u8 {
+pub fn sessions_forget(args: &crate::main_cli::SessionsForgetArgs) -> u8 {
     match forget(&args.name) {
         Ok(true) => {
             println!("forgot `{}` (the session and its log are kept)", args.name);

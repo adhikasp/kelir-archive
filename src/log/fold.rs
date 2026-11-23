@@ -6,8 +6,8 @@
 use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
 
-use crate::chat::{ChatMessage, ToolCall};
-use crate::event::{EventBody, LogEvent};
+use crate::log::event::{EventBody, LogEvent};
+use crate::provider::chat::{ChatMessage, ToolCall};
 
 #[derive(Debug, Clone, Default)]
 pub struct Folded {
@@ -195,12 +195,12 @@ fn render(folded: &mut Folded, event: &LogEvent, session_dir: &Path) -> Result<(
                         crate::util::path_string(&file)
                     )
                 })?;
-                let mime = crate::attachments::mime_of(&file);
+                let mime = crate::features::attachments::mime_of(&file);
                 folded.messages.push(ChatMessage::user_with_images(
                     "",
-                    vec![crate::chat::ImagePart {
+                    vec![crate::provider::chat::ImagePart {
                         mime: mime.to_string(),
-                        data_url: crate::attachments::data_url(mime, &bytes),
+                        data_url: crate::features::attachments::data_url(mime, &bytes),
                     }],
                 ));
                 return Ok(());
@@ -248,7 +248,7 @@ fn render(folded: &mut Folded, event: &LogEvent, session_dir: &Path) -> Result<(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::event::{
+    use crate::log::event::{
         Blobs, EventBody, LogEvent, LoggedToolCall, Payload, SystemInfo, spill_payloads,
     };
     use serde_json::json;
@@ -312,18 +312,18 @@ mod tests {
             ),
             LogEvent::new(
                 4,
-                crate::event::call_settle(
+                crate::log::event::call_settle(
                     "c1",
                     "tool",
                     "ok",
-                    crate::event::CallSettle {
+                    crate::log::event::CallSettle {
                         exit_code: Some(0),
                         bytes: Some(3),
                         lines: Some(1),
                         out_path: Some("out".into()),
                         spilled: Some(false),
                         result: Some("hi\n".into()),
-                        ..crate::event::CallSettle::default()
+                        ..crate::log::event::CallSettle::default()
                     },
                 ),
             ),
@@ -474,7 +474,7 @@ mod tests {
                     reasoning: None,
                     tool_calls: vec![],
                     finish_reason: None,
-                    usage: Some(crate::event::test_usage(1, 1, 1, None)),
+                    usage: Some(crate::log::event::test_usage(1, 1, 1, None)),
                 },
             ),
             LogEvent::new(
@@ -733,22 +733,22 @@ mod tests {
             assistant_at(3, "on it"),
             LogEvent::new(
                 4,
-                crate::event::call_start(
+                crate::log::event::call_start(
                     "bg_1",
                     "bg",
-                    crate::event::CallInfo::named("bg", "sleep 60".into()),
+                    crate::log::event::CallInfo::named("bg", "sleep 60".into()),
                 ),
             ),
             LogEvent::new(
                 5,
-                crate::event::call_settle(
+                crate::log::event::call_settle(
                     "bg_1",
                     "bg",
                     "exited",
-                    crate::event::CallSettle {
+                    crate::log::event::CallSettle {
                         exit_code: Some(0),
                         state: Some("exited".into()),
-                        ..crate::event::CallSettle::default()
+                        ..crate::log::event::CallSettle::default()
                     },
                 ),
             ),
@@ -793,7 +793,7 @@ mod tests {
                     tool_calls: vec![LoggedToolCall {
                         id: "c1".into(),
                         name: "bash".into(),
-                        args: Payload::Blob(crate::event::BlobRef {
+                        args: Payload::Blob(crate::log::event::BlobRef {
                             spilled: true,
                             path: "blobs/2-tool_calls.0.args".into(),
                             bytes: 10,

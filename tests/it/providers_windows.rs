@@ -21,7 +21,7 @@ use serde_json::Value;
 fn cache_file(state: &std::path::Path, provider: &str, base_url: &str) -> PathBuf {
     state.join(format!(
         "models-{}.json",
-        kelir::models::endpoint_id(provider, base_url)
+        kelir::provider::models::endpoint_id(provider, base_url)
     ))
 }
 
@@ -443,7 +443,7 @@ async fn a_list_that_lands_after_the_grace_is_applied_at_the_next_step() {
 /// out (`in_backoff`) until the clock catches up with the file.
 #[test]
 fn a_cache_dated_in_the_future_does_not_lock_the_fetch_out() {
-    use kelir::models::Cache;
+    use kelir::provider::models::Cache;
     let now = 1_800_000_000_000u64;
     let mut cache = Cache::new("openrouter", "http://h/v1", Vec::new(), 0);
     cache.failed_at_ms = Some(now + 365 * 24 * 60 * 60 * 1000);
@@ -471,7 +471,7 @@ fn a_cache_dated_in_the_future_does_not_lock_the_fetch_out() {
 /// `e2e_steer6::the_soft_target_compacts_a_big_window_early`.
 #[test]
 fn the_auto_trigger_scales_with_the_window() {
-    use kelir::compact::{DEFAULT_WINDOW, should_auto};
+    use kelir::core::compact::{DEFAULT_WINDOW, should_auto};
     const NO_TARGET: u64 = 0;
     // 80 % of 1 048 576 is 838 860.8: the first count that triggers is 838 861.
     assert!(!should_auto(1_048_576, 0.8, NO_TARGET, 838_860));

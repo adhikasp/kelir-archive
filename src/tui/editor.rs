@@ -74,7 +74,7 @@ impl Chip {
             seq,
             rel: rel.to_string(),
             pointer: pointer.to_string(),
-            label: crate::attachments::chip_label(seq),
+            label: crate::features::attachments::chip_label(seq),
         }
     }
 

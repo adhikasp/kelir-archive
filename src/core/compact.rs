@@ -7,8 +7,8 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use crate::chat::ChatMessage;
-use crate::event::{EventBody, LogEvent};
+use crate::log::event::{EventBody, LogEvent};
+use crate::provider::chat::ChatMessage;
 use crate::provider::{BuiltRequest, Client};
 
 /// The summary prompt, embedded; `[compaction] prompt` in the config (or
@@ -24,7 +24,7 @@ lines and identifiers exact; do not invent anything. Do not address the agent, d
 not add advice, and do not use headings — plain prose, under 400 words.";
 
 /// The window used when neither the config nor the provider's model list
-/// states one. Provider metadata: [`crate::models`].
+/// states one. Provider metadata: [`crate::provider::models`].
 pub const DEFAULT_WINDOW: u64 = 128_000;
 /// Compaction is triggered when the context passes this fraction of the window.
 pub const AUTO_FRACTION: f64 = 0.8;
@@ -252,7 +252,7 @@ pub fn summarise_request(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::event::{LoggedToolCall, Payload, SystemInfo};
+    use crate::log::event::{LoggedToolCall, Payload, SystemInfo};
     use serde_json::json;
 
     fn started() -> LogEvent {
@@ -313,18 +313,18 @@ mod tests {
     fn settled(seq: u64, id: &str) -> LogEvent {
         LogEvent::new(
             seq,
-            crate::event::call_settle(
+            crate::log::event::call_settle(
                 id,
                 "tool",
                 "ok",
-                crate::event::CallSettle {
+                crate::log::event::CallSettle {
                     exit_code: Some(0),
                     bytes: Some(2),
                     lines: Some(1),
                     out_path: Some("out".into()),
                     spilled: Some(false),
                     result: Some("hi".into()),
-                    ..crate::event::CallSettle::default()
+                    ..crate::log::event::CallSettle::default()
                 },
             ),
         )
@@ -468,18 +468,18 @@ mod tests {
             ),
             LogEvent::new(
                 4,
-                crate::event::call_settle(
+                crate::log::event::call_settle(
                     "call_c",
                     "tool",
                     "ok",
-                    crate::event::CallSettle {
+                    crate::log::event::CallSettle {
                         exit_code: Some(0),
                         bytes: Some(10),
                         lines: Some(1),
                         out_path: Some("out".into()),
                         spilled: Some(false),
                         result: Some("compaction queued: …".into()),
-                        ..crate::event::CallSettle::default()
+                        ..crate::log::event::CallSettle::default()
                     },
                 ),
             ),
@@ -526,18 +526,18 @@ mod tests {
             ),
             LogEvent::new(
                 4,
-                crate::event::call_settle(
+                crate::log::event::call_settle(
                     "call_c",
                     "tool",
                     "disabled",
-                    crate::event::CallSettle {
+                    crate::log::event::CallSettle {
                         exit_code: None,
                         bytes: Some(4),
                         lines: Some(1),
                         out_path: Some("out".into()),
                         spilled: Some(false),
                         result: Some("disabled by user: compact".into()),
-                        ..crate::event::CallSettle::default()
+                        ..crate::log::event::CallSettle::default()
                     },
                 ),
             ),

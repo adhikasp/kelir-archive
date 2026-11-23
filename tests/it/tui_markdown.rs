@@ -5,8 +5,8 @@
 // Test crates target behaviour, not pedantic style (#23).
 #![allow(clippy::pedantic, clippy::nursery)]
 
-use kelir::markdown::{self, Layout, Row};
 use kelir::tui::App;
+use kelir::tui::markdown::{self, Layout, Row};
 use serde_json::json;
 use unicode_width::UnicodeWidthStr;
 

@@ -49,18 +49,18 @@ async fn run_one(
         return Err("no shell configured".into());
     };
     let shell_args: Vec<String> = shell.iter().skip(1).cloned().collect();
-    let line = crate::gates::adapt_for_shell(hook, program);
+    let line = crate::features::gates::adapt_for_shell(hook, program);
     let scripts = dir.join("notify");
     std::fs::create_dir_all(&scripts).map_err(|error| error.to_string())?;
-    let input = crate::shellcmd::input(&line, &shell_args, &scripts, &format!("n{index}"))?;
+    let input = crate::sys::shell::input(&line, &shell_args, &scripts, &format!("n{index}"))?;
     let mut hook_args = shell_args.clone();
     match &input {
-        crate::shellcmd::ShellInput::Argument(text) => {
+        crate::sys::shell::ShellInput::Argument(text) => {
             hook_args.push(text.clone());
         }
-        crate::shellcmd::ShellInput::Script { path, keep_switch } => {
+        crate::sys::shell::ShellInput::Script { path, keep_switch } => {
             let mut script_args =
-                crate::shellcmd::script_args(&shell_args, keep_switch.as_deref(), path);
+                crate::sys::shell::script_args(&shell_args, keep_switch.as_deref(), path);
             hook_args.append(&mut script_args);
         }
     }
@@ -80,7 +80,7 @@ async fn run_one(
         job_name: {
             #[cfg(windows)]
             {
-                Some(crate::bg::job_name(
+                Some(crate::features::bg::job_name(
                     "notify",
                     &format!(
                         "{}-{}",

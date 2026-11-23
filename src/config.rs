@@ -33,12 +33,12 @@ pub struct ProviderConfig {
     pub kind: ProviderKind,
     pub base_url: String,
     /// The variable this provider's key is read from, when one is named
-    /// ([`crate::credentials`] has the precedence per provider).
+    /// ([`crate::provider::keys`] has the precedence per provider).
     pub key_env: Option<String>,
     /// A command whose trimmed stdout is the key, when the environment says
     /// nothing. Never a literal in the config file (see [`load`]).
     pub key_cmd: Option<Vec<String>>,
-    /// The resolved key. Filled at session start by [`crate::credentials`] and
+    /// The resolved key. Filled at session start by [`crate::provider::keys`] and
     /// held in memory only; never serialised, logged or put on a command line.
     pub key: Option<String>,
     /// Where the key came from (`env OPENROUTER_API_KEY`, `opencode auth export
@@ -97,28 +97,28 @@ pub struct Config {
     /// (`config.toml` `promote_after`, seconds; `KELIR_PROMOTE_AFTER` overrides it; zero disables
     pub promote_after: std::time::Duration,
     /// What to retry and how long to wait (`[retry]` table).
-    pub retry: crate::retry::Policy,
+    pub retry: crate::provider::retry::Policy,
     /// Warn (log and screen, never the model) when the last prompt is larger than this many
     /// tokens (`warn_prompt_tokens`, default 150000; `None` = off).
     pub warn_prompt_tokens: Option<u64>,
     /// The child caps (`[children] max_depth`, `max_per_agent`, `max_live_descendants`):
     /// enforced by the root session's registry.
-    pub children: crate::child::Caps,
+    pub children: crate::features::children::Caps,
     /// Gates declared under `[gates]`; skills add theirs at session start.
-    pub gates: Vec<crate::gates::GateDef>,
+    pub gates: Vec<crate::features::gates::GateDef>,
     /// Gates declared by the *project's* `.kelir/config.toml`. They run only when the project is
     /// trusted: `trusted_projects` (machine layer) names it, or `KELIR_TRUST_PROJECT` is set.
-    pub project_gates: Vec<crate::gates::GateDef>,
+    pub project_gates: Vec<crate::features::gates::GateDef>,
     /// `trusted_projects`: directories whose project-layer gates may run.
     pub trusted_projects: Vec<PathBuf>,
     /// Channel mode: the conversation concurrency, rate limits, fallback
     /// text and spool bound. Every field has a safe default.
-    pub channel: crate::channel::Config,
+    pub channel: crate::features::channel::Config,
     /// Notification hooks and terminal records. Nothing is enabled by
     /// default.
-    pub notify: crate::notify::Config,
+    pub notify: crate::features::notify::Config,
     /// `[mcp.servers.*]`: the MCP servers this machine/project configures.
-    pub mcp: BTreeMap<String, crate::mcp::config::ServerConfig>,
+    pub mcp: BTreeMap<String, crate::features::mcp::config::ServerConfig>,
 }
 
 /// Every top-level and per-table key the config reader accepts, for the docs
@@ -264,7 +264,7 @@ struct RawMcp {
 }
 
 /// One MCP server. The name is the CLI word and a directory name, so it is
-/// validated at load time (see [`crate::mcp::config::valid_name`]).
+/// validated at load time (see [`crate::features::mcp::config::valid_name`]).
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct RawMcpServer {
@@ -349,13 +349,13 @@ fn builtin_provider(name: &str) -> Option<RawProvider> {
     match name {
         PROVIDER_OPENROUTER => Some(RawProvider {
             base_url: Some("https://openrouter.ai/api/v1".into()),
-            key_env: Some(crate::credentials::OPENROUTER_ENV.into()),
+            key_env: Some(crate::provider::keys::OPENROUTER_ENV.into()),
             ..RawProvider::default()
         }),
         PROVIDER_GO => Some(RawProvider {
             base_url: Some("https://opencode.ai/inference/go/v1".into()),
             // `KELIR_GO_API_KEY` is the *override*; the default source is opencode's own store.
-            key_env: Some(crate::credentials::GO_ENV.into()),
+            key_env: Some(crate::provider::keys::GO_ENV.into()),
             session_header: Some("x-opencode-session".into()),
             ..RawProvider::default()
         }),
@@ -453,7 +453,7 @@ pub fn load_for_cwd(explicit: Option<&Path>, cwd: &Path) -> Result<Config, Confi
             ProviderConfig {
                 kind,
                 base_url,
-                // The key is resolved at session start ([`crate::credentials`]); load stays pure.
+                // The key is resolved at session start ([`crate::provider::keys`]); load stays pure.
                 key_env: entry.key_env,
                 key_cmd: entry.key_cmd,
                 key: None,
@@ -474,7 +474,7 @@ pub fn load_for_cwd(explicit: Option<&Path>, cwd: &Path) -> Result<Config, Confi
     let auto_compact_at = raw
         .compaction
         .auto_at
-        .unwrap_or(crate::compact::AUTO_FRACTION);
+        .unwrap_or(crate::core::compact::AUTO_FRACTION);
     if !(0.0..=1.0).contains(&auto_compact_at) || auto_compact_at == 0.0 {
         return Err(ConfigError(format!(
             "compaction.auto_at must be between 0 and 1 (got {auto_compact_at})"
@@ -482,11 +482,11 @@ pub fn load_for_cwd(explicit: Option<&Path>, cwd: &Path) -> Result<Config, Confi
     }
 
     let gates = match &raw.gates {
-        Some(value) => crate::gates::from_toml(value).map_err(ConfigError)?,
+        Some(value) => crate::features::gates::from_toml(value).map_err(ConfigError)?,
         None => Vec::new(),
     };
     let project_gates = match &project_gates {
-        Some(value) => crate::gates::from_toml(value)
+        Some(value) => crate::features::gates::from_toml(value)
             .map_err(|error| ConfigError(format!("project config: {error}")))?
             .into_iter()
             .map(|mut def| {
@@ -501,7 +501,7 @@ pub fn load_for_cwd(explicit: Option<&Path>, cwd: &Path) -> Result<Config, Confi
         compact_at_tokens: raw
             .compaction
             .at_tokens
-            .unwrap_or(crate::compact::DEFAULT_SOFT_TARGET),
+            .unwrap_or(crate::core::compact::DEFAULT_SOFT_TARGET),
         provider: match raw.provider {
             Some(name) if PROVIDERS.contains(&name.as_str()) => name,
             Some(other) => return Err(unknown_provider(&other)),
@@ -526,7 +526,10 @@ pub fn load_for_cwd(explicit: Option<&Path>, cwd: &Path) -> Result<Config, Confi
             .into_iter()
             .map(|path| expand_home(&path.to_string_lossy()))
             .collect(),
-        compact_keep: raw.compaction.keep.unwrap_or(crate::compact::DEFAULT_KEEP),
+        compact_keep: raw
+            .compaction
+            .keep
+            .unwrap_or(crate::core::compact::DEFAULT_KEEP),
         memory_dir: raw
             .memory_dir
             .filter(|path| !path.as_os_str().is_empty())
@@ -536,21 +539,21 @@ pub fn load_for_cwd(explicit: Option<&Path>, cwd: &Path) -> Result<Config, Confi
         warn_prompt_tokens: match raw.warn_prompt_tokens {
             Some(0) => None,
             Some(tokens) => Some(tokens),
-            None => Some(crate::usage::DEFAULT_WARN_PROMPT_TOKENS),
+            None => Some(crate::provider::usage::DEFAULT_WARN_PROMPT_TOKENS),
         },
-        children: crate::child::Caps {
+        children: crate::features::children::Caps {
             depth: raw
                 .children
                 .max_depth
-                .unwrap_or(crate::child::DEFAULT_MAX_DEPTH),
+                .unwrap_or(crate::features::children::DEFAULT_MAX_DEPTH),
             per_agent: raw
                 .children
                 .max_per_agent
-                .unwrap_or(crate::child::DEFAULT_MAX_CHILDREN),
+                .unwrap_or(crate::features::children::DEFAULT_MAX_CHILDREN),
             live: raw
                 .children
                 .max_live_descendants
-                .unwrap_or(crate::child::DEFAULT_MAX_LIVE),
+                .unwrap_or(crate::features::children::DEFAULT_MAX_LIVE),
         },
         gates,
         project_gates,
@@ -559,27 +562,27 @@ pub fn load_for_cwd(explicit: Option<&Path>, cwd: &Path) -> Result<Config, Confi
             .iter()
             .map(|path| expand_home(&path.to_string_lossy()))
             .collect(),
-        channel: crate::channel::Config {
+        channel: crate::features::channel::Config {
             max_active: raw
                 .channel
                 .max_active
-                .unwrap_or(crate::channel::DEFAULT_MAX_ACTIVE),
+                .unwrap_or(crate::features::channel::DEFAULT_MAX_ACTIVE),
             per_conversation_rpm: raw
                 .channel
                 .per_conversation_rpm
-                .unwrap_or(crate::channel::DEFAULT_PER_CONVERSATION_RPM),
+                .unwrap_or(crate::features::channel::DEFAULT_PER_CONVERSATION_RPM),
             global_rpm: raw
                 .channel
                 .global_rpm
-                .unwrap_or(crate::channel::DEFAULT_GLOBAL_RPM),
+                .unwrap_or(crate::features::channel::DEFAULT_GLOBAL_RPM),
             fallback: raw
                 .channel
                 .fallback
-                .unwrap_or_else(|| crate::channel::DEFAULT_FALLBACK.into()),
+                .unwrap_or_else(|| crate::features::channel::DEFAULT_FALLBACK.into()),
             spool_limit: raw
                 .channel
                 .spool_limit
-                .unwrap_or(crate::channel::DEFAULT_SPOOL_LIMIT),
+                .unwrap_or(crate::features::channel::DEFAULT_SPOOL_LIMIT),
         },
         notify: notify(&raw.notify)?,
         mcp,
@@ -589,14 +592,14 @@ pub fn load_for_cwd(explicit: Option<&Path>, cwd: &Path) -> Result<Config, Confi
 /// Validate and resolve `[mcp.servers.*]` into the shape the broker uses.
 fn mcp_servers(
     raw: &RawMcp,
-) -> Result<BTreeMap<String, crate::mcp::config::ServerConfig>, ConfigError> {
-    crate::mcp::config::from_raw(&raw.servers).map_err(ConfigError)
+) -> Result<BTreeMap<String, crate::features::mcp::config::ServerConfig>, ConfigError> {
+    crate::features::mcp::config::from_raw(&raw.servers).map_err(ConfigError)
 }
 
 /// The `[notify]` table: event -> command list, plus terminal and rate limit.
 /// The hook names are kept as a map; every other key is a typed field, so a
 /// typo is the ordinary unknown-key error from serde.
-fn notify(raw: &RawNotify) -> Result<crate::notify::Config, ConfigError> {
+fn notify(raw: &RawNotify) -> Result<crate::features::notify::Config, ConfigError> {
     if let Some(kind) = &raw.terminal_kind
         && !kind.is_empty()
         && kind != "osc9"
@@ -608,10 +611,10 @@ fn notify(raw: &RawNotify) -> Result<crate::notify::Config, ConfigError> {
     }
     let mut hooks = BTreeMap::new();
     for (kind, entry) in &raw.hooks {
-        if !crate::notify::KINDS.contains(&kind.as_str()) {
+        if !crate::features::notify::KINDS.contains(&kind.as_str()) {
             return Err(ConfigError(format!(
                 "unknown field `{kind}` in `[notify]`, expected one of {}",
-                crate::notify::KINDS
+                crate::features::notify::KINDS
                     .iter()
                     .map(|name| format!("`{name}`"))
                     .collect::<Vec<_>>()
@@ -636,7 +639,7 @@ fn notify(raw: &RawNotify) -> Result<crate::notify::Config, ConfigError> {
         };
         hooks.insert(kind.clone(), commands);
     }
-    Ok(crate::notify::Config {
+    Ok(crate::features::notify::Config {
         hooks,
         terminal: raw.terminal,
         terminal_kind: raw.terminal_kind.clone().unwrap_or_default(),
@@ -647,9 +650,15 @@ fn notify(raw: &RawNotify) -> Result<crate::notify::Config, ConfigError> {
 
 /// The retry schedule and budget. A wrong value is a config error rather than a
 /// silent fallback: a person who writes a `retry` key means it.
-fn retry_policy(raw: &RawConfig) -> Result<crate::retry::Policy, ConfigError> {
-    let base_ms = raw.retry.base_ms.unwrap_or(crate::retry::DEFAULT_BASE_MS);
-    let cap_ms = raw.retry.cap_ms.unwrap_or(crate::retry::DEFAULT_CAP_MS);
+fn retry_policy(raw: &RawConfig) -> Result<crate::provider::retry::Policy, ConfigError> {
+    let base_ms = raw
+        .retry
+        .base_ms
+        .unwrap_or(crate::provider::retry::DEFAULT_BASE_MS);
+    let cap_ms = raw
+        .retry
+        .cap_ms
+        .unwrap_or(crate::provider::retry::DEFAULT_CAP_MS);
     if cap_ms < base_ms {
         return Err(ConfigError(format!(
             "retry.cap_ms ({cap_ms}) must be at least retry.base_ms ({base_ms})"
@@ -660,10 +669,10 @@ fn retry_policy(raw: &RawConfig) -> Result<crate::retry::Policy, ConfigError> {
         Some(0) => None,
         Some(seconds) => Some(std::time::Duration::from_secs(seconds)),
         None => Some(std::time::Duration::from_secs(
-            crate::retry::DEFAULT_WAIT_SECS,
+            crate::provider::retry::DEFAULT_WAIT_SECS,
         )),
     };
-    Ok(crate::retry::Policy {
+    Ok(crate::provider::retry::Policy {
         base_ms,
         cap_ms,
         max_wait,
@@ -743,7 +752,7 @@ impl Config {
     }
 
     /// How much hidden reasoning to ask the current provider/model for: the configured `reasoning_effort`,
-    /// else [`crate::compact`]'s own default for the loop (`medium`), else nothing.
+    /// else [`crate::core::compact`]'s own default for the loop (`medium`), else nothing.
     pub fn reasoning_effort(&self, provider: &str) -> Option<String> {
         self.providers
             .get(provider)
@@ -923,7 +932,7 @@ fn load_compact_prompt(configured: Option<&str>) -> Result<String, ConfigError> 
         return std::fs::read_to_string(&candidate)
             .map_err(|error| ConfigError(format!("cannot read {}: {error}", candidate.display())));
     }
-    Ok(crate::compact::DEFAULT_COMPACT_PROMPT.to_string())
+    Ok(crate::core::compact::DEFAULT_COMPACT_PROMPT.to_string())
 }
 
 /// The shell used when the config names none.
@@ -1070,7 +1079,7 @@ extra_headers = { "x-extra" = "yes" }
         let cfg = load(Some(&path)).unwrap();
         assert_eq!(cfg.window, None);
         assert_eq!(cfg.auto_compact_at, 0.8);
-        assert_eq!(cfg.compact_keep, crate::compact::DEFAULT_KEEP);
+        assert_eq!(cfg.compact_keep, crate::core::compact::DEFAULT_KEEP);
         assert!(
             !cfg.compact_prompt.trim().is_empty(),
             "a prompt is always resolved"
@@ -1124,12 +1133,12 @@ keep = 0
     fn the_retry_schedule_defaults_and_reads_every_knob() {
         let path = temp_config("");
         let cfg = load(Some(&path)).unwrap();
-        assert_eq!(cfg.retry.base_ms, crate::retry::DEFAULT_BASE_MS);
-        assert_eq!(cfg.retry.cap_ms, crate::retry::DEFAULT_CAP_MS);
+        assert_eq!(cfg.retry.base_ms, crate::provider::retry::DEFAULT_BASE_MS);
+        assert_eq!(cfg.retry.cap_ms, crate::provider::retry::DEFAULT_CAP_MS);
         assert_eq!(
             cfg.retry.max_wait,
             Some(std::time::Duration::from_secs(
-                crate::retry::DEFAULT_WAIT_SECS
+                crate::provider::retry::DEFAULT_WAIT_SECS
             ))
         );
         assert_eq!(cfg.retry.max_attempts, None);

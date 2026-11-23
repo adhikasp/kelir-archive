@@ -2,9 +2,16 @@
 //! viewport over rows built from the session's events, so every prompt and
 //! answer stays reachable and a resize reflows them from their source.
 
+pub mod activity;
 mod app;
+pub mod commands;
+pub mod editor;
 mod keys;
+pub mod markdown;
+pub mod scrollback;
 mod terminal;
+pub mod theme;
+pub mod tools_view;
 mod view;
 
 use std::io::Write;
@@ -13,10 +20,10 @@ use std::time::Instant;
 use ratatui::crossterm::event::Event;
 use tokio::sync::mpsc;
 
-use crate::activity::Kind;
-use crate::herdr::State as HerdrState;
+use crate::features::herdr::State as HerdrState;
 use crate::ipc::Response;
-use crate::theme::Theme;
+use crate::tui::activity::Kind;
+use crate::tui::theme::Theme;
 
 pub use app::{App, Entry};
 pub use keys::{Press, translate};
@@ -24,10 +31,10 @@ pub use keys::{Press, translate};
 /// An out-of-log note shown exactly like a log note. The session records the
 /// real event when it has a sequence number; this is for the few UI-only
 /// messages whose log copy is written elsewhere.
-pub fn note_event(text: impl Into<String>) -> crate::event::LogEvent {
-    crate::event::LogEvent::new(
+pub fn note_event(text: impl Into<String>) -> crate::log::event::LogEvent {
+    crate::log::event::LogEvent::new(
         0,
-        crate::event::EventBody::Note(crate::event::Note {
+        crate::log::event::EventBody::Note(crate::log::event::Note {
             kind: "core".into(),
             text: text.into(),
         }),
@@ -36,10 +43,10 @@ pub fn note_event(text: impl Into<String>) -> crate::event::LogEvent {
 
 /// The error counterpart of [`note_event`]: a view-only diagnostic, never a
 /// record in `events.jsonl`.
-pub fn error_event(message: impl Into<String>) -> crate::event::LogEvent {
-    crate::event::LogEvent::new(
+pub fn error_event(message: impl Into<String>) -> crate::log::event::LogEvent {
+    crate::log::event::LogEvent::new(
         0,
-        crate::event::EventBody::Error {
+        crate::log::event::EventBody::Error {
             location: "ui".into(),
             message: message.into(),
             retryable: false,
@@ -62,7 +69,7 @@ pub use view::{
 #[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone)]
 pub enum View {
-    Log(crate::event::LogEvent),
+    Log(crate::log::event::LogEvent),
     Live(Live),
 }
 

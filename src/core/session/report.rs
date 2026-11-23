@@ -24,7 +24,7 @@ impl Session {
         if !continuing {
             return Ok(());
         }
-        let folded = crate::fold::fold(&self.log.events, &self.log.dir)?;
+        let folded = crate::log::fold::fold(&self.log.events, &self.log.dir)?;
         if folded.messages.last().map(|message| message.role.as_str()) != Some("assistant") {
             return Ok(());
         }
@@ -64,7 +64,7 @@ impl Session {
             .flatten()
             .find(|entry| entry.file_name().to_string_lossy().starts_with(&prefix))?;
         let out = entry.path().join("out");
-        let partial = crate::spill::partial(&out).ok()?;
+        let partial = crate::log::spill::partial(&out).ok()?;
         if partial.bytes == 0 {
             return None;
         }
@@ -72,8 +72,8 @@ impl Session {
     }
 
     /// The gate's read-only view of this session, borrowed from the core.
-    pub(crate) fn gate_ctx(&self) -> crate::gates::GateCtx<'_> {
-        crate::gates::GateCtx {
+    pub(crate) fn gate_ctx(&self) -> crate::features::gates::GateCtx<'_> {
+        crate::features::gates::GateCtx {
             client: &self.provider.client,
             provider: &self.provider.active_provider,
             config: &self.cfg,
@@ -95,7 +95,7 @@ impl Session {
             && let EventBody::User { text, from, .. } = &body
             && from != "cli"
         {
-            Some(crate::event::title_from_prompt(
+            Some(crate::log::event::title_from_prompt(
                 text.inline_str().unwrap_or(""),
             ))
         } else {
@@ -133,8 +133,8 @@ impl Session {
         Ok(event)
     }
 
-    pub(crate) fn warn(&self) -> crate::usage::Warn {
-        crate::usage::Warn {
+    pub(crate) fn warn(&self) -> crate::provider::usage::Warn {
+        crate::provider::usage::Warn {
             prompt_tokens: self.cfg.warn_prompt_tokens,
         }
     }
@@ -142,7 +142,7 @@ impl Session {
     pub(crate) fn note_warnings(&mut self) {
         let warn = self.warn();
         for warning in self.tally.warnings(warn) {
-            let _ = self.record(EventBody::Note(crate::event::Note {
+            let _ = self.record(EventBody::Note(crate::log::event::Note {
                 kind: warning.kind.to_string(),
                 text: warning.message.clone(),
             }));
@@ -154,17 +154,15 @@ impl Session {
     }
 
     pub(crate) fn status_answer(&self) -> Response {
-        let retry =
-            self.retry_wait
-                .get()
-                .map(|(until, status, attempt, slot)| crate::usage::RetryNote {
-                    status,
-                    attempt,
-                    remaining_ms: until.saturating_duration_since(Instant::now()).as_millis()
-                        as u64,
-                    slot,
-                });
-        let live = crate::usage::Live {
+        let retry = self.retry_wait.get().map(|(until, status, attempt, slot)| {
+            crate::provider::usage::RetryNote {
+                status,
+                attempt,
+                remaining_ms: until.saturating_duration_since(Instant::now()).as_millis() as u64,
+                slot,
+            }
+        });
+        let live = crate::provider::usage::Live {
             id: &self.log.id,
             provider: &self.provider.provider_name,
             model: &self.provider.model,
@@ -181,7 +179,7 @@ impl Session {
             retry,
             warn: self.warn(),
         };
-        let mut state = crate::usage::status_json(&self.tally, &live);
+        let mut state = crate::provider::usage::status_json(&self.tally, &live);
         let mut feature_fields = serde_json::Map::new();
         self.features.status(&mut feature_fields);
         if let Some(object) = state.as_object_mut() {
@@ -227,7 +225,7 @@ impl Session {
         let Some(herdr) = &self.out.herdr else {
             return;
         };
-        let state = crate::herdr::state_for(state, herdr.telegram());
+        let state = crate::features::herdr::state_for(state, herdr.telegram());
         if self.out.tui {
             self.emit(crate::tui::View::Live(crate::tui::Live::Herdr { state }));
         } else if let Some(herdr) = &mut self.out.herdr {
@@ -252,7 +250,7 @@ impl Session {
         if self.out.herdr.is_none() {
             return;
         }
-        let record = crate::herdr::title_record(title);
+        let record = crate::features::herdr::title_record(title);
         if !self.out.tui
             && let Some(herdr) = &mut self.out.herdr
         {
@@ -261,7 +259,7 @@ impl Session {
     }
 
     pub(crate) fn notify(&mut self, kind: &str, detail: &str) {
-        let dispatch = crate::notify::fire(
+        let dispatch = crate::features::notify::fire(
             &self.cfg.notify,
             &std::collections::BTreeMap::new(),
             &self.log.dir,
@@ -273,7 +271,7 @@ impl Session {
             let detail = dispatch
                 .error
                 .unwrap_or_else(|| format!("{} hook(s) fired", dispatch.hooks));
-            let _ = self.record(EventBody::Note(crate::event::Note {
+            let _ = self.record(EventBody::Note(crate::log::event::Note {
                 kind: "notify".into(),
                 text: format!("{}: {detail}", dispatch.kind),
             }));

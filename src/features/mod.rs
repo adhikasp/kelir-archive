@@ -1,11 +1,17 @@
 //! The feature registry. The core owns one `Features` and calls its hooks by name of
 //! boundary; it never names a member. Dispatch is static, in the documented order.
 
+pub mod attachments;
+pub mod bg;
+pub mod channel;
 pub mod children;
-pub mod children_ops;
 pub mod gates;
+pub mod herdr;
 pub mod mcp;
+pub mod memory;
 pub mod models;
+pub mod names;
+pub mod notify;
 pub mod sources;
 
 use crate::core::boundary::{Cx, Feature};
@@ -81,11 +87,11 @@ pub(crate) fn early_feature_verb(
         tokio::sync::oneshot::Sender<crate::ipc::Response>,
     ),
 > {
-    if crate::mcp::broker::is_mcp_verb(&request.verb) {
+    if crate::features::mcp::broker::is_mcp_verb(&request.verb) {
         session.mcp_do(|mcp, session| mcp.verb(session, request, reply));
         return Ok(());
     }
-    if request.verb == crate::child::VERB || request.verb == "brief" {
+    if request.verb == crate::features::children::VERB || request.verb == "brief" {
         session.child_or_brief(request, reply);
         return Ok(());
     }

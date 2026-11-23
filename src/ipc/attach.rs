@@ -8,8 +8,8 @@ use std::collections::VecDeque;
 use ratatui::text::Line;
 use tokio::sync::mpsc;
 
-use crate::event::LogEvent;
 use crate::ipc::Incoming;
+use crate::log::event::LogEvent;
 use crate::tui::{App, View};
 
 /// How many rendered rows the viewer keeps. A 100k-event log still costs this
@@ -124,7 +124,7 @@ use std::time::Duration;
 
 use tokio::io::AsyncBufReadExt as _;
 
-use crate::cli::AttachArgs;
+use crate::main_cli::AttachArgs;
 
 /// How often the viewer polls for new log lines and socket liveness.
 const POLL: Duration = Duration::from_millis(150);
@@ -136,8 +136,8 @@ const DRAIN_LINES: usize = 2048;
 fn resolve(spec: &str) -> Result<(String, PathBuf), String> {
     // A name is checked first: it is a small file under `<state>/names/`, and
     // a name can be any of the characters a session id prefix uses.
-    if crate::names::validate(spec).is_ok()
-        && let Some(entry) = crate::names::read(spec)?
+    if crate::features::names::validate(spec).is_ok()
+        && let Some(entry) = crate::features::names::read(spec)?
     {
         let dir = crate::paths::session_dir(&entry.session);
         if dir.join("events.jsonl").is_file() || dir.exists() {
@@ -185,7 +185,8 @@ pub async fn run(args: AttachArgs) -> u8 {
     }
     let (width, height) = terminal_size();
     let mut viewer = Viewer::new(width, height);
-    let (mut tail, available) = match crate::tail::Tail::from_last_lines(&log_path, args.since) {
+    let (mut tail, available) = match crate::ipc::tail::Tail::from_last_lines(&log_path, args.since)
+    {
         Ok(found) => found,
         Err(error) => {
             eprintln!("kelir: attach: cannot read the log: {error}");
@@ -235,7 +236,7 @@ pub async fn run(args: AttachArgs) -> u8 {
         }
         // Liveness: an `owner` file with a dead pid means the session exited without writing
         // `session_ended` (a crash). Stop following then: the log has nothing more to say.
-        let live = crate::names::holder(&dir).is_some();
+        let live = crate::features::names::holder(&dir).is_some();
         if ended || !live {
             // One last read: events can land between the poll and the liveness
             // check.
@@ -252,7 +253,7 @@ pub async fn run(args: AttachArgs) -> u8 {
 /// Read and render every line currently in the log, in bounded pages. The tail cursor
 /// advances per page, so memory stays at one page plus the viewer's bounded backlog.
 fn drain(
-    tail: &mut crate::tail::Tail,
+    tail: &mut crate::ipc::tail::Tail,
     path: &std::path::Path,
     viewer: &mut Viewer,
     raw: bool,
@@ -274,8 +275,11 @@ fn drain(
             return None;
         }
         for line in &lines {
-            if let Some(event) = crate::attach::parse_line(line)
-                && matches!(event.body, crate::event::EventBody::SessionEnded { .. })
+            if let Some(event) = crate::ipc::attach::parse_line(line)
+                && matches!(
+                    event.body,
+                    crate::log::event::EventBody::SessionEnded { .. }
+                )
             {
                 ended = true;
             }
@@ -289,7 +293,7 @@ fn render_lines(viewer: &mut Viewer, lines: &[String], raw: bool, plain: bool) -
         if raw {
             // The raw event, exactly as it was written. A torn or malformed
             // line is skipped; nothing is invented.
-            if crate::attach::parse_line(line).is_none() {
+            if crate::ipc::attach::parse_line(line).is_none() {
                 continue;
             }
             if writeln!(out, "{line}").is_err() {
@@ -297,7 +301,7 @@ fn render_lines(viewer: &mut Viewer, lines: &[String], raw: bool, plain: bool) -
             }
             continue;
         }
-        let Some(event) = crate::attach::parse_line(line) else {
+        let Some(event) = crate::ipc::attach::parse_line(line) else {
             continue;
         };
         let fresh = viewer.apply(&event);
@@ -401,7 +405,7 @@ fn crossterm_width_height() -> (usize, usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::event::{EventBody, Payload};
+    use crate::log::event::{EventBody, Payload};
 
     fn event(body: EventBody) -> LogEvent {
         LogEvent::new(1, body)
@@ -430,7 +434,7 @@ mod tests {
                 finish_reason: None,
                 usage: None,
             },
-            EventBody::StepUsage(crate::event::test_usage(10, 2, 1, None)),
+            EventBody::StepUsage(crate::log::event::test_usage(10, 2, 1, None)),
             EventBody::TurnEnded {
                 outcome: "done".into(),
                 reason: None,

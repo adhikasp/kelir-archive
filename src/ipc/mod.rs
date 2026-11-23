@@ -3,6 +3,12 @@
 //! Request: `{"verb": "say", "args": {"text": "hi"}, "from": "ctl", "token": "…"}`.
 //! Answer: one line, `{"ok": true, …}` or `{"ok": false, "error": "…"}`.
 
+pub mod attach;
+pub mod ctl;
+pub mod doctor;
+pub mod observe;
+pub mod tail;
+
 use std::path::Path;
 #[cfg(unix)]
 use std::path::PathBuf;
@@ -52,7 +58,7 @@ pub struct Request {
     /// Who sent it: `ctl`, `tui`, `gate`…
     #[serde(default = "default_from")]
     pub from: String,
-    /// The session's token ([`crate::trust::TOKEN_ENV`]).
+    /// The session's token ([`crate::sys::trust::TOKEN_ENV`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub token: Option<String>,
 }
@@ -141,7 +147,7 @@ pub struct Incoming {
 #[derive(Debug)]
 pub enum Action {
     /// A status file in this session's `bg/` started or settled.
-    Note(crate::bg::Status),
+    Note(crate::features::bg::Status),
 }
 
 // The address: a path on Unix, a name on Windows.
@@ -287,7 +293,7 @@ pub fn bind(dir: &Path, id: &str) -> Result<LocalListener, String> {
         // An explicit descriptor, not the platform default: a protected DACL with one ACE for this process's
         // user.
         use interprocess::os::windows::local_socket::ListenerOptionsExt as _;
-        let descriptor = crate::perm::pipe_descriptor()
+        let descriptor = crate::sys::perm::pipe_descriptor()
             .map_err(|error| format!("cannot build the session pipe's DACL: {error}"))?;
         ListenerOptions::new()
             .name(address)
@@ -316,7 +322,7 @@ pub fn bind(dir: &Path, id: &str) -> Result<LocalListener, String> {
 /// request's own channel, so two clients never block each other.
 pub fn serve(
     listener: LocalListener,
-    trust: Arc<crate::trust::Trust>,
+    trust: Arc<crate::sys::trust::Trust>,
     tx: mpsc::UnboundedSender<Incoming>,
 ) {
     tokio::spawn(async move {
@@ -337,7 +343,7 @@ pub fn serve(
 
 async fn connection(
     stream: LocalStream,
-    trust: Arc<crate::trust::Trust>,
+    trust: Arc<crate::sys::trust::Trust>,
     tx: mpsc::UnboundedSender<Incoming>,
 ) {
     let (read, mut write) = tokio::io::split(stream);
@@ -510,7 +516,9 @@ pub async fn request_with_token_file(
 ) -> Result<Response, String> {
     let sent = match &request.token {
         Some(_) => request.clone(),
-        None => request.clone().with_token(crate::trust::read_token(dir)),
+        None => request
+            .clone()
+            .with_token(crate::sys::trust::read_token(dir)),
     };
     connect_and_send(dir, id, &sent).await
 }
@@ -525,7 +533,9 @@ pub async fn request_with_token_file_within(
 ) -> Result<Response, String> {
     let sent = match &request.token {
         Some(_) => request.clone(),
-        None => request.clone().with_token(crate::trust::read_token(dir)),
+        None => request
+            .clone()
+            .with_token(crate::sys::trust::read_token(dir)),
     };
     let stream = connect(dir, id).await?;
     round_trip(stream, &sent, wait).await
@@ -543,7 +553,9 @@ async fn connect_and_send(dir: &Path, id: &str, request: &Request) -> Result<Res
 pub async fn request_value(address: &str, request: &Request) -> Result<Response, String> {
     let sent = match &request.token {
         Some(_) => request.clone(),
-        None => request.clone().with_token(crate::trust::token_from_env()),
+        None => request
+            .clone()
+            .with_token(crate::sys::trust::token_from_env()),
     };
     request_value_within(address, &sent, IO_TIMEOUT)
         .await
@@ -581,7 +593,9 @@ pub async fn request_value_within(
 ) -> Result<Response, WithinError> {
     let sent = match &request.token {
         Some(_) => request.clone(),
-        None => request.clone().with_token(crate::trust::token_from_env()),
+        None => request
+            .clone()
+            .with_token(crate::sys::trust::token_from_env()),
     };
     let stream = connect_value(address)
         .await
@@ -869,7 +883,7 @@ mod tests {
     /// Bind, answer one request, and return the answer.
     #[cfg(unix)]
     async fn round_trip(dir: &Path, id: &str) -> Response {
-        let trust = Arc::new(crate::trust::Trust::create(dir.to_path_buf()).unwrap());
+        let trust = Arc::new(crate::sys::trust::Trust::create(dir.to_path_buf()).unwrap());
         let token = trust.token().to_string();
         let listener = bind(dir, id).unwrap();
         let (tx, mut rx) = mpsc::unbounded_channel::<Incoming>();
@@ -886,7 +900,7 @@ mod tests {
             .await
             .unwrap_or_else(|_| {
                 assert_eq!(
-                    crate::trust::read_token(dir).as_deref(),
+                    crate::sys::trust::read_token(dir).as_deref(),
                     Some(token.as_str())
                 );
                 panic!("round trip failed")
@@ -924,7 +938,7 @@ mod tests {
         let id = "ses_ipc_token";
         let dir = temp_dir("token").join(id);
         std::fs::create_dir_all(&dir).unwrap();
-        let trust = Arc::new(crate::trust::Trust::create(dir.clone()).unwrap());
+        let trust = Arc::new(crate::sys::trust::Trust::create(dir.clone()).unwrap());
         let listener = bind(&dir, id).unwrap();
         let (tx, mut rx) = mpsc::unbounded_channel::<Incoming>();
         serve(listener, trust, tx);

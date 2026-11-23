@@ -6,7 +6,7 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::sources::{Found, Layer, SourceKind, Tracked};
+use crate::features::sources::source::{Found, Layer, SourceKind, Tracked};
 
 pub const MAX_FILE_BYTES: usize = 16 * 1024;
 /// The most the whole directory contributes to the frozen system.
@@ -71,7 +71,8 @@ pub fn scan(dir: &Path, notes: &mut Vec<String>) -> Vec<Found> {
     let mut budget = MAX_TOTAL_BYTES;
     let mut out = Vec::new();
     for path in files {
-        let Some(text) = crate::sources::read_file(&path, MAX_FILE_BYTES, &mut budget, notes)
+        let Some(text) =
+            crate::features::sources::source::read_file(&path, MAX_FILE_BYTES, &mut budget, notes)
         else {
             continue;
         };
@@ -154,13 +155,13 @@ mod tests {
         let dir = temp("unseen");
         std::fs::write(dir.join("a.md"), "one").unwrap();
         let found = scan(&dir, &mut Vec::new());
-        let mut watch = crate::sources::Watch::default();
+        let mut watch = crate::features::sources::source::Watch::default();
         for item in &found {
             watch.add(
                 item.kind,
                 &item.name,
-                &crate::sources::SourcePath::File(item.path.clone()),
-                &crate::sources::hash_of(&item.text),
+                &crate::features::sources::source::SourcePath::File(item.path.clone()),
+                &crate::features::sources::source::hash_of(&item.text),
             );
         }
         assert!(unseen(&dir, watch.tracked()).is_empty());

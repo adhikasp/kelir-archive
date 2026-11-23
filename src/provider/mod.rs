@@ -4,14 +4,23 @@
 //! Neither ever gets `provider.order` (it would undo stickiness).
 //! `stream_options.include_usage` is always on so cache hits are measured rather than assumed.
 
+pub mod chat;
+pub mod governor;
+pub mod keys;
+pub mod models;
+pub mod retry;
+pub mod sse;
+pub mod stream;
+pub mod usage;
+
 use std::time::Duration;
 
 use serde_json::{Value, json};
 
-use crate::chat::ChatMessage;
 use crate::config::{ProviderConfig, ProviderKind};
-use crate::stream::{Assembler, Delta};
-use crate::{VERSION, sse::SseParser};
+use crate::provider::chat::ChatMessage;
+use crate::provider::stream::{Assembler, Delta};
+use crate::{VERSION, provider::sse::SseParser};
 
 /// A request ready to send: URL, headers and body.
 #[derive(Debug, Clone)]
@@ -76,7 +85,7 @@ impl ProviderError {
     pub fn http(status: u16, message: impl Into<String>, retry_after: Option<Duration>) -> Self {
         Self {
             message: message.into(),
-            retryable: crate::retry::status_is_retryable(status),
+            retryable: crate::provider::retry::status_is_retryable(status),
             status: Some(status),
             retry_after,
             tool_call_started: false,
@@ -91,7 +100,7 @@ impl ProviderError {
 
     pub fn reason(&self) -> String {
         match self.status {
-            Some(code) => format!("{} ({code})", crate::retry::status_reason(code)),
+            Some(code) => format!("{} ({code})", crate::provider::retry::status_reason(code)),
             None => self.message.clone(),
         }
     }
@@ -133,7 +142,10 @@ pub fn chat_completions_url(base_url: &str) -> String {
 /// The provider's model-list URL, derived from the same base as the completion URL: a `base_url` that
 /// already names a full path — `…/v1/chat/completions`, which [`chat_completions_url`] accepts, or a
 pub fn models_url(base_url: &str) -> String {
-    format!("{}/models", crate::models::normalise_base(base_url))
+    format!(
+        "{}/models",
+        crate::provider::models::normalise_base(base_url)
+    )
 }
 
 /// Build the request for one step. `messages` already starts with the frozen system message.
@@ -247,8 +259,8 @@ impl Client {
 
     /// What the `error` event and the screen say about a refused request.
     fn message_for(&self, code: u16, body: &str) -> String {
-        let reason = crate::retry::status_reason(code);
-        if crate::retry::status_is_retryable(code) {
+        let reason = crate::provider::retry::status_reason(code);
+        if crate::provider::retry::status_is_retryable(code) {
             return format!("http {code}: {reason}");
         }
         let body = crate::util::redact(body.trim(), self.cfg.key.as_deref());
@@ -262,7 +274,7 @@ impl Client {
 
     /// The provider's own model list, for the metadata kelir does not hardcode (context window, tool
     /// support, the capability gates).
-    pub async fn models(&self) -> Result<Vec<crate::models::ModelInfo>, String> {
+    pub async fn models(&self) -> Result<Vec<crate::provider::models::ModelInfo>, String> {
         let url = models_url(&self.cfg.base_url);
         let mut request = self.http.get(&url).header("accept", "application/json");
         if let Some(key) = self.cfg.key.as_deref() {
@@ -271,15 +283,16 @@ impl Client {
         let response = request
             .send()
             .await
-            .map_err(|error| crate::models::short_reason(&error.to_string()))?;
+            .map_err(|error| crate::provider::models::short_reason(&error.to_string()))?;
         if !response.status().is_success() {
             return Err(format!("http {}", response.status()));
         }
         let body = response
             .text()
             .await
-            .map_err(|error| crate::models::short_reason(&error.to_string()))?;
-        crate::models::parse(&body).map_err(|error| crate::models::short_reason(&error))
+            .map_err(|error| crate::provider::models::short_reason(&error.to_string()))?;
+        crate::provider::models::parse(&body)
+            .map_err(|error| crate::provider::models::short_reason(&error))
     }
 
     pub fn build(&self, model: &str, messages: &[ChatMessage], tools: &[Value]) -> BuiltRequest {
@@ -342,7 +355,7 @@ impl Client {
             let code = status.as_u16();
             // Read the headers before the body: they are gone with it, and they
             // are what says how long the provider wants kelir to wait.
-            let retry_after = crate::retry::header_hint(
+            let retry_after = crate::provider::retry::header_hint(
                 response
                     .headers()
                     .iter()
@@ -415,8 +428,8 @@ fn partial_error(message: impl Into<String>, assembler: &Assembler) -> ProviderE
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::chat::ToolCall;
     use crate::config::ProviderKind;
+    use crate::provider::chat::ToolCall;
     use serde_json::json;
     use std::collections::BTreeMap;
 

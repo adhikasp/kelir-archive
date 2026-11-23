@@ -21,7 +21,7 @@ impl Session {
                 .iter()
                 .any(|event| matches!(event.body, EventBody::StepStarted { .. }));
             if has_history && compact::plan(&self.log.events, self.cfg.compact_keep).is_some() {
-                let folded = crate::fold::fold(&self.log.events, &self.log.dir)?;
+                let folded = crate::log::fold::fold(&self.log.events, &self.log.dir)?;
                 let estimate = compact::estimate_tokens(&folded.request_messages());
                 // The provider's own count is the honest size; the estimate
                 // covers the step after a compaction.
@@ -126,7 +126,7 @@ impl Session {
     pub(crate) fn preview_tokens(&self, preview: &EventBody, seq: u64) -> Result<u64, String> {
         let mut events = self.log.events.clone();
         events.push(LogEvent::new(seq, preview.clone()));
-        let folded = crate::fold::fold(&events, &self.log.dir)?;
+        let folded = crate::log::fold::fold(&events, &self.log.dir)?;
         Ok(compact::estimate_tokens(&folded.request_messages()))
     }
 
@@ -141,12 +141,12 @@ impl Session {
         };
         // The transcript is the fold of the range, not the raw events: a compaction that covers an
         // earlier one summarises its summary instead of losing it .
-        let range = crate::fold::range_events(&self.log.events, plan.through_seq);
-        let folded_range = crate::fold::fold(&range, &self.log.dir)?;
+        let range = crate::log::fold::range_events(&self.log.events, plan.through_seq);
+        let folded_range = crate::log::fold::fold(&range, &self.log.dir)?;
         let transcript = compact::render_transcript(&folded_range.messages);
         // Both numbers describe the whole request the provider sees, so asking
         // "did it shrink?" is a real question about the context.
-        let whole = crate::fold::fold(&self.log.events, &self.log.dir)?;
+        let whole = crate::log::fold::fold(&self.log.events, &self.log.dir)?;
         let tokens_before = compact::estimate_tokens(&whole.request_messages());
         let mut body = EventBody::Compacted {
             through_seq: plan.through_seq,
@@ -194,7 +194,7 @@ impl Session {
         // The summary's tokens belong in the log like any step's, marked so a
         // reader (and `kelir ls`) can tell it is not a step of the turn
         if let Some(usage) = &assembler.usage {
-            self.record(EventBody::StepUsage(crate::event::Usage {
+            self.record(EventBody::StepUsage(crate::log::event::Usage {
                 prompt_tokens: usage.prompt_tokens,
                 completion_tokens: usage.completion_tokens,
                 cached_tokens: usage.cached_tokens,

@@ -67,7 +67,7 @@ pub struct Client {
     /// Set by the reader on `notifications/tools/list_changed`.
     tools_changed: Arc<AtomicBool>,
     /// The server and its tree; `group` kills the tree with the client.
-    group: crate::proc::ProcessGroup,
+    group: crate::sys::proc::ProcessGroup,
     // Held so `kill_on_drop` fires with the client.
     _child: Mutex<tokio::process::Child>,
 }

@@ -7,10 +7,10 @@ use std::path::Path;
 
 use serde_json::{Value, json};
 
-use crate::child::{self, EXIT_REFUSED, FOREGROUND_WAIT};
-use crate::cli::{BriefArgs, KillArgs, LsArgs, RunArgs};
-use crate::event::{EventBody, LogEvent};
+use crate::features::children::{self, EXIT_REFUSED, FOREGROUND_WAIT};
 use crate::ipc::{self, Request, Response};
+use crate::log::event::{EventBody, LogEvent};
+use crate::main_cli::{BriefArgs, KillArgs, LsArgs, RunArgs};
 
 fn session_address() -> Option<String> {
     crate::envs::var_os("KELIR_SOCK").map(|value| value.to_string_lossy().into_owned())
@@ -24,7 +24,7 @@ pub async fn run(args: RunArgs) -> u8 {
         );
         return 2;
     };
-    let task = match crate::session::task_text(&args.task).await {
+    let task = match crate::core::session::task_text(&args.task).await {
         Ok(task) => task,
         Err(message) => {
             eprintln!("kelir: {message}");
@@ -57,7 +57,7 @@ pub async fn brief(args: BriefArgs) -> u8 {
         );
         return 2;
     };
-    let question = match crate::session::task_text(&args.question).await {
+    let question = match crate::core::session::task_text(&args.question).await {
         Ok(question) => question,
         Err(message) => {
             eprintln!("kelir: {message}");
@@ -75,7 +75,7 @@ pub async fn brief(args: BriefArgs) -> u8 {
 }
 
 async fn call(address: &str, body: Value, wait: std::time::Duration) -> Result<Response, String> {
-    let request = Request::new(child::VERB, body, "tool");
+    let request = Request::new(children::VERB, body, "tool");
     ipc::request_value_within(address, &request, wait)
         .await
         .map_err(|error| error.message().to_string())
@@ -124,7 +124,7 @@ fn report(response: Result<Response, String>, background: bool) -> u8 {
             text("session")
         );
     }
-    if child::succeeded(&outcome) {
+    if children::succeeded(&outcome) {
         0
     } else {
         eprintln!("kelir: child {} ended {outcome}", text("session"));
@@ -190,7 +190,7 @@ async fn from_terminal(args: &KillArgs, mut body: Value) -> Result<Response, Str
     body["target"] = json!(id);
     body["human"] = json!(true);
     let dir = crate::paths::session_dir(&root);
-    let request = Request::new(child::VERB, body, "ctl");
+    let request = Request::new(children::VERB, body, "ctl");
     ipc::request_with_token_file(&dir, &root, &request)
         .await
         .map_err(|error| format!("the root session {root} is not running ({error})"))
@@ -270,12 +270,12 @@ pub fn node_from(id: &str, events: &[LogEvent], alive: bool) -> Option<Node> {
         .unwrap_or(model);
     // A brief's log starts with a copy of its parent's: its kind and task are those of its own question,
     // the last `user` event from `brief`.
-    let own = child::own_start(events);
+    let own = children::own_start(events);
     let first_user = |event: &LogEvent| match &event.body {
         EventBody::User { text, from, .. } => Some((
             match from.as_str() {
-                "brief" => child::KIND_BRIEF,
-                "parent" => child::KIND_CHILD,
+                "brief" => children::KIND_BRIEF,
+                "parent" => children::KIND_CHILD,
                 _ => "session",
             }
             .to_string(),
@@ -288,7 +288,7 @@ pub fn node_from(id: &str, events: &[LogEvent], alive: bool) -> Option<Node> {
         .and_then(first_user)
         .or_else(|| events.iter().find_map(first_user))
         .unwrap_or_else(|| ("session".into(), String::new()));
-    let tally = crate::usage::Tally::from_events(events, Default::default());
+    let tally = crate::provider::usage::Tally::from_events(events, Default::default());
     let ended = matches!(
         events.last().map(|event| &event.body),
         Some(EventBody::SessionEnded { .. })
@@ -414,7 +414,7 @@ pub async fn ls(args: LsArgs) -> u8 {
     let mut settled: Vec<(String, String)> = Vec::new();
     for id in &wanted {
         let dir = crate::paths::session_dir(id);
-        let Ok(read) = crate::event::read_events(&dir.join("events.jsonl")) else {
+        let Ok(read) = crate::log::event::read_events(&dir.join("events.jsonl")) else {
             continue;
         };
         let started: std::collections::HashMap<String, String> = read

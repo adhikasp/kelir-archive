@@ -37,7 +37,7 @@ pub fn print_result_event(
 /// The head of a settled call in headless output: every native tool's human-readable `description` when
 /// it supplied one, otherwise the command, path or focus.
 pub fn compact_input(args: &Value) -> String {
-    if let Some(label) = crate::tools_view::description(args) {
+    if let Some(label) = crate::tui::tools_view::description(args) {
         return label;
     }
     let text = args
@@ -79,15 +79,18 @@ pub fn render_system(
     cwd: &Path,
     herdr: Option<&str>,
     id: &str,
-) -> crate::sources::Rendered {
-    let mut places =
-        crate::sources::places(cwd, &cfg.skills_dirs, Some(crate::paths::config_dir()));
+) -> crate::features::sources::source::Rendered {
+    let mut places = crate::features::sources::source::places(
+        cwd,
+        &cfg.skills_dirs,
+        Some(crate::paths::config_dir()),
+    );
     places.memory_dir = cfg
         .memory_dir
         .as_deref()
-        .map(|dir| crate::memory::resolve(dir, cwd));
+        .map(|dir| crate::features::memory::resolve(dir, cwd));
     let date = today();
-    crate::sources::render_system(&crate::sources::Inputs {
+    crate::features::sources::source::render_system(&crate::features::sources::source::Inputs {
         herdr,
         base: &cfg.system_prompt,
         base_path: cfg.prompt_path.as_deref(),

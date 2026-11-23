@@ -11,10 +11,10 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 use serde_json::Value;
 
-use crate::markdown::{Layout, NoHighlight};
-use crate::scrollback;
-use crate::theme::Theme;
-use crate::tools_view;
+use crate::tui::markdown::{Layout, NoHighlight};
+use crate::tui::scrollback;
+use crate::tui::theme::Theme;
+use crate::tui::tools_view;
 
 use super::Status;
 use super::app::{App, Entry};
@@ -51,7 +51,7 @@ pub fn status_text(status: &Status) -> String {
         if left < RETRY_COUNTDOWN_MAX {
             return format!(
                 "kelir {word} · {line} · {} left",
-                crate::retry::seconds_text(left)
+                crate::provider::retry::seconds_text(left)
             );
         }
         return format!("kelir {word} · {line}");
@@ -242,7 +242,7 @@ pub fn rows(app: &App) -> Vec<Line<'static>> {
 /// Markdown text as styled lines at a given width.
 pub fn markdown_rows(text: &str, width: usize, theme: Theme) -> Vec<Line<'static>> {
     let layout = Layout::with_glyphs(width, theme.glyphs);
-    crate::markdown::render(text, layout)
+    crate::tui::markdown::render(text, layout)
         .iter()
         .map(|row| row.line(theme, &NoHighlight))
         .collect()
@@ -381,7 +381,7 @@ fn chip_spans(app: &App, line: &str, theme: Theme) -> Vec<Span<'static>> {
     let mut spans = Vec::new();
     let mut rest = line;
     while !rest.is_empty() {
-        let mut earliest: Option<(usize, &crate::editor::Chip)> = None;
+        let mut earliest: Option<(usize, &crate::tui::editor::Chip)> = None;
         for chip in app.editor.chips() {
             if let Some(at) = rest.find(&chip.label)
                 && earliest.is_none_or(|(best, _)| at < best)

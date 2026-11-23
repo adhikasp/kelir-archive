@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 
 use serde_json::{Value, json};
 
-use crate::event::EventBody;
+use crate::log::event::EventBody;
 
 /// The prompt size above which the session warns (`warn_prompt_tokens`).
 pub const DEFAULT_WARN_PROMPT_TOKENS: u64 = 150_000;
@@ -57,8 +57,8 @@ pub struct Warn {
 impl Tally {
     /// Fold a whole log (what a resumed session starts from). No warning fires
     /// for a state the log was already in: the threshold is armed against it.
-    pub fn from_events(events: &[crate::event::LogEvent], warn: Warn) -> Self {
-        let own = crate::child::own_start(events);
+    pub fn from_events(events: &[crate::log::event::LogEvent], warn: Warn) -> Self {
+        let own = crate::features::children::own_start(events);
         let mut tally = Tally {
             state: "idle".into(),
             ..Tally::default()
@@ -457,7 +457,7 @@ mod tests {
     use super::*;
 
     fn usage(prompt: u64, cached: u64, kind: Option<&str>) -> EventBody {
-        EventBody::StepUsage(crate::event::Usage {
+        EventBody::StepUsage(crate::log::event::Usage {
             prompt_tokens: prompt,
             completion_tokens: 10,
             cached_tokens: cached,
@@ -507,7 +507,7 @@ mod tests {
         let warn = Warn {
             prompt_tokens: Some(1000),
         };
-        let events = vec![crate::event::LogEvent::new(2, usage(5000, 0, None))];
+        let events = vec![crate::log::event::LogEvent::new(2, usage(5000, 0, None))];
         let mut tally = Tally::from_events(&events, warn);
         assert!(tally.warnings(warn).is_empty());
     }

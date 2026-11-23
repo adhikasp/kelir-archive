@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
-use crate::spill;
+use crate::log::spill;
 use crate::tools::{Ctx, ToolOutcome};
 
 pub fn run(args: &Value, ctx: &Ctx, dir: &str) -> ToolOutcome {

@@ -4,7 +4,7 @@
 use pulldown_cmark::{CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 use unicode_width::UnicodeWidthChar;
 
-use crate::theme::Theme;
+use crate::tui::theme::Theme;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tone {
@@ -134,15 +134,15 @@ pub struct Layout {
     pub width: usize,
     /// The glyph set: quotes, bullets, the code gutter, the ellipsis and the table borders come from here,
     /// so `KELIR_ASCII`/`TERM=dumb` reaches the rendered text too (a Unicode table would be mojibake on a
-    pub glyphs: crate::theme::Glyphs,
+    pub glyphs: crate::tui::theme::Glyphs,
 }
 
 impl Layout {
     pub fn new(width: usize) -> Self {
-        Self::with_glyphs(width, crate::theme::Glyphs::unicode())
+        Self::with_glyphs(width, crate::tui::theme::Glyphs::unicode())
     }
 
-    pub fn with_glyphs(width: usize, glyphs: crate::theme::Glyphs) -> Self {
+    pub fn with_glyphs(width: usize, glyphs: crate::tui::theme::Glyphs) -> Self {
         Self {
             width: width.max(1),
             glyphs,
@@ -226,7 +226,7 @@ impl ListKind {
 
 struct Renderer {
     layout: Layout,
-    theme_glyphs: crate::theme::Glyphs,
+    theme_glyphs: crate::tui::theme::Glyphs,
     rows: Vec<Row>,
     line: Vec<Run>,
     tones: Vec<Tone>,
@@ -917,7 +917,7 @@ pub fn clip_columns(text: &str, width: usize, marker: char) -> String {
 
 /// A table, boxed when it fits and as plain `a | b | c` rows when it does not
 /// (narrow panes and wide records), per's rule.
-fn render_table(table: &TableState, layout: Layout, glyphs: crate::theme::Glyphs) -> Vec<Row> {
+fn render_table(table: &TableState, layout: Layout, glyphs: crate::tui::theme::Glyphs) -> Vec<Row> {
     let columns = table
         .body
         .iter()
@@ -973,7 +973,11 @@ fn cell_width(cell: &[Run]) -> usize {
     cell.iter().map(|run| text_width(&run.text)).sum()
 }
 
-fn boxed_table(table: &TableState, widths: &[usize], glyphs: crate::theme::Glyphs) -> Vec<Row> {
+fn boxed_table(
+    table: &TableState,
+    widths: &[usize],
+    glyphs: crate::tui::theme::Glyphs,
+) -> Vec<Row> {
     let pieces = glyphs.table();
     let mut rows = Vec::new();
     rows.push(border(widths, pieces.tl, pieces.tm, pieces.tr, pieces.h));
@@ -1013,7 +1017,7 @@ fn table_row(
     widths: &[usize],
     separator: char,
     tone: Option<Tone>,
-    glyphs: crate::theme::Glyphs,
+    glyphs: crate::tui::theme::Glyphs,
 ) -> Row {
     let mut runs = vec![Run::new(separator.to_string(), Tone::Dim)];
     for (index, width) in widths.iter().enumerate() {
@@ -1039,7 +1043,7 @@ fn table_row(
 
 /// No borders: `a | b | c` with a bold header row. Cells are clipped so one
 /// record stays one row, which is what makes a table readable at 40 columns.
-fn plain_table(table: &TableState, width: usize, glyphs: crate::theme::Glyphs) -> Vec<Row> {
+fn plain_table(table: &TableState, width: usize, glyphs: crate::tui::theme::Glyphs) -> Vec<Row> {
     if width < 8 {
         // Below a single cell plus one separator there is no table to show:
         // one clipped cell per row is the honest degradation.
@@ -1063,7 +1067,11 @@ fn plain_table(table: &TableState, width: usize, glyphs: crate::theme::Glyphs) -
     plain_table_rows(table, width, glyphs)
 }
 
-fn plain_table_rows(table: &TableState, width: usize, glyphs: crate::theme::Glyphs) -> Vec<Row> {
+fn plain_table_rows(
+    table: &TableState,
+    width: usize,
+    glyphs: crate::tui::theme::Glyphs,
+) -> Vec<Row> {
     // The cells and the ` | ` between them must fit the pane, not the other way round: a fixed minimum
     // cell width made a 3-column table one column too wide at narrow widths.
     let separators = 3usize;
@@ -1096,7 +1104,12 @@ fn plain_table_rows(table: &TableState, width: usize, glyphs: crate::theme::Glyp
     rows
 }
 
-fn plain_row(cells: &[Vec<Run>], each: usize, strong: bool, glyphs: crate::theme::Glyphs) -> Row {
+fn plain_row(
+    cells: &[Vec<Run>],
+    each: usize,
+    strong: bool,
+    glyphs: crate::tui::theme::Glyphs,
+) -> Row {
     let mut runs = Vec::new();
     for (index, cell) in cells.iter().enumerate() {
         if index > 0 {

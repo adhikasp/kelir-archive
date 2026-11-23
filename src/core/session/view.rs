@@ -58,7 +58,10 @@ impl Session {
     }
 
     /// the `user` message from `job` that wakes the agent.
-    pub(crate) fn note_bg(&mut self, reported: &crate::bg::Status) -> Result<bool, String> {
+    pub(crate) fn note_bg(
+        &mut self,
+        reported: &crate::features::bg::Status,
+    ) -> Result<bool, String> {
         let id = reported.id.clone();
         // The id is this session's own or nothing: a status file nobody minted never reaches the log
         // as a job. Same-user children are trusted; ownership is the only check here.
@@ -67,24 +70,25 @@ impl Session {
         }
         // The file is the truth as of now, the argument is a snapshot from when the report was made.
         let dir = crate::paths::calls_dir(&self.log.dir);
-        let file = crate::bg::Status::read(&crate::bg::status_path(&dir, &id));
+        let file = crate::features::bg::Status::read(&crate::features::bg::status_path(&dir, &id));
         // A final record is terminal: the shim keeps it beside the status file so a running record
         // put back later cannot un-settle a job.
-        let final_status = crate::bg::Status::read(&crate::bg::final_path(&dir, &id))
-            .filter(|last| last.id == id && last.is_job() && last.settled());
+        let final_status =
+            crate::features::bg::Status::read(&crate::features::bg::final_path(&dir, &id))
+                .filter(|last| last.id == id && last.is_job() && last.settled());
         let candidate = final_status.as_ref().or(file.as_ref()).unwrap_or(reported);
         if candidate.id != id
             || !candidate.out.trim().is_empty() && !self.trust.inside_bg(&candidate.out)
         {
             return Ok(false);
         }
-        let status = crate::bg::observed_in(&dir, candidate);
+        let status = crate::features::bg::observed_in(&dir, candidate);
         let started = self.log.events.iter().any(|event| {
             matches!(&event.body, EventBody::CallStarted(start)
                 if start.kind == "bg" && start.id == status.id)
         });
         if !started {
-            self.record(crate::bg::started_body(&status))?;
+            self.record(crate::features::bg::started_body(&status))?;
         }
         if !status.settled() {
             self.sync();
@@ -99,8 +103,8 @@ impl Session {
         if settled {
             return Ok(false);
         }
-        self.record(crate::bg::settled_body(&status))?;
-        let text = crate::bg::wake_text(&status);
+        self.record(crate::features::bg::settled_body(&status))?;
+        let text = crate::features::bg::wake_text(&status);
         self.notify("bg_settled", &text);
         self.record(EventBody::User {
             text: Payload::text(text.clone()),
@@ -132,14 +136,14 @@ impl Session {
         let bytes = std::fs::metadata(&path).map(|meta| meta.len()).unwrap_or(0);
         // Audio and video are stored with a note, never sent: a `source` event
         // of kind `attachment-note` whose text says where the file is.
-        if let Some(kind) = crate::attachments::media_kind(&path) {
-            let seq = crate::attachments::next_seq(&self.log.dir);
-            let rel = crate::attachments::save_media(&self.log.dir, seq, &path)
+        if let Some(kind) = crate::features::attachments::media_kind(&path) {
+            let seq = crate::features::attachments::next_seq(&self.log.dir);
+            let rel = crate::features::attachments::save_media(&self.log.dir, seq, &path)
                 .map_err(|error| format!("view: {error}"))?;
             self.record(EventBody::Source {
-                kind: crate::attachments::MEDIA_SOURCE_KIND.to_string(),
+                kind: crate::features::attachments::MEDIA_SOURCE_KIND.to_string(),
                 name: rel.clone(),
-                text: Some(Payload::text(crate::attachments::media_note(
+                text: Some(Payload::text(crate::features::attachments::media_note(
                     kind, &rel, bytes,
                 ))),
                 path: Some(rel.clone()),
@@ -163,26 +167,28 @@ impl Session {
     /// Resolve and validate a `view` path without side effects: the same check
     /// the ack runs, so the CLI's answer is the truth.
     pub(crate) fn check_view(&self, named: &str) -> Result<std::path::PathBuf, String> {
-        let path = crate::attachments::resolve(&self.log.dir, &self.ctx.cwd, named);
+        let path = crate::features::attachments::resolve(&self.log.dir, &self.ctx.cwd, named);
         if !path.is_file() {
             return Err(format!(
                 "view: no such image: {}",
                 crate::util::path_string(&path)
             ));
         }
-        if crate::attachments::media_kind(&path).is_some() {
+        if crate::features::attachments::media_kind(&path).is_some() {
             let bytes = std::fs::metadata(&path).map(|meta| meta.len()).unwrap_or(0);
-            if bytes > crate::attachments::MEDIA_MAX_BYTES {
+            if bytes > crate::features::attachments::MEDIA_MAX_BYTES {
                 return Err(format!(
                     "view: {} is {} (the limit for audio and video is {})",
                     crate::util::path_string(&path),
-                    crate::attachments::bytes_label(bytes),
-                    crate::attachments::bytes_label(crate::attachments::MEDIA_MAX_BYTES)
+                    crate::features::attachments::bytes_label(bytes),
+                    crate::features::attachments::bytes_label(
+                        crate::features::attachments::MEDIA_MAX_BYTES
+                    )
                 ));
             }
             return Ok(path);
         }
-        let mime = crate::attachments::mime_of(&path);
+        let mime = crate::features::attachments::mime_of(&path);
         if mime == "application/octet-stream" {
             // A PDF is refused on purpose: kelir sends no document
             // formats, only images; the message says what to do instead.
@@ -200,17 +206,17 @@ impl Session {
             ));
         }
         let bytes = std::fs::metadata(&path).map(|meta| meta.len()).unwrap_or(0);
-        if bytes > crate::attachments::MAX_BYTES {
+        if bytes > crate::features::attachments::MAX_BYTES {
             return Err(format!(
                 "view: {} is {} (the limit is {})",
                 crate::util::path_string(&path),
-                crate::attachments::bytes_label(bytes),
-                crate::attachments::bytes_label(crate::attachments::MAX_BYTES)
+                crate::features::attachments::bytes_label(bytes),
+                crate::features::attachments::bytes_label(crate::features::attachments::MAX_BYTES)
             ));
         }
         // An extension is a claim, not proof: the bytes have to start with a format's signature and carry a
         // header kelir can read a size from.
-        match crate::attachments::sniff(&path) {
+        match crate::features::attachments::sniff(&path) {
             Ok(Some(_)) => {}
             Ok(None) => {
                 return Err(format!(
@@ -244,7 +250,7 @@ impl Session {
     /// Copy one image into `<session>/attachments/` and return its relative
     /// path. Content that is already there is not copied twice.
     pub(crate) fn import_attachment(&self, path: &Path) -> Result<String, String> {
-        let dir = crate::attachments::dir(&self.log.dir);
+        let dir = crate::features::attachments::dir(&self.log.dir);
         std::fs::create_dir_all(&dir)
             .map_err(|error| format!("view: cannot create {}: {error}", dir.display()))?;
         // Keep the file where it is when it already lives in the session's
@@ -254,8 +260,8 @@ impl Session {
         }
         // The sequence number counts the session's copies, so two different files get two numbers.
         let mut seen = std::collections::HashMap::new();
-        let seq = crate::attachments::next_seq(&self.log.dir);
-        let saved = crate::attachments::save(&self.log.dir, seq, path, &mut seen)
+        let seq = crate::features::attachments::next_seq(&self.log.dir);
+        let saved = crate::features::attachments::save(&self.log.dir, seq, path, &mut seen)
             .map_err(|error| format!("view: {error}"))?;
         Ok(saved.rel)
     }
@@ -279,7 +285,7 @@ impl Session {
             }
             // A message deferred to the end of a turn (`/later`) is the same message: the list of the images its
             // text points at goes with it , or a queued prompt would be the one shape whose `attachments[]`
-            let attachments = crate::attachments::paths_in(&message.text)
+            let attachments = crate::features::attachments::paths_in(&message.text)
                 .into_iter()
                 .map(serde_json::Value::String)
                 .collect();

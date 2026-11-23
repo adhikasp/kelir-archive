@@ -171,9 +171,10 @@ async fn the_builtin_kelir_skill_is_live_in_a_session_with_no_repo() {
     assert_eq!(skill["kind"], "skill");
     assert_eq!(skill["path"], "");
     // The description is the "when", and it is what a pushed hint would show.
-    let description = kelir::sources::parse_skill(kelir::sources::BUILTIN_SKILL)
-        .expect("the builtin skill parses")
-        .description;
+    let description =
+        kelir::features::sources::parse_skill(kelir::features::sources::BUILTIN_SKILL)
+            .expect("the builtin skill parses")
+            .description;
     assert!(description.contains("kelir"), "{description}");
     // The body is not pushed (skills are pull), and the base prompt says where
     // the reference is.

@@ -8,7 +8,7 @@ use std::time::{Duration, SystemTime};
 
 use serde::{Deserialize, Serialize};
 
-use crate::atomic::{Published, publish_new};
+use crate::sys::atomic::{Published, publish_new};
 
 /// A lock younger than this is never taken over, whatever its pid says.
 pub const FRESH: Duration = Duration::from_secs(1);
@@ -147,7 +147,7 @@ fn token() -> String {
 /// One attempt to take the lock at `path`; never waits (beyond the 150 ms
 /// second look that a takeover needs).
 pub fn try_acquire(path: &Path, cmd: &str) -> io::Result<Outcome> {
-    try_acquire_with(path, cmd, &crate::child::process_alive)
+    try_acquire_with(path, cmd, &crate::features::children::process_alive)
 }
 
 /// [`try_acquire`] with the liveness probe injected, for the tests.
@@ -163,9 +163,9 @@ pub fn try_acquire_with(
     let mine = Record {
         token: token(),
         pid,
-        start: crate::child::start_ms(pid),
+        start: crate::features::children::start_ms(pid),
         cmd: cmd.chars().take(300).collect(),
-        started: crate::event::now_ts(),
+        started: crate::log::event::now_ts(),
     };
     let bytes = serde_json::to_vec(&mine).map_err(io::Error::other)?;
     // Taking over costs at most a few rounds; a lock that changes hands every
@@ -387,7 +387,7 @@ mod tests {
         let other = Record {
             token: "old".into(),
             pid: std::process::id(),
-            start: crate::child::start_ms(std::process::id())
+            start: crate::features::children::start_ms(std::process::id())
                 .map(|ms| ms.saturating_sub(86_400_000)),
             cmd: "previous run".into(),
             started: "yesterday".into(),
@@ -400,7 +400,7 @@ mod tests {
             .unwrap()
             .set_modified(old)
             .unwrap();
-        if crate::child::start_ms(std::process::id()).is_none() {
+        if crate::features::children::start_ms(std::process::id()).is_none() {
             return; // the platform cannot tell start times apart
         }
         let _guard = held(try_acquire(&path, "x"));

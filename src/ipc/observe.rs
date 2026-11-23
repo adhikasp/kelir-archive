@@ -1,6 +1,6 @@
 //! `kelir observe <session>`: what the model will see on its next request.
 //! Read-only and offline: it reads the session's `events.jsonl` (a live session writes it as it
-//! goes, so the answer is current to the last event), folds it with the same [`crate::fold::fold`]
+//! goes, so the answer is current to the last event), folds it with the same [`crate::log::fold::fold`]
 //! the loop uses, and builds the request with the same [`crate::provider::build_request`] and the
 //! same two capability decisions (`parallel_tool_calls`, `reasoning_effort`) the loop applies.
 
@@ -10,7 +10,7 @@ use std::path::Path;
 use serde_json::Value;
 
 use crate::config::Config;
-use crate::event::{EventBody, LogEvent};
+use crate::log::event::{EventBody, LogEvent};
 
 /// Everything `observe` knows, before it is printed.
 pub struct Observed {
@@ -52,7 +52,7 @@ impl CacheStats {
 /// Build the observation of the session in `dir`.
 pub fn build(dir: &Path, id: &str, cfg: &Config) -> Result<Observed, String> {
     let path = dir.join("events.jsonl");
-    let read = crate::event::read_events(&path)
+    let read = crate::log::event::read_events(&path)
         .map_err(|error| format!("cannot read {}: {error}", crate::util::path_string(&path)))?;
     let events = read.events;
     let (mut provider, mut model, tools) = events
@@ -81,14 +81,14 @@ pub fn build(dir: &Path, id: &str, cfg: &Config) -> Result<Observed, String> {
         }
     }
     let provider_cfg = cfg.provider(&provider).map_err(|error| error.to_string())?;
-    let folded = crate::fold::fold(&events, dir)?;
+    let folded = crate::log::fold::fold(&events, dir)?;
     let messages = folded.request_messages();
 
-    let endpoint = crate::models::endpoint_id(&provider, &provider_cfg.base_url);
-    let cache = crate::models::load(&endpoint);
+    let endpoint = crate::provider::models::endpoint_id(&provider, &provider_cfg.base_url);
+    let cache = crate::provider::models::load(&endpoint);
     let list = cache.as_ref().map(|cache| cache.models.as_slice());
-    let parallel = crate::models::parallel_calls(list, &model);
-    let allowed = crate::models::reasoning_effort_allowed(
+    let parallel = crate::provider::models::parallel_calls(list, &model);
+    let allowed = crate::provider::models::reasoning_effort_allowed(
         list,
         &model,
         provider_cfg.reasoning_effort_explicit,
@@ -126,7 +126,7 @@ pub fn build(dir: &Path, id: &str, cfg: &Config) -> Result<Observed, String> {
         messages: messages.iter().skip(1).map(|m| m.to_wire()).collect(),
         sources: sources_of(&events),
         hint: last_hint(&events, dir),
-        estimate: crate::compact::estimate_tokens(&messages),
+        estimate: crate::core::compact::estimate_tokens(&messages),
         steps,
         cache: cache_stats(&events),
         gates: effective_gates(&events, cfg),
@@ -143,24 +143,27 @@ fn effective_gates(events: &[LogEvent], cfg: &Config) -> Vec<Value> {
     });
     let mut defs = cfg.gates.clone();
     for def in cfg.project_gates.clone() {
-        crate::gates::push_unique(&mut defs, def);
+        crate::features::gates::push_unique(&mut defs, def);
     }
     let mut trusted = false;
     if let Some(cwd) = cwd {
-        trusted = crate::gates::project_trusted(&cwd, &cfg.trusted_projects);
-        let places =
-            crate::sources::places(&cwd, &cfg.skills_dirs, Some(crate::paths::config_dir()));
-        let found = crate::sources::discover(&places);
-        for def in crate::gates::from_skills(&found, &mut Vec::new()) {
-            crate::gates::push_unique(&mut defs, def);
+        trusted = crate::features::gates::project_trusted(&cwd, &cfg.trusted_projects);
+        let places = crate::features::sources::source::places(
+            &cwd,
+            &cfg.skills_dirs,
+            Some(crate::paths::config_dir()),
+        );
+        let found = crate::features::sources::source::discover(&places);
+        for def in crate::features::gates::from_skills(&found, &mut Vec::new()) {
+            crate::features::gates::push_unique(&mut defs, def);
         }
     }
     // An untrusted project's gates are listed too, marked, so `observe` shows why
     // nothing ran.
-    let mut out = crate::gates::describe(&defs);
+    let mut out = crate::features::gates::describe(&defs);
     if !trusted {
         for (value, def) in out.iter_mut().zip(&defs) {
-            if crate::gates::is_project_gate(def) {
+            if crate::features::gates::is_project_gate(def) {
                 value["trusted"] = serde_json::json!(false);
             }
         }
@@ -197,10 +200,12 @@ fn fired_gates(events: &[LogEvent]) -> Vec<Value> {
 }
 
 fn sources_of(events: &[LogEvent]) -> Vec<(String, String, bool)> {
-    let mut out: Vec<(String, String, bool)> = crate::sources::sources_of(events)
+    let mut out: Vec<(String, String, bool)> = crate::features::sources::source::sources_of(events)
         .into_iter()
         .map(|source| {
-            let kind = crate::sources::kind_of(&source).event_kind().to_string();
+            let kind = crate::features::sources::source::kind_of(&source)
+                .event_kind()
+                .to_string();
             (kind, source.name, true)
         })
         .collect();
@@ -380,7 +385,7 @@ fn message_line(message: &Value) -> String {
 }
 
 /// `kelir observe <session> [--raw]`. Exit 0 on success, 1 on any failure.
-pub fn cli(args: &crate::cli::ObserveArgs) -> u8 {
+pub fn cli(args: &crate::main_cli::ObserveArgs) -> u8 {
     run(&args.session, args.raw, args.config.as_deref())
 }
 

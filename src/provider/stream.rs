@@ -6,8 +6,8 @@
 
 use serde_json::Value;
 
-use crate::chat::{ToolCall, parse_arguments};
-use crate::sse::SseEvent;
+use crate::provider::chat::{ToolCall, parse_arguments};
+use crate::provider::sse::SseEvent;
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Usage {

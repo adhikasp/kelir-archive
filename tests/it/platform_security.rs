@@ -51,7 +51,7 @@ async fn raw(session: &LiveSession, request: Value) -> Value {
 
 /// The session's token, read the way `kelir ctl` reads it.
 fn token_of(session: &LiveSession) -> String {
-    kelir::trust::read_token(&session.session_dir).expect("the session wrote a token file")
+    kelir::sys::trust::read_token(&session.session_dir).expect("the session wrote a token file")
 }
 
 /// The `verb` events in the session's log, as strings for a readable assertion.
@@ -196,8 +196,8 @@ async fn a_bg_spawn_outside_the_sessions_bg_dir_is_refused() {
         "{answer}"
     );
     // Nothing was started: neither the nested status nor the nested out file appeared.
-    assert!(!kelir::bg::status_path(&other, "bg_1").exists());
-    assert!(!kelir::bg::out_path(&other, "bg_1").exists());
+    assert!(!kelir::features::bg::status_path(&other, "bg_1").exists());
+    assert!(!kelir::features::bg::out_path(&other, "bg_1").exists());
     let refused = verb_events(&session)
         .into_iter()
         .find(|event| event["name"] == "bg-spawn")

@@ -9,7 +9,7 @@ use std::time::Duration;
 use ratatui::text::{Line, Span};
 use serde_json::Value;
 
-use crate::theme::Theme;
+use crate::tui::theme::Theme;
 
 /// The maximum length of a tool call's human-readable `description`.
 /// A label is a glance, never a second copy of the command.
@@ -111,12 +111,12 @@ impl CallLine {
             theme.dim()
         };
         let verdict = self.verdict(theme);
-        let verdict_width = crate::scrollback::display_width(&verdict);
+        let verdict_width = crate::tui::scrollback::display_width(&verdict);
         let head = format!("  {}", self.head);
         let room = width.saturating_sub(verdict_width + 1);
         let head = crate::tui::fit(&head, room.max(1));
         let pad = width
-            .saturating_sub(crate::scrollback::display_width(&head) + verdict_width)
+            .saturating_sub(crate::tui::scrollback::display_width(&head) + verdict_width)
             .max(1);
         let mut spans = vec![Span::styled(head, style)];
         if width > verdict_width + 4 {
@@ -162,7 +162,7 @@ impl CallLine {
             ),
             theme.dim(),
         )));
-        let wrapped = crate::scrollback::wrap(text, width.saturating_sub(4).max(1));
+        let wrapped = crate::tui::scrollback::wrap(text, width.saturating_sub(4).max(1));
         let total = wrapped.len();
         for row in wrapped.into_iter().take(cap) {
             lines.push(Line::from(Span::styled(format!("    {row}"), theme.dim())));

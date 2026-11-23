@@ -3,6 +3,8 @@
 //! from what the program writes to its terminal.
 //! The record this Herdr accepts is exactly
 
+pub mod ctx;
+
 use std::io::{IsTerminal as _, Write};
 
 /// OSC introducer and the status number Herdr parses.

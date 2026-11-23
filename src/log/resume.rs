@@ -3,7 +3,7 @@
 //! A call the log shows as requested (an assistant message's `tool_calls`) or started
 //! model the outcome is unknown, so it can check rather than repeat a `rm -rf`.
 
-use crate::event::{EventBody, LogEvent, LogRead};
+use crate::log::event::{EventBody, LogEvent, LogRead};
 
 /// What the model is told about a call that was started but never settled.
 pub const UNKNOWN_RESULT: &str = "unknown outcome: kelir was interrupted while this call was \
@@ -165,7 +165,7 @@ pub fn unknown_result(partial: Option<(&str, u64, u64)>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::event::{LoggedToolCall, Payload};
+    use crate::log::event::{LoggedToolCall, Payload};
     use serde_json::json;
 
     fn assistant(seq: u64, calls: &[(&str, &str)]) -> LogEvent {
@@ -192,14 +192,14 @@ mod tests {
     fn started(seq: u64, id: &str) -> LogEvent {
         LogEvent::new(
             seq,
-            crate::event::call_start(
+            crate::log::event::call_start(
                 id.to_string(),
                 "tool",
-                crate::event::CallInfo {
+                crate::log::event::CallInfo {
                     name: "bash".into(),
                     input: Some(json!({"command": "ls"}).into()),
                     dir: Some("7-1-1".into()),
-                    ..crate::event::CallInfo::default()
+                    ..crate::log::event::CallInfo::default()
                 },
             ),
         )
@@ -208,18 +208,18 @@ mod tests {
     fn settled(seq: u64, id: &str) -> LogEvent {
         LogEvent::new(
             seq,
-            crate::event::call_settle(
+            crate::log::event::call_settle(
                 id.to_string(),
                 "tool",
                 "ok",
-                crate::event::CallSettle {
+                crate::log::event::CallSettle {
                     exit_code: Some(0),
                     bytes: Some(2),
                     lines: Some(1),
                     out_path: Some("out".into()),
                     spilled: Some(false),
                     result: Some("hi".into()),
-                    ..crate::event::CallSettle::default()
+                    ..crate::log::event::CallSettle::default()
                 },
             ),
         )

@@ -133,7 +133,7 @@ impl Session {
             // token whenever it runs, so a copied-out one goes stale before its own `expires` does
             self.refresh_expiring_key();
 
-            let folded = crate::fold::fold(&self.log.events, &self.log.dir)?;
+            let folded = crate::log::fold::fold(&self.log.events, &self.log.dir)?;
             // Ask for several calls in one message when the provider says the model takes them, or (cold or slow
             // list) when the model's family is known to; the loop already runs a batch concurrently and appends
             let request = self.step_request(&folded.request_messages());
@@ -173,14 +173,17 @@ impl Session {
                     })
                     .collect(),
                 finish_reason: assembler.finish_reason.clone(),
-                usage: assembler.usage.as_ref().map(|usage| crate::event::Usage {
-                    prompt_tokens: usage.prompt_tokens,
-                    completion_tokens: usage.completion_tokens,
-                    cached_tokens: usage.cached_tokens,
-                    cache_write_tokens: usage.cache_write_tokens,
-                    allowance: usage.allowance.clone(),
-                    kind: None,
-                }),
+                usage: assembler
+                    .usage
+                    .as_ref()
+                    .map(|usage| crate::log::event::Usage {
+                        prompt_tokens: usage.prompt_tokens,
+                        completion_tokens: usage.completion_tokens,
+                        cached_tokens: usage.cached_tokens,
+                        cache_write_tokens: usage.cache_write_tokens,
+                        allowance: usage.allowance.clone(),
+                        kind: None,
+                    }),
             })?;
             if let Some(usage) = &assembler.usage {
                 // The size of the context the provider just saw: what the auto
@@ -210,7 +213,7 @@ impl Session {
                     .gates
                     .as_ref()
                     .expect("gates feature")
-                    .gated(crate::gates::Event::TurnEnd, None)
+                    .gated(crate::features::gates::Event::TurnEnd, None)
                 {
                     let (tool_calls, blocked) = {
                         let gates = self.features.gates.as_ref().expect("gates feature");
@@ -223,7 +226,7 @@ impl Session {
                         "blocked": blocked,
                     });
                     let verdict = self
-                        .gates_call(crate::gates::Event::TurnEnd, None, payload)
+                        .gates_call(crate::features::gates::Event::TurnEnd, None, payload)
                         .await?;
                     if crate::features::gates::apply_turn_verdict(self, verdict, blocked)? {
                         continue;
@@ -303,12 +306,12 @@ impl Session {
         let Some(expires) = self.provider.active_provider.key_expires_at_ms else {
             return;
         };
-        let now = crate::models::now_ms();
-        if expires.saturating_sub(now) >= credentials::EXPIRY_MARGIN.as_millis() as u64 {
+        let now = crate::provider::models::now_ms();
+        if expires.saturating_sub(now) >= keys::EXPIRY_MARGIN.as_millis() as u64 {
             return;
         }
         let before = self.provider.active_provider.key.clone();
-        match credentials::resolve(&mut self.provider.active_provider) {
+        match keys::resolve(&mut self.provider.active_provider) {
             Ok(fresh) => {
                 if self.provider.active_provider.key == before {
                     // Same value, so the same expiry: the provider will say so.
@@ -326,7 +329,7 @@ impl Session {
                     message: format!(
                         "the key from {} was about to expire ({}); re-read it, new expiry {}",
                         fresh.describe(),
-                        credentials::format_ms(expires),
+                        keys::format_ms(expires),
                         fresh.expiry_text()
                     ),
                     retryable: false,
@@ -358,7 +361,7 @@ impl Session {
         }
         *reread = true;
         let before = self.provider.active_provider.key.clone();
-        let fresh = match credentials::resolve(&mut self.provider.active_provider) {
+        let fresh = match keys::resolve(&mut self.provider.active_provider) {
             Ok(fresh) => fresh,
             Err(message) => {
                 self.record_error(message, error.status, attempt);
@@ -377,7 +380,7 @@ impl Session {
         ) {
             self.provider.client = client;
         }
-        let messages = crate::fold::fold(&self.log.events, &self.log.dir)
+        let messages = crate::log::fold::fold(&self.log.events, &self.log.dir)
             .map(|folded| folded.request_messages())
             .unwrap_or_default();
         *request = self.step_request(&messages);
@@ -419,9 +422,9 @@ impl Session {
         } else {
             policy.max_wait
         };
-        let mut budget = crate::retry::Budget::new(budget_wait, policy.max_attempts);
+        let mut budget = crate::provider::retry::Budget::new(budget_wait, policy.max_attempts);
         let mut attempt = 1u32;
-        let mut rng = crate::retry::Xorshift::from_clock();
+        let mut rng = crate::provider::retry::Xorshift::from_clock();
         let mut inbox_open = true;
         // The first request is the one `drive_turn` built (and hashed into
         // `step_started`); a retry is a new request and is built again.
@@ -438,7 +441,7 @@ impl Session {
         loop {
             // The governor (opt-in) can make this request wait for a slot that another local kelir
             // holds. That wait is visible and interruptible like any other.
-            let mut slot: Option<crate::governor::Slot> = None;
+            let mut slot: Option<crate::provider::governor::Slot> = None;
             if let Some(governor) = self.provider.governor.clone() {
                 match self.await_slot(rx, &governor, &mut inbox_open).await? {
                     SlotWait::Taken(taken) => slot = taken,
@@ -501,7 +504,9 @@ impl Session {
             // The wait, decided before it is recorded so the event can say how
             // long it is (and the screen can count it down).
             let wait = will_retry
-                .then(|| crate::retry::delay(&policy, attempt - 1, error.retry_after, &mut rng))
+                .then(|| {
+                    crate::provider::retry::delay(&policy, attempt - 1, error.retry_after, &mut rng)
+                })
                 .filter(|wait| budget.fits(*wait));
             self.record(EventBody::Error {
                 location: "provider".into(),
@@ -547,7 +552,7 @@ impl Session {
                 // `model`/`say --now`: a *new* request, sent now, with a fresh slot and a fresh budget.
                 Waited::Retry => {
                     self.emit(crate::tui::View::Live(crate::tui::Live::RetryingDone));
-                    budget = crate::retry::Budget::new(budget_wait, policy.max_attempts);
+                    budget = crate::provider::retry::Budget::new(budget_wait, policy.max_attempts);
                     attempt = 1;
                     rebuild = true;
                     continue;
@@ -579,8 +584,8 @@ impl Session {
         // Documented test hook: die with half a response streamed and nothing
         // committed, which is where a crash in the stream lands.
         let crash_mid_stream = !summary && crash_armed("mid_stream");
-        let mut on_delta = move |delta: crate::stream::Delta| {
-            if let crate::stream::Delta::Text(text) = &delta {
+        let mut on_delta = move |delta: crate::provider::stream::Delta| {
+            if let crate::provider::stream::Delta::Text(text) = &delta {
                 if crash_mid_stream {
                     crash_now("mid_stream");
                 }
@@ -593,7 +598,9 @@ impl Session {
         };
         let future = client.stream_with(request, &mut on_delta);
         tokio::pin!(future);
-        let mut outcome: Option<Result<crate::stream::Assembler, provider::ProviderError>> = None;
+        let mut outcome: Option<
+            Result<crate::provider::stream::Assembler, provider::ProviderError>,
+        > = None;
         let mut interrupt: Option<StreamEnd> = None;
         while outcome.is_none() && interrupt.is_none() {
             tokio::select! {
@@ -632,10 +639,10 @@ impl Session {
         loop {
             tokio::select! {
                 _ = &mut deadline => return Ok(Waited::Timeout),
-                _ = crate::signals::interrupted() => {
+                _ = crate::sys::signals::interrupted() => {
                     // One interrupt ends one turn: clear the level so the next
                     // wait is not ended by the same Ctrl-C.
-                    crate::signals::take();
+                    crate::sys::signals::take();
                     // The turn ends `stopped`, exactly like `stop`: the log
                     // says so and a one-shot run exits 0.
                     return Ok(Waited::End(Box::new(StreamEnd::Stopped(

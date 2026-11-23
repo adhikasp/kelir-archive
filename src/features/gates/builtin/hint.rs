@@ -11,8 +11,8 @@ use serde_json::{Value, json};
 
 use super::super::BuiltinGate;
 use super::{GateAnswer, GateCtx, GateDef, GateInput};
-use crate::gates::Event;
-use crate::sources::Places;
+use crate::features::gates::Event;
+use crate::features::sources::source::Places;
 
 pub const MAX_NAMES: usize = 3;
 /// The most characters of a description shown to the scorer and in the hint.
@@ -88,7 +88,7 @@ impl Hint {
         } else {
             let resolved = tokio::task::spawn_blocking(move || {
                 let mut provider = provider;
-                let outcome = crate::credentials::resolve(&mut provider);
+                let outcome = crate::provider::keys::resolve(&mut provider);
                 (provider, outcome)
             })
             .await
@@ -179,7 +179,7 @@ impl BuiltinGate for Hint {
             let usage = scorer.take_usage();
             let mut answer = GateAnswer::allow();
             if let Some(text) = text {
-                answer.context = Some(crate::gates::Context {
+                answer.context = Some(crate::features::gates::Context {
                     text,
                     kind: SOURCE_KIND.to_string(),
                 });
@@ -191,9 +191,9 @@ impl BuiltinGate for Hint {
 }
 
 /// The newest human prompt not written by a job or a gate, with its seq.
-fn newest_prompt(events: &[crate::event::LogEvent]) -> Option<(u64, String)> {
+fn newest_prompt(events: &[crate::log::event::LogEvent]) -> Option<(u64, String)> {
     events.iter().rev().find_map(|event| match &event.body {
-        crate::event::EventBody::User { text, from, .. } if from != "job" => Some((
+        crate::log::event::EventBody::User { text, from, .. } if from != "job" => Some((
             event.seq,
             text.resolve_text(std::path::Path::new("."))
                 .unwrap_or_default(),
@@ -222,20 +222,20 @@ pub trait Scorer: Send + Sync {
 
     /// The usage the last call reported, taken once. A scorer that
     /// reports none (a test double) returns `None`.
-    fn take_usage(&self) -> Option<crate::stream::Usage> {
+    fn take_usage(&self) -> Option<crate::provider::stream::Usage> {
         None
     }
 }
 
 /// The catalogue: the skills a session can see, as `name - description`.
-pub fn catalogue(places: &crate::sources::Places) -> Vec<Candidate> {
+pub fn catalogue(places: &crate::features::sources::source::Places) -> Vec<Candidate> {
     let mut seen = std::collections::BTreeSet::new();
     let mut out = Vec::new();
-    for found in crate::sources::discover(places) {
-        if found.kind != crate::sources::SourceKind::Skill {
+    for found in crate::features::sources::source::discover(places) {
+        if found.kind != crate::features::sources::source::SourceKind::Skill {
             continue;
         }
-        let Ok(skill) = crate::sources::parse_skill(&found.text) else {
+        let Ok(skill) = crate::features::sources::source::parse_skill(&found.text) else {
             continue;
         };
         let name = if skill.name.trim().is_empty() {
@@ -428,7 +428,7 @@ pub struct ProviderScorer {
     url: String,
     headers: Vec<(String, String)>,
     model: String,
-    usage: std::sync::Mutex<Option<crate::stream::Usage>>,
+    usage: std::sync::Mutex<Option<crate::provider::stream::Usage>>,
 }
 
 impl ProviderScorer {
@@ -489,7 +489,7 @@ impl Scorer for ProviderScorer {
             if let Some(usage) = value.get("usage").filter(|usage| usage.is_object())
                 && let Ok(mut slot) = self.usage.lock()
             {
-                *slot = Some(crate::stream::parse_usage(usage));
+                *slot = Some(crate::provider::stream::parse_usage(usage));
             }
             let content = value["choices"][0]["message"]["content"]
                 .as_str()
@@ -499,7 +499,7 @@ impl Scorer for ProviderScorer {
         })
     }
 
-    fn take_usage(&self) -> Option<crate::stream::Usage> {
+    fn take_usage(&self) -> Option<crate::provider::stream::Usage> {
         self.usage.lock().ok().and_then(|mut slot| slot.take())
     }
 }
@@ -703,7 +703,7 @@ mod tests {
             std::fs::create_dir_all(skills.join(name)).unwrap();
             std::fs::write(skills.join(name).join("SKILL.md"), text).unwrap();
         }
-        let places = crate::sources::Places {
+        let places = crate::features::sources::source::Places {
             memory_dir: None,
             cwd: dir.clone(),
             ..Default::default()

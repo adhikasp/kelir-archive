@@ -807,9 +807,12 @@ mod tests {
     #[test]
     fn admission_enforces_depth_per_agent_and_root_caps() {
         let mut registry = new_registry(Caps::default());
-        registry.admit(new("root", "c1")).unwrap();
-        registry.admit(new("c1", "c2")).unwrap();
-        registry.admit(new("c2", "c3")).unwrap();
+        let first = registry.admit(new("root", "c1")).unwrap();
+        assert_eq!(first.depth, 1);
+        let second = registry.admit(new("c1", "c2")).unwrap();
+        assert_eq!(second.depth, 2);
+        let third = registry.admit(new("c2", "c3")).unwrap();
+        assert_eq!(third.depth, 3);
         let refused = registry.admit(new("c3", "c4")).unwrap_err();
         assert_eq!(refused, Refusal::Depth { wanted: 4, cap: 3 });
         assert!(refused.message().contains("depth 4"));
@@ -938,6 +941,37 @@ mod tests {
         }
         assert_eq!(*admitted.lock().unwrap(), 7);
         assert_eq!(shared.with(|registry| registry.live_descendants()), 7);
+    }
+
+    /// Handoff and RootChannel hold the root token; their `Debug` must not.
+    #[test]
+    fn handoff_debug_output_has_no_root_token() {
+        const TOKEN: &str = "CANARY-ROOT-TOKEN";
+        let handoff = Handoff {
+            kind: KIND_CHILD.into(),
+            child_id: "chd_1".into(),
+            session: "ses_1".into(),
+            task: "t".into(),
+            model: None,
+            provider: None,
+            cwd: ".".into(),
+            parent: "ses_0".into(),
+            parent_pid: 1,
+            parent_start_ms: None,
+            depth: 1,
+            root: "ses_0".into(),
+            root_sock: "sock".into(),
+            root_token: TOKEN.into(),
+            cache_id: None,
+        };
+        let shown = format!(
+            "{handoff:?} {:?}",
+            RootChannel {
+                sock: "s".into(),
+                token: TOKEN.into(),
+            }
+        );
+        assert!(!shown.contains("CANARY"), "{shown}");
     }
 
     #[test]

@@ -77,7 +77,10 @@ pub fn scrubbed_env(extra: impl IntoIterator<Item = (String, String)>) -> BTreeM
         .filter(|(key, _)| allowed_env(&key.to_string_lossy()))
         .map(|(key, value)| {
             (
-                key.to_string_lossy().into_owned(),
+                // Windows env names are case-insensitive and a runner may set `Path`
+                // instead of `PATH`. Normalise to the allow-list spelling so callers
+                // (and tests) can find a variable by its documented name.
+                key.to_string_lossy().to_ascii_uppercase(),
                 value.to_string_lossy().into_owned(),
             )
         })
@@ -500,7 +503,8 @@ mod tests {
             "cmd /C \"ping -n 30 127.0.0.1 > NUL & echo alive > '{}'\"",
             flag.to_string_lossy()
         );
-        let spec = Spec {
+        #[allow(unused_mut)] // mutated only on Windows, where every child needs a Job
+        let mut spec = Spec {
             timeout: Some(Duration::from_millis(400)),
             ..Spec::new(
                 if cfg!(windows) { "cmd" } else { "sh" },
@@ -511,6 +515,12 @@ mod tests {
                 },
             )
         };
+        // On Windows every child must be in a named Job or `run` refuses to
+        // start it (an unowned tree could not be killed on timeout).
+        #[cfg(windows)]
+        {
+            spec.job_name = Some(format!("kelir-timeout-test-{}", std::process::id()));
+        }
         let started = Instant::now();
         let finished = run(spec).await.unwrap();
         assert!(finished.timed_out, "the child did not time out");

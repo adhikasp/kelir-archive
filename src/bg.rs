@@ -867,8 +867,11 @@ pub async fn shim_main(args: BgShimArgs) -> u8 {
         }
     };
 
-    // Start with an empty output file; both streams then open it in append mode so their writes
-    // interleave in order (see `out_for_err` below).
+    // Truncate the output file first, then open two independent append handles to it: the two
+    // streams must interleave in write order, and a shared fd offset loses writes on some Unixes
+    // (macOS diagnostics were overwritten when stderr reused stdout's offset). A plain
+    // `File::create` handle cannot be substituted: its offset is no longer at 0 when the parent
+    // spawns the child, which loses the first writes (proven by the e2e MCP exit-code tests).
     if let Err(error) = std::fs::File::create(&args.out) {
         fail(
             &dir,
@@ -888,9 +891,6 @@ pub async fn shim_main(args: BgShimArgs) -> u8 {
             return 1;
         }
     };
-    // Duplicate stdout by *path* in append mode, not just by fd: the two streams must interleave in
-    // the output file in the order they were written. A plain `try_clone` shares the offset on Linux
-    // but not on every Unix (macOS's diagnostics were lost when stderr rewrote stdout from offset 0).
     let out_for_err = match std::fs::OpenOptions::new().append(true).open(&args.out) {
         Ok(file) => file,
         Err(error) => {

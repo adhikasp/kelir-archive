@@ -1930,7 +1930,10 @@ mod tests {
     /// carry path separators.
     #[test]
     fn job_names_are_filesystem_and_kernel_safe() {
-        assert_eq!(job_name("ses_01ABCD", "11-2-1"), "kelir-bg-ses_01ABCD-11-2-1");
+        assert_eq!(
+            job_name("ses_01ABCD", "11-2-1"),
+            "kelir-bg-ses_01ABCD-11-2-1"
+        );
         assert_eq!(job_name("s/x", "a.b"), "kelir-bg-s_x-a_b");
         let name = job_name("s/x", "a.b");
         assert!(!name.contains('\\'));

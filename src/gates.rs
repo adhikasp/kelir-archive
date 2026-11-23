@@ -1853,9 +1853,7 @@ session_end = { command = "git push" }
             std::fs::write(scripts.join(name), "print()").unwrap();
         }
         let found = |metadata: &str| {
-            let text = format!(
-                "---\nname: verify\ndescription: d\n{metadata}\n---\nbody\n"
-            );
+            let text = format!("---\nname: verify\ndescription: d\n{metadata}\n---\nbody\n");
             vec![crate::sources::Found {
                 kind: crate::sources::SourceKind::Skill,
                 name: "verify".into(),
@@ -1869,12 +1867,20 @@ session_end = { command = "git push" }
         let defs = from_skills(&found("metadata: {kelir-gate: turn_end}"), &mut notes);
         assert_eq!(defs.len(), 1, "{notes:?}");
         assert_eq!(defs[0].name, "verify.turn_end");
-        assert!(defs[0].command.contains("turn_end.py"), "{:?}", defs[0].command);
+        assert!(
+            defs[0].command.contains("turn_end.py"),
+            "{:?}",
+            defs[0].command
+        );
         notes.clear();
 
         let defs = from_skills(&found("metadata:\n  kelir-gate: turn_end"), &mut notes);
         assert_eq!(defs.len(), 1, "{notes:?}");
-        assert!(defs[0].command.starts_with("python3 "), "{:?}", defs[0].command);
+        assert!(
+            defs[0].command.starts_with("python3 "),
+            "{:?}",
+            defs[0].command
+        );
         notes.clear();
 
         // Two script files and no name: a note, not a guess. A traversal out
@@ -1883,8 +1889,14 @@ session_end = { command = "git push" }
         from_skills(&found("metadata: {kelir-gate: after_tool}"), &mut notes);
         assert!(notes[0].contains("name one"), "{notes:?}");
         notes.clear();
-        from_skills(&found("metadata: {kelir-gate: \"turn_end=../../etc/x\"}"), &mut notes);
-        assert!(notes.iter().any(|n| n.contains("inside the skill")), "{notes:?}");
+        from_skills(
+            &found("metadata: {kelir-gate: \"turn_end=../../etc/x\"}"),
+            &mut notes,
+        );
+        assert!(
+            notes.iter().any(|n| n.contains("inside the skill")),
+            "{notes:?}"
+        );
         notes.clear();
         assert!(from_skills(&found("metadata: {kelir-gate: sometimes}"), &mut notes).is_empty());
     }

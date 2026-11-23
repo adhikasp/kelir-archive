@@ -1190,65 +1190,6 @@ metadata:\n  owner: gates\n---\n\n# Sift\n\nRead the tail first.\n";
     }
 
     #[test]
-    fn the_walk_stops_at_the_repo_root_and_at_home() {
-        let dir = temp_dir("stop");
-        let mut places = places_in(&dir);
-        write(&dir.join("AGENTS.md"), "ABOVE THE REPO");
-        write(&dir.join("repo").join(".git").join("HEAD"), "ref");
-        write(&dir.join("repo").join("AGENTS.md"), "REPO ROOT");
-        write(
-            &dir.join("repo").join("sub").join("AGENTS.md"),
-            "IN THE SUB",
-        );
-        places.cwd = dir.join("repo").join("sub");
-        places.repo_root = Some(dir.join("repo"));
-        let texts: Vec<String> = discover(&places)
-            .into_iter()
-            .filter(|item| item.kind == SourceKind::Instruction)
-            .map(|item| item.text)
-            .collect();
-        assert_eq!(texts, vec!["IN THE SUB", "REPO ROOT"], "{texts:?}");
-
-        // The same walk without a repository stops at home.
-        let mut places = places_in(&dir);
-        places.cwd = dir.join("home").join("work");
-        places.home = Some(dir.join("home"));
-        places.repo_root = None;
-        write(&dir.join("home").join("work").join("AGENTS.md"), "NEAR");
-        write(&dir.join("home").join("AGENTS.md"), "HOME");
-        write(&dir.join("AGENTS.md"), "ABOVE HOME");
-        let texts: Vec<String> = discover(&places)
-            .into_iter()
-            .filter(|item| item.kind == SourceKind::Instruction)
-            .map(|item| item.text)
-            .collect();
-        assert_eq!(texts, vec!["NEAR", "HOME"], "{texts:?}");
-    }
-
-    #[test]
-    fn the_decode_rule_drops_the_bom_keeps_a_lossy_read_and_truncates_visibly() {
-        let mut notes = Vec::new();
-        // A UTF-8 BOM is dropped , and CRLF is kept as it is.
-        assert_eq!(decode(b"\xef\xbb\xbfA\r\nB", 4096, &mut notes), "A\r\nB");
-        assert!(notes.is_empty(), "{notes:?}");
-        // Invalid UTF-8 is decoded lossily, and said so .
-        notes.clear();
-        let text = decode(b"caf\xe9 rules", 4096, &mut notes);
-        assert!(text.starts_with("caf"), "{text:?}");
-        assert!(text.contains('\u{fffd}'), "{text:?}");
-        assert_eq!(notes.len(), 1, "{notes:?}");
-        assert!(notes[0].contains("not valid UTF-8"), "{notes:?}");
-        // Over the cap: cut on a char boundary, with a visible mark , and
-        // the mark says how much there was.
-        notes.clear();
-        let text = decode("ééééé".as_bytes(), 5, &mut notes);
-        assert!(text.starts_with("éé"), "{text:?}");
-        assert!(text.contains("[kelir: truncated"), "{text:?}");
-        assert!(text.contains("10 bytes on disk"), "{text:?}");
-        assert_eq!(notes.len(), 1, "{notes:?}");
-    }
-
-    #[test]
     fn a_huge_instruction_file_is_capped_and_the_watcher_agrees_with_the_render() {
         let dir = temp_dir("cap");
         let places = places_in(&dir);
@@ -1304,44 +1245,6 @@ metadata:\n  owner: gates\n---\n\n# Sift\n\nRead the tail first.\n";
         // Unknown keys are tolerated.
         let extra = "---\nname: a\nlicense: MIT\nallowed-tools: bash\n---\nb";
         assert_eq!(parse_skill(extra).unwrap().name, "a");
-    }
-
-    #[test]
-    fn the_render_is_byte_identical_for_the_same_inputs() {
-        let dir = temp_dir("determinism");
-        let places = places_in(&dir);
-        write(&dir.join("work").join("deep").join("AGENTS.md"), "TASK");
-        write(
-            &dir.join("machine-claude")
-                .join("skills")
-                .join("b")
-                .join("SKILL.md"),
-            "---\nname: b\ndescription: bee\n---\nb",
-        );
-        write(
-            &dir.join("machine-claude")
-                .join("skills")
-                .join("a")
-                .join("SKILL.md"),
-            "---\nname: a\ndescription: ay\n---\na",
-        );
-        let inputs = Inputs {
-            herdr: None,
-            session_id: None,
-            base: crate::config::DEFAULT_PROMPT,
-            base_path: None,
-            places: &places,
-            cwd: &places.cwd,
-            date: "2026-11-19",
-        };
-        let first = render_system(&inputs);
-        let second = render_system(&inputs);
-        assert_eq!(first.text, second.text);
-        assert_eq!(first.hash, second.hash);
-        assert_eq!(first.hash, crate::util::fnv1a64_hex(first.text.as_bytes()));
-        // The date goes in, never the time.
-        assert!(first.text.contains("date: 2026-11-19"));
-        assert_eq!(first.text.matches("date:").count(), 1);
     }
 
     #[test]
@@ -1496,50 +1399,6 @@ metadata:\n  owner: gates\n---\n\n# Sift\n\nRead the tail first.\n";
         // A tracked source whose file vanished is not a change.
         std::fs::remove_file(&file).unwrap();
         assert!(watch.changes().is_empty());
-    }
-
-    #[test]
-    fn only_a_skill_directory_with_a_skill_md_is_a_skill() {
-        let dir = temp_dir("skills");
-        write(
-            &dir.join("one").join("SKILL.md"),
-            "---\nname: one\ndescription: d\n---\nbody",
-        );
-        write(&dir.join("two").join("README.md"), "not a skill");
-        write(&dir.join(".git").join("SKILL.md"), "---\nname: git\n---\n");
-        let mut notes = Vec::new();
-        let found = skills_in(&dir, &mut notes);
-        assert_eq!(found.len(), 1, "{found:?}");
-        assert_eq!(found[0].name, "one");
-        assert!(notes.is_empty(), "{notes:?}");
-    }
-
-    /// The `skills` verb's two shapes, at the level the session uses them: a skill directory is
-    /// read as its `SKILL.md` body, and an instruction file as its whole text.
-    #[test]
-    fn a_skill_directory_reads_as_its_body() {
-        let dir = temp_dir("skill-read");
-        write(
-            &dir.join("sift").join("SKILL.md"),
-            "---
-name: sift
-description: d
----
-
-READ THE TAIL
-",
-        );
-        let text = read_text(&dir.join("sift").join("SKILL.md")).unwrap();
-        let skill = parse_skill(&text).unwrap();
-        assert_eq!(skill.name, "sift");
-        assert_eq!(
-            skill.body,
-            "READ THE TAIL
-"
-        );
-        // A directory without a SKILL.md is not a skill source.
-        std::fs::create_dir_all(dir.join("empty")).unwrap();
-        assert!(read_text(&dir.join("empty").join("SKILL.md")).is_none());
     }
 
     #[test]

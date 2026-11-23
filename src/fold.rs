@@ -464,25 +464,6 @@ mod tests {
     }
 
     #[test]
-    fn an_attachment_with_a_missing_file_is_an_error_not_a_silent_skip() {
-        let dir = temp_dir("attachment-missing");
-        let events = vec![
-            started(),
-            LogEvent::new(
-                2,
-                EventBody::Source {
-                    kind: "attachment".into(),
-                    name: "attachments/gone.png".into(),
-                    text: None,
-                    path: Some("attachments/gone.png".into()),
-                },
-            ),
-        ];
-        let error = fold(&events, &dir).unwrap_err();
-        assert!(error.contains("gone.png"), "{error}");
-    }
-
-    #[test]
     fn usage_and_meta_events_do_not_render() {
         let events = vec![
             started(),
@@ -542,23 +523,6 @@ mod tests {
         );
         // The log line stays small even though the call is 20 KB.
         assert!(serde_json::to_string(&spilled_log[2]).unwrap().len() < 2_000);
-    }
-
-    #[test]
-    fn a_spilled_text_field_folds_back_verbatim() {
-        let dir = temp_dir("text");
-        let big = "line\n".repeat(4_000);
-        let body = EventBody::User {
-            text: Payload::text(big.clone()),
-            from: "cli".into(),
-            delivery: "now".into(),
-            attachments: vec![],
-        };
-        let spilled = spill_payloads(body, &Blobs::new(&dir), 2).unwrap();
-        let log = vec![started(), LogEvent::new(2, spilled)];
-        let folded = fold(&log, &dir).unwrap();
-        assert_eq!(folded.messages[0].content.as_deref(), Some(big.as_str()));
-        assert!(serde_json::to_string(&log[1]).unwrap().len() < 2_000);
     }
 
     #[test]

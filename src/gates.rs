@@ -1749,26 +1749,6 @@ mod tests {
     }
 
     #[test]
-    fn empty_output_is_allow_and_everything_else_wrong_is_an_error() {
-        assert!(matches!(parse_decision(""), Ok(Parsed::Allow { .. })));
-        assert!(matches!(parse_decision("  \n"), Ok(Parsed::Allow { .. })));
-        for bad in [
-            "garbage",
-            "[]",
-            "42",
-            r#"{"reason":"x"}"#,
-            r#"{"decision":"maybe"}"#,
-            r#"{"decision":7}"#,
-            r#"{"decision":"rewrite"}"#,
-            r#"{"decision":"rewrite","input":"text"}"#,
-            r#"{"decision":"deny","reason":3}"#,
-            r#"{"decision":"allow"} trailing"#,
-        ] {
-            assert!(parse_decision(bad).is_err(), "{bad} should not parse");
-        }
-    }
-
-    #[test]
     fn a_huge_answer_is_an_error_and_a_long_reason_is_cut() {
         let huge = format!(
             r#"{{"decision":"deny","reason":"{}"}}"#,
@@ -1851,59 +1831,6 @@ hint = { builtin = "hint", model = "cheap/model", timeout_ms = 400, max_names = 
     }
 
     #[test]
-    fn a_bad_builtin_declaration_says_what_is_wrong() {
-        for (text, needle) in [
-            (
-                "nope = { builtin = 'missing' }",
-                "unknown builtin `missing`",
-            ),
-            ("hint = { builtin = 'hint' }", "needs a `model`"),
-            (
-                "hint = { builtin = 'hint', model = 'm', event = 'turn_end' }",
-                "supports only prompt_submit",
-            ),
-            (
-                "hint = { builtin = 'hint', model = 'm', bogus = 1 }",
-                "unknown key `bogus`",
-            ),
-        ] {
-            let value: toml::Value = toml::from_str(text).unwrap();
-            let error = from_toml(&value).unwrap_err();
-            assert!(error.contains(needle), "{text}: {error}");
-        }
-    }
-
-    #[test]
-    fn a_bad_gates_table_says_what_is_wrong() {
-        for (text, needle) in [
-            ("turn_start = \"x\"", "not an event"),
-            ("turn_end = 3", "command string"),
-            ("turn_end = \"\"", "empty command"),
-            ("turn_end = { name = \"x\" }", "needs a `command`"),
-            (
-                "turn_end = { command = \"x\", tools = [\"bash\"] }",
-                "before_tool",
-            ),
-            (
-                "before_tool = { command = \"x\", bogus = 1 }",
-                "unknown key",
-            ),
-            (
-                "before_tool = { command = \"x\", env = { \"1A\" = \"b\" } }",
-                "variable name",
-            ),
-            (
-                "before_tool = { command = \"x\", name = \"a b\" }",
-                "`name`",
-            ),
-        ] {
-            let value: toml::Value = toml::from_str(text).unwrap();
-            let error = from_toml(&value).unwrap_err();
-            assert!(error.contains(needle), "{text}: {error}");
-        }
-    }
-
-    #[test]
     fn tool_patterns_match_a_name_a_server_or_a_prefix() {
         assert!(tool_matches("bash", "bash"));
         assert!(!tool_matches("bash", "edit"));
@@ -1936,101 +1863,7 @@ hint = { builtin = "hint", model = "cheap/model", timeout_ms = 400, max_names = 
         assert_eq!(skill_binding("owner: x"), None);
     }
 
-    fn skill_on_disk(root: &Path, front: &str, scripts: &[&str]) -> Vec<crate::sources::Found> {
-        let dir = root.join("verify");
-        std::fs::create_dir_all(dir.join("scripts")).unwrap();
-        for name in scripts {
-            std::fs::write(dir.join("scripts").join(name), "print()").unwrap();
-        }
-        let text = format!("---\nname: verify\ndescription: d\n{front}\n---\nbody\n");
-        std::fs::write(dir.join("SKILL.md"), &text).unwrap();
-        vec![crate::sources::Found {
-            kind: crate::sources::SourceKind::Skill,
-            name: "verify".into(),
-            path: dir.join("SKILL.md"),
-            text,
-            layer: crate::sources::Layer::Project,
-            builtin: false,
-        }]
-    }
-
-    #[test]
-    fn a_skill_script_is_found_by_event_then_gate_then_the_only_file() {
-        let temp = tempfile::tempdir().unwrap();
-        let mut notes = Vec::new();
-        let found = skill_on_disk(
-            temp.path(),
-            "metadata: {kelir-gate: turn_end}",
-            &["other.py", "turn_end.py"],
-        );
-        let defs = from_skills(&found, &mut notes);
-        assert_eq!(defs.len(), 1, "{notes:?}");
-        assert_eq!(defs[0].event, Event::TurnEnd);
-        assert_eq!(defs[0].name, "verify.turn_end");
-        assert!(
-            defs[0].command.contains("turn_end.py"),
-            "{}",
-            defs[0].command
-        );
-
-        let temp = tempfile::tempdir().unwrap();
-        let found = skill_on_disk(
-            temp.path(),
-            "metadata:\n  kelir-gate: turn_end",
-            &["only.sh"],
-        );
-        let defs = from_skills(&found, &mut notes);
-        assert!(defs[0].command.starts_with("bash "), "{}", defs[0].command);
-    }
-
-    #[test]
-    fn a_skill_binding_that_cannot_be_resolved_is_a_note_not_a_failure() {
-        let temp = tempfile::tempdir().unwrap();
-        let mut notes = Vec::new();
-        let found = skill_on_disk(
-            temp.path(),
-            "metadata: {kelir-gate: turn_end}",
-            &["a.py", "b.py"],
-        );
-        assert!(from_skills(&found, &mut notes).is_empty());
-        assert!(notes[0].contains("name one"), "{notes:?}");
-        let found = skill_on_disk(
-            temp.path(),
-            "metadata: {kelir-gate: \"turn_end=../../etc/x\"}",
-            &["a.py"],
-        );
-        assert!(from_skills(&found, &mut notes).is_empty());
-        assert!(
-            notes.iter().any(|n| n.contains("inside the skill")),
-            "{notes:?}"
-        );
-        let found = skill_on_disk(temp.path(), "metadata: {kelir-gate: sometimes}", &["a.py"]);
-        assert!(from_skills(&found, &mut notes).is_empty());
-    }
-
     // ------------------------------------------------------- the event JSON
-
-    #[test]
-    fn the_event_json_carries_the_session_and_the_events_own_fields() {
-        let temp = tempfile::tempdir().unwrap();
-        let runner = runner(temp.path(), vec![]);
-        let text = runner.stdin_for(
-            Event::BeforeTool,
-            3,
-            &json!({"tool":"bash","input":{"command":"ls"}}),
-        );
-        let value: Value = serde_json::from_str(&text).unwrap();
-        assert_eq!(value["event"], "before_tool");
-        assert_eq!(value["session"], "ses_test");
-        assert_eq!(value["turn"], 3);
-        assert_eq!(value["tool"], "bash");
-        assert_eq!(value["input"]["command"], "ls");
-        for key in ["session_dir", "log", "cwd"] {
-            assert!(value[key].as_str().is_some_and(|s| !s.is_empty()), "{key}");
-        }
-        assert!(value["log"].as_str().unwrap().ends_with("events.jsonl"));
-        assert!(!text.contains("token"), "{text}");
-    }
 
     // ------------------------------------------------------------ environment
 

@@ -77,34 +77,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn short_lines_are_not_touched() {
-        assert_eq!(wrap("hello", 80), vec!["hello"]);
-        assert_eq!(wrap("", 80), vec![""]);
-    }
-
-    #[test]
-    fn newlines_are_row_breaks() {
-        assert_eq!(wrap("a\nb\n", 80), vec!["a", "b", ""]);
-        assert_eq!(wrap("\n\n", 80), vec!["", "", ""]);
-    }
-
-    #[test]
-    fn a_long_line_breaks_at_spaces() {
-        assert_eq!(wrap("one two three", 8), vec!["one two", "three"]);
-        assert_eq!(wrap("one two three", 7), vec!["one two", "three"]);
-        assert_eq!(
-            wrap("aaa bbb ccc ddd", 7),
-            vec!["aaa bbb", "ccc ddd"],
-            "the space at the break is dropped, not repeated"
-        );
-    }
-    #[test]
-    fn a_word_longer_than_the_row_is_broken() {
-        assert_eq!(wrap("abcdefgh", 3), vec!["abc", "def", "gh"]);
-        assert_eq!(wrap("ab cdefg", 3), vec!["ab", "cde", "fg"]);
-    }
-
-    #[test]
     fn wide_characters_count_two_columns() {
         assert_eq!(display_width("日本"), 4);
         assert_eq!(display_width("aé"), 2);

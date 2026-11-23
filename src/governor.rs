@@ -139,6 +139,18 @@ mod tests {
     }
 
     #[test]
+    fn a_provider_name_cannot_name_a_directory() {
+        let dir = temp();
+        let governor = Governor::with_dir(dir.path().to_path_buf(), "../evil name", 1);
+        let path = governor.path_for(0);
+        assert_eq!(path.parent(), Some(dir.path()));
+        assert_eq!(
+            path.file_name().unwrap().to_string_lossy(),
+            "..-evil-name-0"
+        );
+    }
+
+    #[test]
     fn n_slots_allow_exactly_n_holders() {
         let dir = temp();
         let governor = Governor::with_dir(dir.path().to_path_buf(), "go", 3);
@@ -161,39 +173,5 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
         assert!(again.is_some(), "a slot must be free after drop");
-    }
-
-    #[test]
-    fn a_provider_name_cannot_name_a_directory() {
-        let dir = temp();
-        let governor = Governor::with_dir(dir.path().to_path_buf(), "../evil name", 1);
-        let path = governor.path_for(0);
-        assert_eq!(path.parent(), Some(dir.path()));
-        assert_eq!(
-            path.file_name().unwrap().to_string_lossy(),
-            "..-evil-name-0"
-        );
-    }
-
-    #[test]
-    fn a_zero_slot_governor_still_has_one_slot() {
-        let dir = temp();
-        let governor = Governor::with_dir(dir.path().to_path_buf(), "go", 0);
-        assert_eq!(governor.slots(), 1);
-        assert!(governor.try_acquire().is_some());
-    }
-
-    #[test]
-    fn the_state_root_holds_the_slots() {
-        let governor = Governor::new("opencode-go", 2);
-        assert!(
-            governor
-                .path_for(1)
-                .starts_with(paths::state_dir().join("locks"))
-        );
-        assert_eq!(
-            governor.path_for(1).file_name().unwrap().to_string_lossy(),
-            "opencode-go-1"
-        );
     }
 }

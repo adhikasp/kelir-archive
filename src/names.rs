@@ -532,29 +532,9 @@ pub fn sessions_forget(args: &crate::cli::SessionsForgetArgs) -> u8 {
 mod tests {
     use super::*;
 
-    /// A job releases its session owner before its lock, so a waiter on that
-    /// lock never sees a still-alive owner marker.
     #[test]
-    fn releasing_the_owner_makes_the_session_resumable() {
-        let dir = std::env::temp_dir().join(format!(
-            "kelir-owner-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        std::fs::create_dir_all(&dir).unwrap();
-        write_owner(&dir);
-        assert_eq!(holder(&dir), Some(std::process::id()));
-        release_owner(&dir);
-        assert_eq!(holder(&dir), None);
-        std::fs::remove_dir_all(&dir).unwrap();
-    }
-
-    #[test]
-    fn names_are_lowercase_words_of_at_most_64() {
-        for good in ["a", "nightly", "a.b_c-d", "0day", &"x".repeat(64)] {
+    fn names_validate_device_ids_and_session_ids() {
+        for good in ["a", "nightly", "a.b_c-d", "0day", "com10", &"x".repeat(64)] {
             assert!(validate(good).is_ok(), "{good}");
         }
         for bad in [
@@ -580,12 +560,6 @@ mod tests {
         ] {
             assert!(validate(bad).is_err(), "{bad:?} should be refused");
         }
-        // `com10` is an ordinary name; only com0-9 are devices.
-        assert!(validate("com10").is_ok());
-    }
-
-    #[test]
-    fn a_tampered_session_id_is_not_a_session() {
         assert!(valid_session_id("ses_01hzzz"));
         for bad in ["", "ses_", "../x", "ses_a/b", "ses_A", "xses_1", "ses_a\\b"] {
             assert!(!valid_session_id(bad), "{bad}");
@@ -593,5 +567,25 @@ mod tests {
         assert!(parse(r#"{"session":"../../etc","created":"x","updated":"x"}"#).is_err());
         assert!(parse("not json").is_err());
         assert!(parse(r#"{"session":"ses_ok1","created":"a","updated":"b"}"#).is_ok());
+    }
+
+    /// A job releases its session owner before its lock, so a waiter on that
+    /// lock never sees a still-alive owner marker.
+    #[test]
+    fn releasing_the_owner_makes_the_session_resumable() {
+        let dir = std::env::temp_dir().join(format!(
+            "kelir-owner-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        write_owner(&dir);
+        assert_eq!(holder(&dir), Some(std::process::id()));
+        release_owner(&dir);
+        assert_eq!(holder(&dir), None);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

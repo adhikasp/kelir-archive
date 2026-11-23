@@ -800,37 +800,26 @@ mod tests {
         }
     }
 
-    fn registry(caps: Caps) -> Registry {
+    fn new_registry(caps: Caps) -> Registry {
         Registry::new("root", caps)
     }
 
     #[test]
-    fn the_root_is_depth_zero_and_a_child_is_one_deeper() {
-        let mut registry = registry(Caps::default());
+    fn admission_enforces_depth_per_agent_and_root_caps() {
+        let mut registry = new_registry(Caps::default());
         let first = registry.admit(new("root", "c1")).unwrap();
         assert_eq!(first.depth, 1);
         let second = registry.admit(new("c1", "c2")).unwrap();
         assert_eq!(second.depth, 2);
         let third = registry.admit(new("c2", "c3")).unwrap();
         assert_eq!(third.depth, 3);
-    }
-
-    #[test]
-    fn depth_four_is_refused_with_the_cap_in_the_message() {
-        let mut registry = registry(Caps::default());
-        registry.admit(new("root", "c1")).unwrap();
-        registry.admit(new("c1", "c2")).unwrap();
-        registry.admit(new("c2", "c3")).unwrap();
         let refused = registry.admit(new("c3", "c4")).unwrap_err();
         assert_eq!(refused, Refusal::Depth { wanted: 4, cap: 3 });
         assert!(refused.message().contains("depth 4"));
         assert!(refused.message().contains("[children] max_depth"));
         assert_eq!(registry.live_descendants(), 3, "a refusal takes no slot");
-    }
 
-    #[test]
-    fn the_eleventh_live_child_of_one_agent_is_refused() {
-        let mut registry = registry(Caps::default());
+        let mut registry = new_registry(Caps::default());
         for index in 0..10 {
             registry.admit(new("root", &format!("c{index}"))).unwrap();
         }
@@ -839,11 +828,8 @@ mod tests {
         assert!(refused.message().contains("10 live children"));
         // Another agent has its own ten.
         registry.admit(new("c0", "d0")).unwrap();
-    }
 
-    #[test]
-    fn the_seventeenth_live_descendant_of_a_root_is_refused() {
-        let mut registry = registry(Caps::default());
+        let mut registry = new_registry(Caps::default());
         for index in 0..10 {
             registry.admit(new("root", &format!("c{index}"))).unwrap();
         }
@@ -857,12 +843,13 @@ mod tests {
     }
 
     #[test]
-    fn a_settled_child_frees_its_slot() {
-        let mut registry = registry(Caps {
+    fn settling_and_reaping_free_slots_at_the_right_time() {
+        let caps = Caps {
             depth: 3,
             per_agent: 1,
             live: 16,
-        });
+        };
+        let mut registry = new_registry(caps);
         let first = registry.admit(new("root", "c1")).unwrap();
         assert!(registry.admit(new("root", "c2")).is_err());
         assert!(registry.settle(&first.child_id, "done").is_some());
@@ -871,11 +858,8 @@ mod tests {
             "a child settles once"
         );
         registry.admit(new("root", "c2")).unwrap();
-    }
 
-    #[test]
-    fn a_settled_agent_starts_nothing() {
-        let mut registry = registry(Caps::default());
+        let mut registry = new_registry(Caps::default());
         let first = registry.admit(new("root", "c1")).unwrap();
         registry.settle(&first.child_id, "done");
         assert_eq!(
@@ -886,15 +870,8 @@ mod tests {
             registry.admit(new("nobody", "c2")).unwrap_err(),
             Refusal::UnknownParent
         );
-    }
 
-    #[test]
-    fn a_crashed_child_is_reaped_by_liveness_and_frees_its_slot() {
-        let mut registry = registry(Caps {
-            depth: 3,
-            per_agent: 1,
-            live: 16,
-        });
+        let mut registry = new_registry(caps);
         let first = registry.admit(new("root", "c1")).unwrap();
         registry.up(&first.child_id, 4242, Some(1));
         assert!(registry.reap(&|_| true, Duration::ZERO).is_empty());
@@ -908,11 +885,24 @@ mod tests {
         assert_eq!(reaped.len(), 1);
         assert_eq!(reaped[0].outcome.as_deref(), Some("lost"));
         registry.admit(new("root", "c2")).unwrap();
+        // A child that crashed is reaped by liveness and frees its slot at once; a child whose
+        // starter has settled it keeps its grace period.
+        let mut registry = new_registry(caps);
+        let crashed = registry.admit(new("root", "c1")).unwrap();
+        registry.up(&crashed.child_id, 4242, Some(1));
+        assert!(
+            registry
+                .reap(&|entry| entry.pid == Some(4242), Duration::from_secs(60))
+                .is_empty(),
+            "a live process is never reaped"
+        );
+        assert_eq!(registry.reap(&|_| false, Duration::ZERO).len(), 1);
+        registry.admit(new("root", "c2")).unwrap();
     }
 
     #[test]
-    fn a_killed_child_is_reaped_at_once_but_a_finished_one_gets_its_grace() {
-        let mut registry = registry(Caps::default());
+    fn kill_marks_the_outcome_and_reaps_at_once() {
+        let mut registry = new_registry(Caps::default());
         let finished = registry.admit(new("root", "c1")).unwrap();
         let killed = registry.admit(new("root", "c2")).unwrap();
         registry.up(&finished.child_id, 1, None);
@@ -931,11 +921,7 @@ mod tests {
                 .as_deref(),
             Some("done")
         );
-    }
-
-    #[test]
-    fn a_kill_makes_the_outcome_killed() {
-        let mut registry = registry(Caps::default());
+        let mut registry = new_registry(Caps::default());
         let first = registry.admit(new("root", "c1")).unwrap();
         registry.mark_killed(&first.child_id).unwrap();
         let settled = registry.settle(&first.child_id, "error").unwrap();
@@ -943,27 +929,8 @@ mod tests {
     }
 
     #[test]
-    fn descendants_are_found_by_session_or_child_id_and_only_below_the_asker() {
-        let mut registry = registry(Caps::default());
-        let a = registry.admit(new("root", "a")).unwrap();
-        let b = registry.admit(new("a", "b")).unwrap();
-        registry.admit(new("root", "z")).unwrap();
-        assert!(registry.is_descendant("root", "b"));
-        assert!(registry.is_descendant("a", "b"));
-        assert!(registry.is_descendant("a", &b.child_id));
-        assert!(!registry.is_descendant("a", "z"), "z is a's cousin");
-        assert!(
-            !registry.is_descendant("b", "a"),
-            "up the tree is not below"
-        );
-        assert_eq!(registry.descendants_of("a").len(), 1);
-        assert_eq!(registry.descendants_of("root").len(), 3);
-        let _ = a;
-    }
-
-    #[test]
     fn concurrent_admissions_never_pass_the_cap() {
-        let shared = Shared::new(registry(Caps {
+        let shared = Shared::new(new_registry(Caps {
             depth: 3,
             per_agent: 7,
             live: 16,
@@ -987,6 +954,37 @@ mod tests {
         }
         assert_eq!(*admitted.lock().unwrap(), 7);
         assert_eq!(shared.with(|registry| registry.live_descendants()), 7);
+    }
+
+    /// Handoff and RootChannel hold the root token; their `Debug` must not.
+    #[test]
+    fn handoff_debug_output_has_no_root_token() {
+        const TOKEN: &str = "CANARY-ROOT-TOKEN";
+        let handoff = Handoff {
+            kind: KIND_CHILD.into(),
+            child_id: "chd_1".into(),
+            session: "ses_1".into(),
+            task: "t".into(),
+            model: None,
+            provider: None,
+            cwd: ".".into(),
+            parent: "ses_0".into(),
+            parent_pid: 1,
+            parent_start_ms: None,
+            depth: 1,
+            root: "ses_0".into(),
+            root_sock: "sock".into(),
+            root_token: TOKEN.into(),
+            cache_id: None,
+        };
+        let shown = format!(
+            "{handoff:?} {:?}",
+            RootChannel {
+                sock: "s".into(),
+                token: TOKEN.into(),
+            }
+        );
+        assert!(!shown.contains("CANARY"), "{shown}");
     }
 
     #[test]
@@ -1198,36 +1196,7 @@ mod tests {
     }
 
     #[test]
-    fn the_handoff_debug_output_has_no_secret() {
-        let handoff = Handoff {
-            kind: KIND_CHILD.into(),
-            child_id: "chd_1".into(),
-            session: "ses_1".into(),
-            task: "t".into(),
-            model: None,
-            provider: None,
-            cwd: ".".into(),
-            parent: "ses_0".into(),
-            parent_pid: 1,
-            parent_start_ms: None,
-            depth: 1,
-            root: "ses_0".into(),
-            root_sock: "sock".into(),
-            root_token: "CANARY-ROOT-TOKEN".into(),
-            cache_id: None,
-        };
-        let shown = format!(
-            "{handoff:?} {:?}",
-            RootChannel {
-                sock: "s".into(),
-                token: "CANARY-ROOT-TOKEN".into(),
-            }
-        );
-        assert!(!shown.contains("CANARY"), "{shown}");
-    }
-
-    #[test]
-    fn this_process_is_alive_and_a_wrong_start_time_is_not_it() {
+    fn a_live_process_is_not_its_recycled_pid() {
         let me = std::process::id();
         let started = start_ms(me);
         assert!(process_alive(me, started));
@@ -1287,13 +1256,26 @@ mod tests {
         assert_eq!(tally.last.as_ref().map(|last| last.prompt), Some(1000));
     }
 
-    /// A child's pid is told once; a second `up` cannot re-point it.
     #[test]
-    fn up_is_once_only() {
-        let mut registry = registry(Caps::default());
-        let id = registry.admit(new("root", "ses_a")).unwrap().child_id;
-        assert!(registry.up(&id, 100, Some(1)));
-        assert!(!registry.up(&id, 200, Some(2)));
-        assert_eq!(registry.get(&id).unwrap().pid, Some(100));
+    fn descendants_are_found_by_session_or_child_id_and_only_below_the_asker() {
+        let mut registry = new_registry(Caps::default());
+        let a = registry.admit(new("root", "a")).unwrap();
+        let b = registry.admit(new("a", "b")).unwrap();
+        registry.admit(new("root", "z")).unwrap();
+        assert!(registry.is_descendant("root", "b"));
+        assert!(registry.is_descendant("a", "b"));
+        assert!(registry.is_descendant("a", &b.child_id));
+        assert!(!registry.is_descendant("a", "z"), "z is a's cousin");
+        assert!(
+            !registry.is_descendant("b", "a"),
+            "up the tree is not below"
+        );
+        assert_eq!(registry.descendants_of("a").len(), 1);
+        assert_eq!(registry.descendants_of("root").len(), 3);
+
+        // A child's pid is told once; a second `up` cannot re-point it.
+        assert!(registry.up(&a.child_id, 100, Some(1)));
+        assert!(!registry.up(&a.child_id, 200, Some(2)));
+        assert_eq!(registry.get(&a.child_id).unwrap().pid, Some(100));
     }
 }

@@ -43,7 +43,7 @@ impl Session {
                         governor,
                         ..
                     },
-                out: Out { ui, json, tui, .. },
+                out: Out { ui, json, .. },
                 cfg,
                 ctx,
                 tally,
@@ -66,7 +66,6 @@ impl Session {
                 ctx,
                 tally,
                 json: *json,
-                tui: *tui,
             };
             features.before_step(&mut cx).await;
             let applied = self.apply(Boundary::BeforeStep).await?;
@@ -104,7 +103,7 @@ impl Session {
                             governor,
                             ..
                         },
-                    out: Out { ui, json, tui, .. },
+                    out: Out { ui, json, .. },
                     cfg,
                     ctx,
                     tally,
@@ -127,7 +126,6 @@ impl Session {
                     ctx,
                     tally,
                     json: *json,
-                    tui: *tui,
                 };
                 features.check_sources(&mut cx)?;
             }

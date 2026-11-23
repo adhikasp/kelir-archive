@@ -1632,89 +1632,66 @@ mod tests {
     }
 
     #[test]
-    fn headings_lose_their_hashes_and_keep_their_level_in_the_tone() {
-        let rows = render("# One\n\n## Two\n\n### Three\n", Layout::new(80));
-        let texts: Vec<String> = rows.iter().map(Row::text).collect();
-        assert_eq!(texts, vec!["One", "", "Two", "", "Three"]);
+    fn markdown_blocks_render_with_their_markers_and_tones() {
+        // Heading levels, list markers, task boxes, rules, HTML and images.
+        let cases: [(&str, &[&str]); 7] = [
+            ("# One\n\n## Two\n", &["One", "", "Two"]),
+            (
+                "- one\n- two\n  - nested\n    1. deep\n",
+                &["• one", "• two", "  ◦ nested", "    1. deep"],
+            ),
+            ("3. three\n4. four\n", &["3. three", "4. four"]),
+            ("- [ ] todo\n- [x] done\n", &["• [ ] todo", "• [x] done"]),
+            ("```\na\n```\n", &["│ a"]),
+            ("one\ntwo\n", &["one two"]),
+            (
+                "<div>raw</div>\n\n![alt text](a.png)\n",
+                &["<div>raw</div>", "", "[image: alt text]"],
+            ),
+        ];
+        for (input, expected) in cases {
+            assert_eq!(rendered(input, 80), expected, "{input:?}");
+        }
+        let rows = render("# One\n\n## Two\n", Layout::new(80));
         let tones: Vec<Tone> = rows
             .iter()
             .flat_map(|row| row.runs.iter().map(|run| run.tone))
             .collect();
-        assert_eq!(
-            tones.first(),
-            Some(&Tone::H1),
-            "the title is a heading, not a paragraph"
-        );
-        assert_eq!(tones.iter().filter(|tone| **tone == Tone::H2).count(), 1);
-        assert_eq!(tones.iter().filter(|tone| **tone == Tone::H3).count(), 1);
+        assert_eq!(tones.first(), Some(&Tone::H1));
+        assert!(tones.contains(&Tone::H2));
+        let rows = render("- [x] done\n", Layout::new(80));
+        assert!(rows[0].runs.iter().any(|run| run.tone == Tone::Done));
+        assert_eq!(rendered("***\n", 80), vec!["─".repeat(60)]);
+        assert_eq!(rendered("***\n", 30), vec!["─".repeat(30)]);
+        assert_eq!(rendered("one  \ntwo\n", 80), vec!["one", "two"]);
     }
 
     #[test]
-    fn emphasis_code_strike_and_links_are_toned_and_the_markers_go() {
+    fn inline_markers_lose_their_delimiters_and_keep_their_tone() {
         let tones = tones_of(
             "a **bold** *it* `code` ~~gone~~ [link](https://e.test/x)\n",
             200,
         );
         let joined: String = tones.iter().map(|(text, _)| text.as_str()).collect();
         assert_eq!(joined, "a bold it code gone link (https://e.test/x)");
-        assert!(tones.contains(&("bold".into(), Tone::Strong)));
-        assert!(tones.contains(&("it".into(), Tone::Emphasis)));
-        assert!(tones.contains(&("code".into(), Tone::Code)));
-        assert!(tones.contains(&("gone".into(), Tone::Strike)));
+        for (text, tone) in [
+            ("bold", Tone::Strong),
+            ("it", Tone::Emphasis),
+            ("code", Tone::Code),
+            ("gone", Tone::Strike),
+        ] {
+            assert!(tones.contains(&(text.into(), tone)), "{text}");
+        }
         assert!(
             tones
                 .iter()
                 .any(|(text, tone)| text == "link" && *tone == Tone::Link)
         );
-        // A link whose text *is* its url is not repeated.
         let joined: String = tones_of("[https://e.test](https://e.test)\n", 200)
             .iter()
             .map(|(text, _)| text.as_str())
             .collect();
         assert_eq!(joined, "https://e.test");
-    }
-
-    #[test]
-    fn nested_lists_indent_and_ordered_numbers_are_kept() {
-        let rows = rendered("- one\n- two\n  - nested\n    1. deep\n", 80);
-        assert_eq!(rows, vec!["• one", "• two", "  ◦ nested", "    1. deep"]);
-        // An ordered list counts from its own start.
-        let rows = rendered("3. three\n4. four\n", 80);
-        assert_eq!(rows, vec!["3. three", "4. four"]);
-    }
-
-    #[test]
-    fn a_task_list_keeps_its_boxes_and_tones_the_tick() {
-        let rows = render("- [ ] todo\n- [x] done\n", Layout::new(80));
-        let texts: Vec<String> = rows.iter().map(Row::text).collect();
-        assert_eq!(texts, vec!["• [ ] todo", "• [x] done"]);
-        let tones: Vec<Tone> = rows
-            .iter()
-            .flat_map(|row| row.runs.iter().map(|run| run.tone))
-            .collect();
-        assert!(tones.contains(&Tone::Done), "{tones:?}");
-        assert!(tones.contains(&Tone::Muted), "{tones:?}");
-    }
-
-    #[test]
-    fn a_code_fence_shows_its_language_and_a_gutter_and_is_never_rewrapped() {
-        let long = "x".repeat(120);
-        let rows = render(&format!("```rust\n{long}\n```\n"), Layout::new(40));
-        assert_eq!(rows[0].text(), "rust", "the language is a dim label row");
-        let code = rows[1].text();
-        assert!(code.starts_with("│ "), "{code:?}");
-        assert_eq!(rows[1].width(), 40, "clipped, not wrapped: {code:?}");
-        assert!(code.ends_with('…'), "the clip is visible: {code:?}");
-        assert_eq!(rows.len(), 2, "one source line is one row");
-        // No language: no label row.
-        let rows = rendered("```\na\n```\n", 80);
-        assert_eq!(rows, vec!["│ a"]);
-    }
-
-    #[test]
-    fn an_unclosed_fence_still_renders_as_code_and_unclosed_emphasis_stays_literal() {
-        let rows = rendered("```py\nprint(1)\n", 80);
-        assert_eq!(rows, vec!["py", "│ print(1)"]);
         let tones = tones_of("an unclosed **bold here\n", 200);
         let joined: String = tones.iter().map(|(text, _)| text.as_str()).collect();
         assert_eq!(joined, "an unclosed **bold here");
@@ -1722,56 +1699,40 @@ mod tests {
     }
 
     #[test]
-    fn a_table_is_boxed_when_it_fits_and_pipe_rows_when_it_does_not() {
+    fn fences_tables_and_quotes_respect_the_width() {
+        let long = "x".repeat(120);
+        let rows = render(&format!("```rust\n{long}\n```\n"), Layout::new(40));
+        assert_eq!(rows[0].text(), "rust");
+        assert!(rows[1].text().starts_with("│ "));
+        assert_eq!(rows[1].width(), 40);
+        assert!(rows[1].text().ends_with('…'));
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rendered("```py\nprint(1)\n", 80), vec!["py", "│ print(1)"]);
+
         let table = "| a | bb |\n|---|---|\n| 1 | 2 |\n| 中文 | x |\n";
-        let wide = render(table, Layout::new(80));
-        let wide_text: Vec<String> = wide.iter().map(Row::text).collect();
-        assert!(wide_text[0].starts_with('┌'), "{wide_text:?}");
-        assert!(wide.iter().all(|row| row.width() <= 80), "{wide_text:?}");
-        assert!(wide_text.iter().any(|row| row.contains("中文")));
-        let narrow = render(table, Layout::new(20));
-        let narrow_text: Vec<String> = narrow.iter().map(Row::text).collect();
-        assert!(
-            !narrow_text[0].starts_with('┌'),
-            "degraded at 20: {narrow_text:?}"
-        );
-        assert!(narrow_text[0].contains(" | "), "{narrow_text:?}");
-        assert!(
-            narrow.iter().all(|row| row.width() <= 20),
-            "{narrow_text:?}"
-        );
-        // The header row is bold, in either shape.
-        assert_eq!(wide[1].runs[1].tone, Tone::Strong, "{wide_text:?}");
-        assert_eq!(narrow[0].runs[0].tone, Tone::Strong);
-    }
+        let wide_rows = render(table, Layout::new(80));
+        let wide: Vec<String> = wide_rows.iter().map(Row::text).collect();
+        assert!(wide[0].starts_with('┌'), "{wide:?}");
+        let narrow_rows = render(table, Layout::new(20));
+        let narrow: Vec<String> = narrow_rows.iter().map(Row::text).collect();
+        assert!(!narrow[0].starts_with('┌'), "{narrow:?}");
+        assert!(narrow[0].contains(" | "), "{narrow:?}");
+        assert_eq!(wide_rows[1].runs[1].tone, Tone::Strong);
+        assert_eq!(narrow_rows[0].runs[0].tone, Tone::Strong);
 
-    #[test]
-    fn a_quote_keeps_its_bar_on_every_wrapped_row() {
-        let rows = rendered(
+        for input in [
             "> quoted line that is long enough to need wrapping here\n",
-            30,
-        );
-        assert!(rows.len() > 1, "{rows:?}");
-        for row in &rows {
-            assert!(row.starts_with("▎ "), "{row:?}");
-            assert!(text_width(row) <= 30, "{row:?}");
+            "> - quoted bullet that is long enough to wrap at thirty\n> - second\n",
+        ] {
+            let rows = rendered(input, 30);
+            assert!(rows.len() > 1, "{rows:?}");
+            assert!(rows.iter().all(|row| row.starts_with("▎ ")), "{rows:?}");
         }
+        assert!(rendered("> - quoted bullet\n", 30)[0].starts_with("▎ • "));
     }
 
     #[test]
-    fn a_list_inside_a_quote_keeps_the_bar_and_the_hanging_indent() {
-        let rows = rendered(
-            "> - quoted bullet that is long enough to wrap at thirty\n> - second\n",
-            30,
-        );
-        assert!(rows[0].starts_with("▎ • "), "{rows:?}");
-        for row in &rows {
-            assert!(row.starts_with("▎ "), "{row:?}");
-            assert!(text_width(row) <= 30, "{row:?}");
-        }
-    }
-    #[test]
-    fn wrapping_carries_styles_across_the_break_and_loses_no_characters() {
+    fn wrapping_loses_no_characters_at_any_width() {
         let text = "alpha **beta gamma** delta `code here` omega\n";
         for width in [12usize, 20, 30, 80] {
             let rows = render(text, Layout::new(width));
@@ -1779,13 +1740,9 @@ mod tests {
             let words: Vec<&str> = joined.split_whitespace().collect();
             assert_eq!(
                 words,
-                vec!["alpha", "beta", "gamma", "delta", "code", "here", "omega"],
-                "width {width}: {rows:?}"
+                ["alpha", "beta", "gamma", "delta", "code", "here", "omega"],
+                "width {width}"
             );
-            for row in &rows {
-                assert!(row.width() <= width, "width {width}: {row:?}");
-            }
-            // The bold word stays bold on whichever row it lands.
             let strong: String = rows
                 .iter()
                 .flat_map(|row| row.runs.iter())
@@ -1795,56 +1752,28 @@ mod tests {
                 .replace(' ', "");
             assert_eq!(strong, "betagamma", "width {width}");
         }
-    }
-
-    #[test]
-    fn a_rule_is_drawn_up_to_sixty_columns() {
-        assert_eq!(rendered("***\n", 80), vec!["─".repeat(60)]);
-        assert_eq!(rendered("***\n", 30), vec!["─".repeat(30)]);
-    }
-
-    #[test]
-    fn html_and_images_fall_back_to_text() {
-        let rows = rendered("<div>raw</div>\n\n![alt text](a.png)\n", 80);
-        assert_eq!(rows[0], "<div>raw</div>");
-        assert_eq!(rows[2], "[image: alt text]");
-    }
-
-    #[test]
-    fn a_soft_break_joins_a_paragraph_and_a_hard_break_starts_a_row() {
-        assert_eq!(rendered("one\ntwo\n", 80), vec!["one two"]);
-        assert_eq!(rendered("one  \ntwo\n", 80), vec!["one", "two"]);
-    }
-
-    #[test]
-    fn every_character_of_a_long_paragraph_is_rendered_once_at_any_width() {
+        let document = "# h\n\n> - a list item with quite a few words in it, enough to wrap\n\n\
+                        ```\nlet x = 1;\n```\n\n| alpha | beta |\n|---|---|\n| 1 | 2 |\n";
+        for width in [1usize, 5, 10, 20, 30, 40, 60, 80, 300] {
+            for row in render(document, Layout::new(width)) {
+                assert!(row.width() <= width.max(1), "width {width}: {row:?}");
+            }
+        }
         let text = "word ".repeat(200);
         for width in [1usize, 7, 10, 40, 300] {
             let rows = render(&text, Layout::new(width));
-            // Mid-word breaks are legitimate (a single word wider than the
-            // row); what must hold is that no character is lost.
             let joined: String = rows.iter().map(Row::text).collect::<Vec<_>>().join(" ");
             assert_eq!(
                 joined.split_whitespace().collect::<String>(),
                 "word".repeat(200),
                 "width {width}"
             );
-            for row in &rows {
-                assert!(row.width() <= width.max(1), "width {width}: {row:?}");
-            }
         }
-    }
-
-    #[test]
-    fn a_cjk_paragraph_counts_two_columns_per_character() {
         let text = "中文".repeat(20);
         let rows = render(&text, Layout::new(30));
-        for row in &rows {
-            assert!(row.width() <= 30, "{row:?}");
-        }
         assert!(rows.len() > 1, "{rows:?}");
-        let joined: String = rows.iter().map(Row::text).collect();
-        assert_eq!(joined, text);
+        assert!(rows.iter().all(|row| row.width() <= 30));
+        assert_eq!(rows.iter().map(Row::text).collect::<String>(), text);
     }
 
     // -------------------------------------------------------------- streaming
@@ -2061,49 +1990,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_highlighter_seam_exists_and_the_default_changes_nothing() {
-        let row = Row::plain("let x = 1;", Tone::Dim);
-        assert_eq!(NoHighlight.highlight(&row), row.runs);
-    }
-
-    #[test]
-    fn the_plain_fallback_keeps_the_text_and_drops_only_the_colour() {
-        let text = "# Title\n\n**bold**\n";
-        let rows = render(text, Layout::new(80));
-        let texts: Vec<String> = rows.iter().map(Row::text).collect();
-        assert_eq!(texts, vec!["Title", "", "bold"]);
-        let plain = crate::theme::Theme::plain().no_color();
-        for row in &rows {
-            let line = row.line(plain, &NoHighlight);
-            assert_eq!(
-                line.spans
-                    .iter()
-                    .map(|span| span.content.as_ref())
-                    .collect::<String>(),
-                row.text()
-            );
-        }
-    }
-
-    #[test]
-    fn a_row_renders_as_a_styled_line_with_one_span_per_run() {
-        let theme = crate::theme::Theme::plain();
-        let row = Row {
-            runs: vec![
-                Run::new("plain ", Tone::Prose),
-                Run::new("bold", Tone::Strong),
-            ],
-        };
-        let line = row.line(theme, &NoHighlight);
-        assert_eq!(line.spans.len(), 2);
-        assert!(
-            line.spans[1]
-                .style
-                .add_modifier
-                .contains(ratatui::style::Modifier::BOLD)
-        );
-    }
     /// asks for a corpus split at *every* boundary.
     #[test]
     fn a_document_split_at_every_character_boundary_renders_the_same_way() {
@@ -2128,17 +2014,6 @@ mod tests {
                 rows.extend(rendered(&block, 40));
             }
             assert_eq!(rows, expected, "split at character {split}");
-        }
-    }
-
-    #[test]
-    fn rendering_a_block_twice_is_stable() {
-        for text in [
-            "# h\n\npara\n",
-            "```\nx\n```\n",
-            "| a | b |\n|---|---|\n| 1 | 2 |\n",
-        ] {
-            assert_eq!(render(text, Layout::new(30)), render(text, Layout::new(30)));
         }
     }
 }

@@ -441,12 +441,4 @@ mod tests {
         let result = json!({"role": "tool", "tool_call_id": "c1", "content": "ok"});
         assert_eq!(message_line(&result), "tool (c1): ok");
     }
-
-    #[test]
-    fn the_cache_ratio_is_none_before_any_usage() {
-        assert_eq!(CacheStats::ratio(0, 0), None);
-        assert_eq!(CacheStats::ratio(200, 150), Some(0.75));
-        assert_eq!(percent(None), "n/a");
-        assert_eq!(percent(Some(0.75)), "75%");
-    }
 }

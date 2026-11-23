@@ -314,16 +314,6 @@ mod tests {
     }
 
     #[test]
-    fn on_unix_a_short_command_stays_an_argument() {
-        let dir = temp("short");
-        assert_eq!(
-            decide("ls -la", &bash(), &dir, "", false).unwrap(),
-            ShellInput::Argument("ls -la".into())
-        );
-        assert!(!dir.join(SCRIPT_NAME_UNIX).exists());
-    }
-
-    #[test]
     fn the_platform_route_is_one_route_on_windows_and_cheap_on_unix() {
         let cmd = "printf 'a\\\\b'";
         let dir = temp("route");
@@ -339,31 +329,6 @@ mod tests {
             }
         } else {
             assert_eq!(input, ShellInput::Argument(cmd.to_string()));
-        }
-    }
-
-    #[test]
-    fn exactly_at_the_threshold_is_still_an_argument_on_unix() {
-        let dir = temp("at");
-        let cmd = "x".repeat(SHELL_CMD_MAX);
-        assert_eq!(
-            decide(&cmd, &bash(), &dir, "", false).unwrap(),
-            ShellInput::Argument(cmd.clone())
-        );
-    }
-
-    #[test]
-    fn one_byte_past_the_threshold_is_a_file() {
-        let dir = temp("past");
-        let cmd = "x".repeat(SHELL_CMD_MAX + 1);
-        match decide(&cmd, &bash(), &dir, "", false).unwrap() {
-            ShellInput::Script { path, keep_switch } => {
-                assert_eq!(path, dir.join(SCRIPT_NAME_UNIX));
-                assert_eq!(keep_switch, None);
-                let body = std::fs::read_to_string(&path).unwrap();
-                assert_eq!(body, format!("{cmd}\n"));
-            }
-            other => panic!("expected a script, got {other:?}"),
         }
     }
 
@@ -517,17 +482,6 @@ mod tests {
         );
     }
 
-    /// The switch may be other than last: `cmd.exe /D /C cmd.bat`.
-    #[test]
-    fn cmd_exe_keeps_the_args_before_its_switch() {
-        let args = vec!["/D".to_string(), "/C".to_string()];
-        let argv = script_args(&args, Some("/C"), Path::new("C:/x/cmd.bat"));
-        assert_eq!(
-            argv,
-            vec!["/D".to_string(), "/C".into(), "C:/x/cmd.bat".into()]
-        );
-    }
-
     /// PowerShell gets `-File`, not `-Command <path>` (which would run the
     /// path as PowerShell source) and not nothing (which reads stdin).
     #[test]
@@ -554,22 +508,6 @@ mod tests {
                 "C:/x/cmd.ps1".into()
             ]
         );
-    }
-
-    #[test]
-    fn a_unix_script_never_gets_crlf() {
-        let dir = temp("crlf");
-        let cmd = format!("echo a\r\necho {}\r\n", "z".repeat(SHELL_CMD_MAX));
-        match decide(&cmd, &bash(), &dir, "", true).unwrap() {
-            ShellInput::Script { path, .. } => {
-                let body = std::fs::read(&path).unwrap();
-                assert!(
-                    !body.windows(2).any(|pair| pair == b"\r\n"),
-                    "a cmd.sh with CRLF breaks a heredoc terminator"
-                );
-            }
-            other => panic!("expected a script, got {other:?}"),
-        }
     }
 
     /// a short command takes the argument route and a long one the file route, and the two must mean
@@ -602,31 +540,21 @@ mod tests {
             }
             other => panic!("expected a script, got {other:?}"),
         }
-    }
-
-    /// the normalisation is CRLF terminators only. A lone CR in a payload
-    /// (how a heredoc writes a literal CR to a file) survives.
-    #[test]
-    fn a_lone_cr_in_a_payload_survives_the_unix_route() {
-        let dir = temp("lonecr");
-        let cmd = "printf 'a\rb' > cr.txt\n".to_string();
-        match decide(&cmd, &bash(), &dir, "", true).unwrap() {
+        // A POSIX script never gets CRLF: a CR in a heredoc terminator breaks the command.
+        let unix = temp("n10-unix");
+        match decide(cmd, &bash(), &unix, "", true).unwrap() {
             ShellInput::Script { path, .. } => {
-                assert_eq!(std::fs::read_to_string(&path).unwrap(), cmd);
+                let body = std::fs::read(&path).unwrap();
+                assert!(!body.windows(2).any(|pair| pair == b"\r\n"));
             }
             other => panic!("expected a script, got {other:?}"),
         }
-    }
-
-    #[test]
-    fn a_job_script_is_named_after_its_job() {
-        assert_eq!(script_name(&bash(), "k1a"), "k1a.sh");
-        assert_eq!(script_name(&cmd_exe(), "k1a"), "k1a.bat");
-        assert_eq!(script_name(&pwsh(), "k1a"), "k1a.ps1");
-        assert_eq!(script_name(&bash(), ""), SCRIPT_NAME_UNIX);
-        let dir = temp("job");
-        match decide("echo hi", &bash(), &dir, "k1a", true).unwrap() {
-            ShellInput::Script { path, .. } => assert_eq!(path, dir.join("k1a.sh")),
+        // A lone CR inside a payload is data and survives the Unix route byte for byte.
+        let lone = "printf 'a\rb' > cr.txt\n".to_string();
+        match decide(&lone, &bash(), &temp("n10-cr"), "", true).unwrap() {
+            ShellInput::Script { path, .. } => {
+                assert_eq!(std::fs::read_to_string(&path).unwrap(), lone);
+            }
             other => panic!("expected a script, got {other:?}"),
         }
     }

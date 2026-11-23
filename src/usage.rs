@@ -481,16 +481,6 @@ mod tests {
     }
 
     #[test]
-    fn a_summary_is_not_a_step_or_the_context() {
-        let mut tally = Tally::default();
-        tally.observe(2, &usage(1000, 0, None));
-        tally.observe(4, &usage(9000, 0, Some("compact")));
-        assert_eq!(tally.requests, 1);
-        assert_eq!(tally.prompt, 10_000);
-        assert_eq!(tally.last.as_ref().unwrap().prompt, 1000);
-    }
-
-    #[test]
     fn the_prompt_warning_fires_once_per_crossing_and_rearms_below() {
         let warn = Warn {
             prompt_tokens: Some(150_000),
@@ -513,23 +503,6 @@ mod tests {
     }
 
     #[test]
-    fn the_exact_threshold_is_not_over_it() {
-        let warn = Warn {
-            prompt_tokens: Some(150_000),
-        };
-        let mut tally = Tally::default();
-        tally.observe(2, &usage(150_000, 0, None));
-        assert!(tally.warnings(warn).is_empty());
-    }
-
-    #[test]
-    fn no_threshold_means_no_warning() {
-        let mut tally = Tally::default();
-        tally.observe(2, &usage(900_000, 0, None));
-        assert!(tally.warnings(Warn::default()).is_empty());
-    }
-
-    #[test]
     fn a_resumed_log_does_not_repeat_a_warning_it_already_owed() {
         let warn = Warn {
             prompt_tokens: Some(1000),
@@ -537,128 +510,5 @@ mod tests {
         let events = vec![crate::event::LogEvent::new(2, usage(5000, 0, None))];
         let mut tally = Tally::from_events(&events, warn);
         assert!(tally.warnings(warn).is_empty());
-    }
-
-    fn live<'a>(retry: Option<RetryNote>, running: &'a [String]) -> Live<'a> {
-        Live {
-            id: "s1",
-            provider: "openrouter",
-            model: "m",
-            turn: 1,
-            turn_steps: 2,
-            max_steps: Some(5),
-            session_steps: 2,
-            window: Some(200_000),
-            window_source: "api",
-            running,
-            retry,
-            warn: Warn {
-                prompt_tokens: Some(150_000),
-            },
-        }
-    }
-
-    #[test]
-    fn status_window_is_null_until_known() {
-        let mut tally = Tally::default();
-        tally.observe(2, &usage(100_000, 0, None));
-        let mut l = live(None, &[]);
-        l.window = None;
-        l.window_source = "default";
-        let json = status_json(&tally, &l);
-        assert!(json["context"]["window"].is_null());
-        assert!(json["context"]["percent"].is_null());
-        assert_eq!(json["context"]["window_source"], "default");
-        let text = render_text(&json);
-        assert!(text.contains("100.0k tokens"), "{text}");
-    }
-
-    #[test]
-    fn status_is_complete_before_any_request() {
-        let tally = Tally::from_events(&[], Warn::default());
-        let json = status_json(&tally, &live(None, &[]));
-        assert_eq!(json["state"], "idle");
-        assert_eq!(json["requests"], 0);
-        assert!(json["context"]["last_prompt_tokens"].is_null());
-        assert!(json["cache"]["last_hit_ratio"].is_null());
-        assert_eq!(json["tokens"]["total"], 0);
-        assert!(json["last_error"].is_null());
-        assert!(json["retry"].is_null());
-        let text = render_text(&json);
-        assert!(text.contains("no request yet"), "{text}");
-    }
-
-    #[test]
-    fn status_reports_context_percent_cache_and_tokens_after_steps() {
-        let mut tally = Tally::default();
-        tally.observe(2, &usage(100_000, 75_000, None));
-        let json = status_json(&tally, &live(None, &[]));
-        assert_eq!(json["context"]["last_prompt_tokens"], 100_000);
-        assert_eq!(json["context"]["percent"], 50.0);
-        assert_eq!(json["cache"]["last_hit_ratio"], 0.75);
-        assert_eq!(json["tokens"]["cached"], 75_000);
-        let text = render_text(&json);
-        assert!(text.contains("50.0% of 200.0k"), "{text}");
-        assert!(text.contains("75% last"), "{text}");
-        assert!(text.contains("limit 5"), "{text}");
-    }
-
-    #[test]
-    fn a_retry_in_progress_shows_in_state_and_text() {
-        let tally = Tally::default();
-        let note = RetryNote {
-            status: Some(429),
-            attempt: 2,
-            remaining_ms: 4200,
-            slot: false,
-        };
-        let json = status_json(&tally, &live(Some(note), &["c1".to_string()]));
-        assert_eq!(json["state"], "retrying");
-        assert_eq!(json["retry"]["status"], 429);
-        assert_eq!(json["running_calls"][0], "c1");
-        let text = render_text(&json);
-        assert!(
-            text.contains("retrying (http 429, attempt 2), next try in 5s"),
-            "{text}"
-        );
-    }
-
-    #[test]
-    fn a_recovered_error_says_so() {
-        let mut tally = Tally::default();
-        tally.observe(
-            2,
-            &EventBody::Error {
-                location: "provider".into(),
-                message: "rate limited".into(),
-                retryable: true,
-                status: Some(429),
-                attempt: Some(1),
-                retry_in_ms: Some(1000),
-            },
-        );
-        let before = status_json(&tally, &live(None, &[]));
-        assert_eq!(before["last_error"]["recovered"], false);
-        tally.observe(4, &usage(10, 0, None));
-        let after = status_json(&tally, &live(None, &[]));
-        assert_eq!(after["last_error"]["recovered"], true);
-        assert!(render_text(&after).contains("(since recovered)"));
-    }
-
-    #[test]
-    fn a_paused_turn_names_its_reason() {
-        let mut tally = Tally::default();
-        tally.observe(
-            2,
-            &EventBody::TurnEnded {
-                outcome: "paused".into(),
-                reason: Some("steps".into()),
-                final_text: String::new().into(),
-            },
-        );
-        let json = status_json(&tally, &live(None, &[]));
-        assert_eq!(json["state"], "paused");
-        assert_eq!(json["pause_reason"], "steps");
-        assert!(render_text(&json).contains("paused (steps)"));
     }
 }

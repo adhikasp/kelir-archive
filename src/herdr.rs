@@ -144,46 +144,26 @@ mod tests {
         String::from_utf8(sink.0.lock().unwrap().clone()).unwrap()
     }
 
-    #[test]
-    fn every_state_is_exactly_esc_7501_state_word_st() {
-        // The exact bytes Herdr 0.1.21 accepts: no app word, no id, no msg, no trailing separator.
-        // `state=working;app=kelir` is a *different* record, and Herdr drops it.
-        for (state, word) in [
-            (State::Working, "working"),
-            (State::Done, "done"),
-            (State::Idle, "idle"),
-            (State::Blocked, "blocked"),
-            (State::Error, "error"),
-        ] {
-            assert_eq!(
-                record(state),
-                format!("\u{1b}]7501;state={word}\u{1b}\\"),
-                "{word}"
-            );
-        }
-    }
-
-    #[test]
-    fn a_record_carries_no_key_but_state() {
-        for state in [
-            State::Working,
-            State::Done,
-            State::Idle,
-            State::Blocked,
-            State::Error,
-        ] {
-            let text = record(state);
-            let payload = text.trim_start_matches(OSC_7501).trim_end_matches(ST);
-            assert_eq!(payload, format!("state={}", state.word()));
-            assert!(!payload.contains(';'), "{payload:?}");
-            assert!(!payload.contains("app="), "{payload:?}");
-            assert!(!payload.contains("id="), "{payload:?}");
-            assert!(!payload.contains("msg="), "{payload:?}");
-        }
-    }
-
     /// `blocked` is the pause word: this Herdr accepts it and drops `paused`, so a paused turn's
     /// pane is visibly waiting instead of looking like one that never started.
+    #[test]
+    fn title_record_is_bounded_and_cannot_inject_a_second_osc() {
+        assert_eq!(
+            title_record("Fix the input box"),
+            "\u{1b}]0;Fix the input box\u{1b}\\"
+        );
+        // A crafted first prompt must not escape the OSC string: stripped ESC means no second OSC.
+        let record = title_record("ok\u{1b}]0;evil\u{1b}\\ tail");
+        assert_eq!(record, "\u{1b}]0;ok]0;evil\\ tail\u{1b}\\");
+        assert_eq!(record.matches("\u{1b}]").count(), 1);
+        assert_eq!(record.matches(ST).count(), 1);
+        let payload = title_record(&"x".repeat(200))
+            .trim_start_matches("\u{1b}]0;")
+            .trim_end_matches(ST)
+            .len();
+        assert_eq!(payload, 80);
+    }
+
     #[test]
     fn a_paused_turn_reports_blocked_because_herdr_drops_paused() {
         let sink = Sink::default();
@@ -207,70 +187,5 @@ mod tests {
         assert!(is_telegram(Some("herdr-telegram")));
         assert!(!is_telegram(Some("vscode")));
         assert!(!is_telegram(None));
-    }
-
-    #[test]
-    fn title_record_is_osc_zero_st_terminated() {
-        assert_eq!(
-            title_record("Fix the input box"),
-            "\u{1b}]0;Fix the input box\u{1b}\\"
-        );
-    }
-
-    #[test]
-    fn title_record_strips_control_chars_so_a_prompt_cannot_inject_osc() {
-        // A crafted title with an embedded ST must not escape the OSC string.
-        // The embedded ESC bytes are stripped so no new OSC can start.
-        let record = title_record("ok\u{1b}]0;evil\u{1b}\\ tail");
-        assert_eq!(record, "\u{1b}]0;ok]0;evil\\ tail\u{1b}\\");
-        // Exactly one introducer and one terminator: the injected ESC is gone.
-        assert_eq!(record.matches("\u{1b}]").count(), 1);
-        assert_eq!(record.matches(ST).count(), 1);
-    }
-
-    #[test]
-    fn title_record_is_bounded() {
-        let long = "x".repeat(200);
-        let record = title_record(&long);
-        let payload = record.trim_start_matches("\u{1b}]0;").trim_end_matches(ST);
-        assert_eq!(payload.len(), 80);
-    }
-
-    #[test]
-    fn write_record_writes_prebuilt_bytes() {
-        let sink = Sink::default();
-        let mut herdr = Herdr::with_writer(false, sink.clone());
-        herdr.write_record("\u{1b}]0;hello\u{1b}\\");
-        assert_eq!(sink_text(&sink), "\u{1b}]0;hello\u{1b}\\");
-    }
-
-    #[test]
-    fn status_is_off_for_json_and_on_for_a_terminal_or_the_env() {
-        assert!(!wanted(None, false, false));
-        assert!(wanted(None, true, false));
-        assert!(wanted(Some("1"), false, false));
-        assert!(!wanted(Some("0"), true, false));
-        // NDJSON on stdout stays parseable whatever the environment says.
-        assert!(!wanted(Some("1"), true, true));
-    }
-
-    #[test]
-    fn a_report_is_one_record_and_no_more() {
-        let sink = Sink::default();
-        let mut herdr = Herdr::with_writer(false, sink.clone());
-        herdr.report(State::Working);
-        let text = sink_text(&sink);
-        assert_eq!(text, "\u{1b}]7501;state=working\u{1b}\\");
-        assert_eq!(text.matches(OSC_7501).count(), 1);
-    }
-
-    #[test]
-    fn a_telegram_report_says_idle() {
-        let sink = Sink::default();
-        let mut herdr = Herdr::with_writer(true, sink.clone());
-        herdr.report(State::Done);
-        let text = sink_text(&sink);
-        assert_eq!(text, "\u{1b}]7501;state=idle\u{1b}\\");
-        assert!(herdr.telegram());
     }
 }

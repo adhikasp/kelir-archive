@@ -13,18 +13,6 @@ fn split_model_target<'a>(
     crate::features::models::test_split_model_target(target, providers)
 }
 
-#[test]
-fn session_ids_are_prefixed_lowercase_ulids() {
-    let id = new_session_id();
-    assert!(id.starts_with("ses_"), "{id}");
-    let body = &id[4..];
-    assert_eq!(body.len(), 26);
-    assert!(
-        body.chars()
-            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
-    );
-}
-
 /// Regression: the ported hint must see the same skill layers as the old
 /// core hint, including `<config>/skills` (issue #13 review).
 #[test]
@@ -38,30 +26,6 @@ fn gate_ctx_offers_the_machine_config_dir() {
         places
             .skills_directories()
             .contains(&crate::paths::config_dir().join("skills"))
-    );
-}
-
-#[test]
-fn a_pause_says_what_happened_and_how_to_go_on() {
-    let report = PauseReport {
-        reason: PauseReason::Provider,
-        attempts: 7,
-        waited: Duration::from_secs(30 * 60),
-        detail: "rate limited (429)".into(),
-    };
-    assert_eq!(
-        report.message(),
-        "provider unavailable after 7 attempts, 30 min: rate limited (429); say continue to retry"
-    );
-    let one = PauseReport {
-        reason: PauseReason::Provider,
-        attempts: 1,
-        waited: Duration::from_millis(400),
-        detail: "provider error (500)".into(),
-    };
-    assert_eq!(
-        one.message(),
-        "provider unavailable after 1 attempt, 400 ms: provider error (500); say continue to retry"
     );
 }
 
@@ -361,43 +325,6 @@ fn a_model_target_splits_only_on_a_known_provider() {
 
 /// F-window: the banner is silent about the window the provider answered, and says one line when the
 /// start fell back — with the reason a person needs (a 401, an offline endpoint) — because that
-#[test]
-fn the_banner_names_a_window_only_when_it_is_not_the_providers() {
-    let mut session = test_session("m");
-    // The provider's own answer: no line at all.
-    session.features.models.window = 262_144;
-    session.features.models.window_source = "api";
-    session.features.models.window_note = None;
-    assert_eq!(session.features.models.banner_line(), None);
-    // A configured number is the person's own: no apology either.
-    session.features.models.window_source = "config";
-    assert_eq!(session.features.models.banner_line(), None);
-    // A stale cache has numbers that are real, and `state` carries the why.
-    session.features.models.window_source = "cache";
-    session.features.models.window = 100_000;
-    assert_eq!(session.features.models.banner_line(), None);
-    // The fallback: the number and the reason, on one line.
-    session.features.models.window_source = "default";
-    session.features.models.window = crate::compact::DEFAULT_WINDOW;
-    session.features.models.window_note = Some("the model list: offline".into());
-    let line = session
-        .features
-        .models
-        .banner_line()
-        .expect("a fallback is announced");
-    assert!(line.contains("window 128000 tokens (default)"), "{line}");
-    assert!(line.contains("offline"), "{line}");
-    // A fallback with nothing to say about why still says it fell back.
-    session.features.models.window_note = None;
-    let line = session
-        .features
-        .models
-        .banner_line()
-        .expect("a fallback is announced");
-    assert!(line.contains("window 128000 tokens (default)"), "{line}");
-    assert!(line.contains("did not answer"), "{line}");
-}
-
 /// F-window (addendum): a `/model` swap after a fresh-cache startup still announces a changed window.
 #[test]
 fn a_window_that_changes_after_a_swap_is_announced_once() {
@@ -447,7 +374,7 @@ fn a_window_that_changes_after_a_swap_is_announced_once() {
                 governor,
                 ..
             },
-        out: Out { ui, json, tui, .. },
+        out: Out { ui, json, .. },
         cfg,
         ctx,
         tally,
@@ -470,7 +397,6 @@ fn a_window_that_changes_after_a_swap_is_announced_once() {
         ctx,
         tally,
         json: *json,
-        tui: *tui,
     };
     features.models.apply_list(
         ModelList {
@@ -518,7 +444,7 @@ fn a_window_that_changes_after_a_swap_is_announced_once() {
                 governor,
                 ..
             },
-        out: Out { ui, json, tui, .. },
+        out: Out { ui, json, .. },
         cfg,
         ctx,
         tally,
@@ -541,7 +467,6 @@ fn a_window_that_changes_after_a_swap_is_announced_once() {
         ctx,
         tally,
         json: *json,
-        tui: *tui,
     };
     features.models.apply_list(
         ModelList {

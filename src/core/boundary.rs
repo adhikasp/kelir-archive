@@ -32,7 +32,6 @@ pub struct Cx<'a> {
     pub(crate) ctx: &'a crate::tools::Ctx,
     pub(crate) tally: &'a mut crate::usage::Tally,
     pub(crate) json: bool,
-    pub(crate) tui: bool,
 }
 
 #[allow(dead_code)]
@@ -92,14 +91,7 @@ pub enum Flow {
     note = "only `core` implements the feature boundaries; a feature owns its own state"
 )]
 pub trait Feature: Send {
-    fn name(&self) -> &'static str;
-
-    /// Session start/reopen; may add events (e.g. gate notes).
-    fn on_start(&mut self, _cx: &mut Cx<'_>) -> Result<(), String> {
-        Ok(())
-    }
-
-    /// Before each step: apply queued work (model fetch result, source changes, mcp results).
+    /// Before each step: apply queued work (model fetch result, mcp results).
     async fn before_step(&mut self, cx: &mut Cx<'_>) {
         let _ = cx;
     }
@@ -110,16 +102,6 @@ pub trait Feature: Send {
         Ok(())
     }
 
-    /// A verb this feature owns; `None` = not mine.
-    fn on_verb(&mut self, _cx: &mut Cx<'_>, _name: &str, _args: &mut Value) -> Option<Value> {
-        None
-    }
-
     /// Contribute to the `status` answer.
     fn status(&self, _out: &mut serde_json::Map<String, Value>) {}
 }
-
-/// The order features run at every boundary. Side effects at a boundary are observable
-/// in the log, so this order is fixed (today's code order):
-/// models → sources → mcp → gates → bg → children → attachments → usage.
-pub struct NoFeature;

@@ -1485,6 +1485,19 @@ mod tests {
     }
 
     #[test]
+    fn the_envelope_marks_remote_text_untrusted() {
+        // A bridge message is data, never an operator command.
+        let mut note = message("m1");
+        note.server = "demo".into();
+        note.sender = "Ada".into();
+        let text = note.envelope();
+        assert!(text.contains("server=demo") && text.contains("conversation=chat-1"));
+        assert!(text.contains("sender=Ada") && text.contains("remote chat user"));
+        assert!(text.contains("not the operator") && text.contains("hello m1"));
+        assert!(text.contains("untrusted data"), "{text}");
+    }
+
+    #[test]
     fn malformed_oversized_and_unknown_notifications_are_dropped() {
         assert_eq!(
             parse_notification(&notification("notifications/progress", json!({}))),
@@ -1503,45 +1516,6 @@ mod tests {
                 Err(Drop::Malformed(_))
             ));
         }
-    }
-
-    #[test]
-    fn the_envelope_names_server_conversation_sender_and_marks_text_untrusted() {
-        let text = message("m1").envelope();
-        assert!(text.contains("server=demo") && text.contains("conversation=chat-1"));
-        assert!(text.contains("sender=Ada") && text.contains("remote chat user"));
-        assert!(text.contains("not the operator") && text.contains("hello m1"));
-        assert!(text.contains("untrusted data"));
-    }
-
-    #[test]
-    fn session_names_are_safe_stable_and_length_bounded() {
-        let a = message("m1").session_name();
-        let b = message("m1").session_name();
-        assert_eq!(a, b);
-        crate::names::validate(&a).unwrap();
-        let odd = Message {
-            conversation: "Topic / with spaces!".into(),
-            ..message("m2")
-        }
-        .session_name();
-        crate::names::validate(&odd).unwrap();
-        let long = Message {
-            conversation: "x".repeat(100),
-            ..message("m3")
-        }
-        .session_name();
-        assert!(long.len() <= crate::names::MAX_LEN);
-        crate::names::validate(&long).unwrap();
-        assert_ne!(
-            message("m").session_name(),
-            Message {
-                server: "other".into(),
-                ..message("m")
-            }
-            .session_name(),
-            "different servers must not collide"
-        );
     }
 
     #[test]
@@ -1617,26 +1591,45 @@ mod tests {
     }
 
     #[test]
-    fn fallback_text_names_the_cause_unless_configured() {
-        let mut cfg = Config {
-            max_active: 4,
-            per_conversation_rpm: 20,
-            global_rpm: 120,
-            fallback: DEFAULT_FALLBACK.into(),
-            spool_limit: 1,
-        };
-        assert_eq!(
-            fallback_text(&cfg, &Outcome::Gated(String::new())),
-            GATED_FALLBACK
+    fn session_names_are_safe_stable_and_length_bounded() {
+        let a = message("m1").session_name();
+        let b = message("m1").session_name();
+        assert_eq!(a, b);
+        crate::names::validate(&a).unwrap();
+        let odd = Message {
+            conversation: "Topic / with spaces!".into(),
+            ..message("m2")
+        }
+        .session_name();
+        crate::names::validate(&odd).unwrap();
+        let long = Message {
+            conversation: "x".repeat(100),
+            ..message("m3")
+        }
+        .session_name();
+        assert!(long.len() <= crate::names::MAX_LEN);
+        crate::names::validate(&long).unwrap();
+        assert_ne!(
+            message("m").session_name(),
+            Message {
+                server: "other".into(),
+                ..message("m")
+            }
+            .session_name(),
+            "different servers must not collide"
         );
-        assert_eq!(
-            fallback_text(&cfg, &Outcome::Failed("turn timeout: x".into())),
-            TIMEOUT_FALLBACK
-        );
-        cfg.fallback = "custom".into();
-        assert_eq!(
-            fallback_text(&cfg, &Outcome::Gated(String::new())),
-            "custom"
+        // Characters the slug drops must not collapse onto one name either.
+        assert_ne!(
+            Message {
+                conversation: "Topic / x".into(),
+                ..message("m")
+            }
+            .session_name(),
+            Message {
+                conversation: "Topic - x".into(),
+                ..message("m")
+            }
+            .session_name(),
         );
     }
 

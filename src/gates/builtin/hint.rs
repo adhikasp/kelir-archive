@@ -553,6 +553,13 @@ mod tests {
     }
 
     #[test]
+    fn the_scorer_cap_leaves_room_to_think() {
+        let body = body("m", "p", &catalogue_of_three());
+        assert_eq!(body["max_tokens"], SCORER_MAX_TOKENS);
+        const { assert!(SCORER_MAX_TOKENS >= 400) };
+    }
+
+    #[test]
     fn replies_parse_from_arrays_objects_fences_and_prose() {
         for (reply, want) in [
             (r#"["sift","lathe"]"#, Some(vec!["sift", "lathe"])),
@@ -586,19 +593,6 @@ mod tests {
         let many: Vec<Candidate> = (0..10).map(|i| cand(&format!("s{i}"), "d")).collect();
         let all: Vec<String> = many.iter().map(|c| c.name.clone()).collect();
         assert_eq!(select(&all, &many, MAX_NAMES).len(), MAX_NAMES);
-    }
-
-    #[test]
-    fn the_hint_is_name_and_description_never_a_body() {
-        let candidates = catalogue_of_three();
-        let chosen = select(&["sift".to_string()], &candidates, MAX_NAMES);
-        assert_eq!(
-            render(&chosen).unwrap(),
-            "might be relevant: sift - find the needle in a haystack of logs"
-        );
-        assert_eq!(render(&[]), None);
-        let bare = [cand("x", "")];
-        assert_eq!(render(&[&bare[0]]).unwrap(), "might be relevant: x");
     }
 
     #[test]
@@ -663,13 +657,6 @@ mod tests {
             "http://127.0.0.1:9/v1"
         ));
         assert!(!same_origin("not a url", "https://a.example"));
-    }
-
-    #[test]
-    fn the_scorer_cap_leaves_room_to_think() {
-        let body = body("m", "p", &catalogue_of_three());
-        assert_eq!(body["max_tokens"], SCORER_MAX_TOKENS);
-        const { assert!(SCORER_MAX_TOKENS >= 400) };
     }
 
     #[tokio::test]

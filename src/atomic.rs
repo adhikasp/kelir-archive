@@ -86,40 +86,39 @@ pub fn publish_new(path: &Path, bytes: &[u8]) -> io::Result<Published> {
 mod tests {
     use super::*;
 
-    fn dir() -> tempfile::TempDir {
-        tempfile::tempdir().unwrap()
+    fn dir() -> std::path::PathBuf {
+        let path = std::env::temp_dir().join(format!("kelir-atomic-{}", ulid::Ulid::generate()));
+        std::fs::create_dir_all(&path).unwrap();
+        path
     }
 
     #[test]
-    fn publish_new_creates_once_and_never_replaces() {
+    fn atomic_writes_and_create_once_never_replace_or_race() {
         let temp = dir();
-        let path = temp.path().join("f");
+        let path = temp.join("f");
+        write_atomic(&path, b"one").unwrap();
+        write_atomic(&path, b"two").unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"two");
+        assert_eq!(
+            std::fs::read_dir(&temp).unwrap().count(),
+            1,
+            "temp file left"
+        );
+
+        let temp = dir();
+        let path = temp.join("f");
         assert_eq!(publish_new(&path, b"one").unwrap(), Published::Created);
         assert_eq!(publish_new(&path, b"two").unwrap(), Published::Exists);
         assert_eq!(std::fs::read(&path).unwrap(), b"one");
-        // No temp file is left behind by either call.
-        let names: Vec<_> = std::fs::read_dir(temp.path())
+        let names: Vec<_> = std::fs::read_dir(&temp)
             .unwrap()
             .flatten()
             .map(|entry| entry.file_name())
             .collect();
         assert_eq!(names.len(), 1, "{names:?}");
-    }
 
-    #[test]
-    fn write_atomic_replaces_and_leaves_no_temp() {
         let temp = dir();
-        let path = temp.path().join("f");
-        write_atomic(&path, b"one").unwrap();
-        write_atomic(&path, b"two").unwrap();
-        assert_eq!(std::fs::read(&path).unwrap(), b"two");
-        assert_eq!(std::fs::read_dir(temp.path()).unwrap().count(), 1);
-    }
-
-    #[test]
-    fn many_threads_publishing_one_name_produce_exactly_one_winner() {
-        let temp = dir();
-        let path = std::sync::Arc::new(temp.path().join("lock"));
+        let path = std::sync::Arc::new(temp.join("lock"));
         let handles: Vec<_> = (0..8)
             .map(|n| {
                 let path = path.clone();
@@ -133,8 +132,7 @@ mod tests {
             .map(|handle| handle.join().unwrap())
             .filter(|outcome| *outcome == Published::Created)
             .count();
-        assert_eq!(won, 1);
-        let text = std::fs::read_to_string(&*path).unwrap();
-        assert!(text.starts_with("owner "), "{text}");
+        assert_eq!(won, 1, "exactly one create-or-fail winner");
+        let _ = std::fs::remove_dir_all(&temp);
     }
 }

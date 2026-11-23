@@ -450,19 +450,6 @@ pub fn start_guard(args: &[String]) -> Option<std::process::Child> {
     command.spawn().ok()
 }
 
-/// A synchronous command by program name (identity probes).
-/// The caller configures the command's grouping flags itself.
-pub fn start_grouped(command: &mut Command) -> Result<tokio::process::Child, String> {
-    let child = command
-        .kill_on_drop(true)
-        .spawn()
-        .map_err(|error| format!("cannot start the process: {error}"))?;
-    child
-        .id()
-        .ok_or_else(|| "the process exited at once".to_string())?;
-    Ok(child)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

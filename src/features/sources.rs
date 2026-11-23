@@ -230,10 +230,6 @@ impl Sources {
 }
 
 impl Feature for Sources {
-    fn name(&self) -> &'static str {
-        "sources"
-    }
-
     fn check_sources(&mut self, cx: &mut Cx<'_>) -> Result<(), String> {
         Sources::check_sources(self, cx).map(|_| ())
     }

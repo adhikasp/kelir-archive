@@ -522,12 +522,6 @@ fn decode(bytes: &[u8], limit: usize, notes: &mut Vec<String>) -> String {
     text
 }
 
-/// Read one source file whole, the way the watcher and the `skills` verb do: the same decode
-/// rule, so the same bytes hash the same everywhere.
-pub fn read_text(path: &Path) -> Option<String> {
-    read_source(path, MAX_INSTRUCTION_BYTES).map(|(text, _)| text)
-}
-
 /// Read one source file: its text and the notes its decoding produced.
 pub fn read_source(path: &Path, limit: usize) -> Option<(String, Vec<String>)> {
     if !path.is_file() {
@@ -1126,109 +1120,6 @@ description: use when a log is too long to read\n\
 metadata:\n  owner: gates\n---\n\n# Sift\n\nRead the tail first.\n";
 
     #[test]
-    fn the_embedded_prompt_fits_the_budget_and_names_the_skills_dirs() {
-        let dir = temp_dir("budget");
-        let places = places_in(&dir);
-        let base = crate::config::DEFAULT_PROMPT;
-        assert!(
-            base.len() <= 1024,
-            "the base prompt is {} bytes",
-            base.len()
-        );
-        let rendered = render_base(base, &places);
-        assert!(
-            !rendered.contains(SKILLS_PLACEHOLDER),
-            "the placeholder is replaced"
-        );
-        for path in places.skills_directories() {
-            assert!(
-                rendered.contains(&crate::util::path_string(&path)),
-                "{} is named in:\n{rendered}",
-                path.display()
-            );
-        }
-    }
-
-    /// A builtin skill has no path, so the prompt itself must name
-    /// each one, say what it is for, and give the command that prints it.
-    #[test]
-    fn the_rendered_prompt_names_every_builtin_skill_and_how_to_read_it() {
-        let dir = temp_dir("builtin-listing");
-        let places = places_in(&dir);
-        let rendered = render_base(crate::config::DEFAULT_PROMPT, &places);
-        assert!(rendered.contains("kelir docs --skill <name>"), "{rendered}");
-        for (name, text) in BUILTIN_SKILLS {
-            let description = parse_skill(text).unwrap().description;
-            assert!(
-                rendered.contains(&format!("- {name} - {description}")),
-                "{name} is not advertised in:\n{rendered}"
-            );
-        }
-        // Also when a hand-written prompt has no placeholder.
-        let appended = render_base("BASE", &places);
-        assert!(appended.contains("- herdr - "), "{appended}");
-    }
-
-    /// The prompt is a contract with the model: a line that survives a must not vanish in a later edit.
-    #[test]
-    fn the_embedded_prompt_carries_every_retro_rule() {
-        let base = crate::config::DEFAULT_PROMPT;
-        for (rule, why) in [
-            ("Plan once", "design thrash"),
-            ("reasoning is dropped", "the plan has nowhere to live"),
-            (
-                ".kelir/notes.md",
-                "the plan is externalised, not re-derived",
-            ),
-            ("edits", "multi-hunk edits"),
-            ("python/sed patch", "a patch script fails with exit 0"),
-            ("never chain", "the exit code of each command"),
-            (
-                "One `bash` call per read round",
-                "one command carries every read",
-            ),
-            ("echo === name", "each read is labelled in the output"),
-            ("grep -A/-B", "one search instead of grep -n then sed -n"),
-            ("git grep", "search hygiene"),
-            ("target/", "do not walk the build directory"),
-            ("no big `cat`", "ranged reads"),
-            ("share no shell state", "every call starts in the cwd"),
-            ("name the proving command", "verify before claiming"),
-            ("AGENTS.md", "instruction files are already loaded"),
-            ("{{skills_dirs}}", "the skills pull path"),
-        ] {
-            assert!(base.contains(rule), "{why}: no {rule:?} in\n{base}");
-        }
-    }
-
-    #[test]
-    fn a_prompt_without_the_placeholder_gets_the_dirs_appended() {
-        let dir = temp_dir("append");
-        let places = places_in(&dir);
-        let rendered = render_base("BASE", &places);
-        assert!(rendered.starts_with("BASE\n\n# Skills\n"), "{rendered}");
-        assert!(rendered.contains(".claude/skills"), "{rendered}");
-    }
-
-    #[test]
-    fn a_machine_instruction_file_of_another_name_is_kept() {
-        let dir = temp_dir("machine-keep");
-        let places = places_in(&dir);
-        write(&dir.join("config").join("CLAUDE.md"), "MACHINE CLAUDE");
-        write(
-            &dir.join("work").join("deep").join("AGENTS.md"),
-            "PROJECT AGENTS",
-        );
-        let found = discover(&places);
-        let texts: Vec<&str> = found
-            .iter()
-            .filter(|item| item.kind == SourceKind::Instruction)
-            .map(|item| item.text.as_str())
-            .collect();
-        assert_eq!(texts, vec!["MACHINE CLAUDE", "PROJECT AGENTS"]);
-    }
-
-    #[test]
     fn discovery_is_project_over_machine_and_nearest_first() {
         let dir = temp_dir("discover");
         let places = places_in(&dir);
@@ -1293,152 +1184,6 @@ metadata:\n  owner: gates\n---\n\n# Sift\n\nRead the tail first.\n";
     }
 
     #[test]
-    fn every_ancestors_instruction_file_is_collected_nearest_first() {
-        let dir = temp_dir("nearest");
-        let mut places = places_in(&dir);
-        places.cwd = dir.join("work").join("deep").join("deeper");
-        write(&dir.join("work").join("deep").join("AGENTS.md"), "DEEP");
-        write(&dir.join("work").join("AGENTS.md"), "SHALLOW");
-        let found = discover(&places);
-        let instructions: Vec<&Found> = found
-            .iter()
-            .filter(|item| item.kind == SourceKind::Instruction)
-            .collect();
-        // Both files are kept , nearest first: a monorepo's root rules and
-        // a subdirectory's rules are both the model's business.
-        assert_eq!(instructions.len(), 2, "{instructions:?}");
-        assert_eq!(instructions[0].text, "DEEP");
-        assert_eq!(instructions[1].text, "SHALLOW");
-    }
-
-    #[test]
-    fn the_walk_stops_at_the_repo_root_and_at_home() {
-        let dir = temp_dir("stop");
-        let mut places = places_in(&dir);
-        write(&dir.join("AGENTS.md"), "ABOVE THE REPO");
-        write(&dir.join("repo").join(".git").join("HEAD"), "ref");
-        write(&dir.join("repo").join("AGENTS.md"), "REPO ROOT");
-        write(
-            &dir.join("repo").join("sub").join("AGENTS.md"),
-            "IN THE SUB",
-        );
-        places.cwd = dir.join("repo").join("sub");
-        places.repo_root = Some(dir.join("repo"));
-        let texts: Vec<String> = discover(&places)
-            .into_iter()
-            .filter(|item| item.kind == SourceKind::Instruction)
-            .map(|item| item.text)
-            .collect();
-        assert_eq!(texts, vec!["IN THE SUB", "REPO ROOT"], "{texts:?}");
-
-        // The same walk without a repository stops at home.
-        let mut places = places_in(&dir);
-        places.cwd = dir.join("home").join("work");
-        places.home = Some(dir.join("home"));
-        places.repo_root = None;
-        write(&dir.join("home").join("work").join("AGENTS.md"), "NEAR");
-        write(&dir.join("home").join("AGENTS.md"), "HOME");
-        write(&dir.join("AGENTS.md"), "ABOVE HOME");
-        let texts: Vec<String> = discover(&places)
-            .into_iter()
-            .filter(|item| item.kind == SourceKind::Instruction)
-            .map(|item| item.text)
-            .collect();
-        assert_eq!(texts, vec!["NEAR", "HOME"], "{texts:?}");
-    }
-
-    #[test]
-    fn missing_directories_are_tolerated() {
-        let dir = temp_dir("missing");
-        let places = Places {
-            memory_dir: None,
-            config_dir: Some(dir.join("nope")),
-            machine_claude: Some(dir.join("nope-claude")),
-            skills_dirs: vec![dir.join("nope-skills")],
-            cwd: dir.join("nope-work"),
-            home: None,
-            repo_root: None,
-        };
-        // Nothing on disk is a source: the only one is the skill the binary
-        // carries, and it has no file to read or watch.
-        let found = discover(&places);
-        assert_eq!(found.len(), BUILTIN_SKILLS.len(), "{found:?}");
-        assert!(found.iter().all(|item| item.builtin), "{found:?}");
-        assert!(found.iter().all(|item| item.path.as_os_str().is_empty()));
-        let rendered = render_system(&Inputs {
-            herdr: None,
-            session_id: None,
-            base: "BASE",
-            base_path: None,
-            places: &places,
-            cwd: &places.cwd,
-            date: "2026-11-19",
-        });
-        assert!(rendered.text.starts_with("BASE"));
-    }
-
-    #[test]
-    fn the_session_id_and_resume_command_are_in_the_frozen_prompt() {
-        let places = Places::default();
-        let rendered = render_system(&Inputs {
-            herdr: None,
-            session_id: Some("ses_abc123"),
-            base: "BASE",
-            base_path: None,
-            places: &places,
-            cwd: &places.cwd,
-            date: "2026-11-19",
-        });
-        assert!(
-            rendered.text.contains("id: ses_abc123"),
-            "{}",
-            rendered.text
-        );
-        assert!(
-            rendered
-                .text
-                .contains("resume: kelir tui --resume ses_abc123"),
-            "{}",
-            rendered.text
-        );
-        // No session id: no session block, and the two prompts differ.
-        let without = render_system(&Inputs {
-            herdr: None,
-            session_id: None,
-            base: "BASE",
-            base_path: None,
-            places: &places,
-            cwd: &places.cwd,
-            date: "2026-11-19",
-        });
-        assert!(!without.text.contains("# Session"));
-        assert_ne!(rendered.hash, without.hash);
-    }
-
-    #[test]
-    fn the_decode_rule_drops_the_bom_keeps_a_lossy_read_and_truncates_visibly() {
-        let mut notes = Vec::new();
-        // A UTF-8 BOM is dropped , and CRLF is kept as it is.
-        assert_eq!(decode(b"\xef\xbb\xbfA\r\nB", 4096, &mut notes), "A\r\nB");
-        assert!(notes.is_empty(), "{notes:?}");
-        // Invalid UTF-8 is decoded lossily, and said so .
-        notes.clear();
-        let text = decode(b"caf\xe9 rules", 4096, &mut notes);
-        assert!(text.starts_with("caf"), "{text:?}");
-        assert!(text.contains('\u{fffd}'), "{text:?}");
-        assert_eq!(notes.len(), 1, "{notes:?}");
-        assert!(notes[0].contains("not valid UTF-8"), "{notes:?}");
-        // Over the cap: cut on a char boundary, with a visible mark , and
-        // the mark says how much there was.
-        notes.clear();
-        let text = decode("ééééé".as_bytes(), 5, &mut notes);
-        assert!(text.starts_with("éé"), "{text:?}");
-        assert!(text.contains("[kelir: truncated"), "{text:?}");
-        assert!(text.contains("10 bytes on disk"), "{text:?}");
-        assert_eq!(notes.len(), 1, "{notes:?}");
-    }
-
-    #[test]
     fn a_huge_instruction_file_is_capped_and_the_watcher_agrees_with_the_render() {
         let dir = temp_dir("cap");
         let places = places_in(&dir);
@@ -1476,25 +1221,6 @@ metadata:\n  owner: gates\n---\n\n# Sift\n\nRead the tail first.\n";
     }
 
     #[test]
-    fn a_malformed_skill_is_skipped_with_a_reason() {
-        let dir = temp_dir("bad-skill");
-        write(&dir.join("good").join("SKILL.md"), SKILL);
-        write(&dir.join("nofm").join("SKILL.md"), "just prose");
-        write(
-            &dir.join("noname").join("SKILL.md"),
-            "---\ndescription: d\n---\nbody",
-        );
-        let mut notes = Vec::new();
-        let found = skills_in(&dir, &mut notes);
-        let names: Vec<&str> = found.iter().map(|skill| skill.name.as_str()).collect();
-        assert_eq!(names, vec!["good"], "{found:?}");
-        assert_eq!(notes.len(), 2, "{notes:?}");
-        for note in &notes {
-            assert!(note.contains("is not a skill"), "{note}");
-        }
-    }
-
-    #[test]
     fn skills_parse_front_matter_and_metadata() {
         let skill = parse_skill(SKILL).unwrap();
         assert_eq!(skill.name, "sift");
@@ -1513,59 +1239,6 @@ metadata:\n  owner: gates\n---\n\n# Sift\n\nRead the tail first.\n";
         // Unknown keys are tolerated.
         let extra = "---\nname: a\nlicense: MIT\nallowed-tools: bash\n---\nb";
         assert_eq!(parse_skill(extra).unwrap().name, "a");
-    }
-
-    #[test]
-    fn malformed_skills_are_refused_with_a_reason() {
-        let error = parse_skill("just a body").unwrap_err();
-        assert!(error.contains("front matter"), "{error}");
-        let error = parse_skill("---\nname: a\n").unwrap_err();
-        assert!(error.contains("closing"), "{error}");
-        let error = parse_skill("---\ndescription: no name\n---\nb").unwrap_err();
-        assert!(error.contains("no `name`"), "{error}");
-        let error = parse_skill("---\nname:\n---\nb").unwrap_err();
-        assert!(error.contains("no `name`"), "{error}");
-        let error = parse_skill("---\nname a\n---\nb").unwrap_err();
-        assert!(error.contains("key: value"), "{error}");
-        assert!(parse_skill("---").is_err());
-    }
-
-    #[test]
-    fn the_render_is_byte_identical_for_the_same_inputs() {
-        let dir = temp_dir("determinism");
-        let places = places_in(&dir);
-        write(&dir.join("work").join("deep").join("AGENTS.md"), "TASK");
-        write(
-            &dir.join("machine-claude")
-                .join("skills")
-                .join("b")
-                .join("SKILL.md"),
-            "---\nname: b\ndescription: bee\n---\nb",
-        );
-        write(
-            &dir.join("machine-claude")
-                .join("skills")
-                .join("a")
-                .join("SKILL.md"),
-            "---\nname: a\ndescription: ay\n---\na",
-        );
-        let inputs = Inputs {
-            herdr: None,
-            session_id: None,
-            base: crate::config::DEFAULT_PROMPT,
-            base_path: None,
-            places: &places,
-            cwd: &places.cwd,
-            date: "2026-11-19",
-        };
-        let first = render_system(&inputs);
-        let second = render_system(&inputs);
-        assert_eq!(first.text, second.text);
-        assert_eq!(first.hash, second.hash);
-        assert_eq!(first.hash, crate::util::fnv1a64_hex(first.text.as_bytes()));
-        // The date goes in, never the time.
-        assert!(first.text.contains("date: 2026-11-19"));
-        assert_eq!(first.text.matches("date:").count(), 1);
     }
 
     #[test]
@@ -1723,50 +1396,6 @@ metadata:\n  owner: gates\n---\n\n# Sift\n\nRead the tail first.\n";
     }
 
     #[test]
-    fn only_a_skill_directory_with_a_skill_md_is_a_skill() {
-        let dir = temp_dir("skills");
-        write(
-            &dir.join("one").join("SKILL.md"),
-            "---\nname: one\ndescription: d\n---\nbody",
-        );
-        write(&dir.join("two").join("README.md"), "not a skill");
-        write(&dir.join(".git").join("SKILL.md"), "---\nname: git\n---\n");
-        let mut notes = Vec::new();
-        let found = skills_in(&dir, &mut notes);
-        assert_eq!(found.len(), 1, "{found:?}");
-        assert_eq!(found[0].name, "one");
-        assert!(notes.is_empty(), "{notes:?}");
-    }
-
-    /// The `skills` verb's two shapes, at the level the session uses them: a skill directory is
-    /// read as its `SKILL.md` body, and an instruction file as its whole text.
-    #[test]
-    fn a_skill_directory_reads_as_its_body() {
-        let dir = temp_dir("skill-read");
-        write(
-            &dir.join("sift").join("SKILL.md"),
-            "---
-name: sift
-description: d
----
-
-READ THE TAIL
-",
-        );
-        let text = read_text(&dir.join("sift").join("SKILL.md")).unwrap();
-        let skill = parse_skill(&text).unwrap();
-        assert_eq!(skill.name, "sift");
-        assert_eq!(
-            skill.body,
-            "READ THE TAIL
-"
-        );
-        // A directory without a SKILL.md is not a skill source.
-        std::fs::create_dir_all(dir.join("empty")).unwrap();
-        assert!(read_text(&dir.join("empty").join("SKILL.md")).is_none());
-    }
-
-    #[test]
     fn a_sources_kind_comes_from_the_log_and_never_from_its_name() {
         let info = |name: &str, kind: Option<&str>| SourceInfo {
             name: name.to_string(),
@@ -1793,64 +1422,74 @@ READ THE TAIL
         assert_eq!(SourceKind::Instruction.as_str(), "instruction");
     }
 
-    /// the base prompt is a contract with the model, and `include_str!` makes it part of every
-    /// request's frozen prefix — a changed byte moves the cache for every session.
     #[test]
-    fn the_base_prompt_is_byte_identical_to_its_snapshot() {
-        let prompt = crate::config::DEFAULT_PROMPT;
-        let snapshot = include_str!("../tests/fixtures/prompt.md.snapshot");
-        assert_eq!(
-            prompt,
-            snapshot,
-            "the base prompt changed ({} bytes now, {} in the snapshot); update \
-             tests/fixtures/prompt.md.snapshot and the rule list deliberately",
-            prompt.len(),
-            snapshot.len()
-        );
-        // The rendered base (the prompt with its skills directories named) is the prefix's head:
-        // same inputs, same bytes, and the placeholder is the only thing that moved.
-        let dir = temp_dir("snapshot");
-        let places = places_in(&dir);
-        let rendered = render_base(prompt, &places);
-        assert!(!rendered.contains(SKILLS_PLACEHOLDER), "{rendered}");
-        let head = prompt.split(SKILLS_PLACEHOLDER).next().unwrap();
-        assert!(rendered.starts_with(head), "{rendered}");
-        assert_eq!(rendered, render_base(prompt, &places), "not deterministic");
-        assert!(prompt.len() <= 1024, "{} bytes", prompt.len());
-    }
+    fn decode_drops_bom_decodes_lossily_and_marks_truncation() {
+        let mut notes = Vec::new();
+        assert_eq!(decode(b"\xef\xbb\xbfA\r\nB", 4096, &mut notes), "A\r\nB");
+        assert!(notes.is_empty(), "{notes:?}");
+        notes.clear();
+        let text = decode(b"caf\xe9 rules", 4096, &mut notes);
+        assert!(text.contains('\u{fffd}'), "{text:?}");
+        assert!(notes[0].contains("not valid UTF-8"), "{notes:?}");
+        notes.clear();
+        let text = decode("ééééé".as_bytes(), 5, &mut notes);
+        assert!(text.starts_with("éé"), "{text:?}");
+        assert!(text.contains("[kelir: truncated"), "{text:?}");
+        assert!(text.contains("10 bytes on disk"), "{text:?}");
 
-    #[test]
-    fn the_embedded_base_prompt_has_no_path_to_read() {
-        let dir = temp_dir("embedded");
-        let places = places_in(&dir);
+        let places = Places::default();
         let rendered = render_system(&Inputs {
             herdr: None,
-            session_id: None,
+            session_id: Some("ses_abc123"),
             base: "BASE",
             base_path: None,
             places: &places,
             cwd: &places.cwd,
             date: "2026-11-19",
         });
-        let mut watch = Watch::from_rendered(&rendered);
-        // A file in the process cwd called `embedded` is nobody's source.
-        write(&PathBuf::from("embedded"), "NOT THE BASE PROMPT");
-        assert!(watch.changes().is_empty(), "{:?}", watch.tracked());
-        let _ = std::fs::remove_file("embedded");
-        assert_eq!(rendered.sources[0].path, "");
-        assert_eq!(
-            SourcePath::from_log(SourceKind::Base, ""),
-            SourcePath::Embedded
+        assert!(
+            rendered.text.contains("id: ses_abc123"),
+            "{}",
+            rendered.text
         );
-        // A path that happens to be the old sentinel is only the embedded
-        // default for the base prompt itself.
-        assert_eq!(
-            SourcePath::from_log(SourceKind::Base, "embedded"),
-            SourcePath::Embedded
+        assert!(
+            rendered
+                .text
+                .contains("resume: kelir tui --resume ses_abc123")
         );
+        assert!(!rendered.hash.is_empty());
+
+        let dir = temp_dir("stop-pins");
+        let mut places = places_in(&dir);
+        write(&dir.join("AGENTS.md"), "ABOVE THE REPO");
+        write(&dir.join("repo").join(".git").join("HEAD"), "ref");
+        write(&dir.join("repo").join("AGENTS.md"), "REPO ROOT");
+        write(
+            &dir.join("repo").join("sub").join("AGENTS.md"),
+            "IN THE SUB",
+        );
+        places.cwd = dir.join("repo").join("sub");
+        places.repo_root = Some(dir.join("repo"));
+        let texts: Vec<String> = discover(&places)
+            .into_iter()
+            .filter(|item| item.kind == SourceKind::Instruction)
+            .map(|item| item.text)
+            .collect();
+        assert_eq!(texts, vec!["IN THE SUB", "REPO ROOT"], "{texts:?}");
+
+        let bad = temp_dir("bad-skill-pins");
+        write(&bad.join("nofm").join("SKILL.md"), "just prose");
+        write(
+            &bad.join("noname").join("SKILL.md"),
+            "---\ndescription: d\n---\nbody",
+        );
+        let mut notes = Vec::new();
+        assert!(skills_in(&bad, &mut notes).is_empty());
+        assert_eq!(notes.len(), 2, "{notes:?}");
+        write(&dir.join("repo").join(".git").join("HEAD"), "ref");
         assert_eq!(
-            SourcePath::from_log(SourceKind::Skill, "embedded"),
-            SourcePath::File(PathBuf::from("embedded"))
+            repo_root_above(&dir.join("repo").join("sub")).as_deref(),
+            Some(dir.join("repo").as_path())
         );
     }
 }

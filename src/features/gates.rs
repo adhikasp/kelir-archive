@@ -391,11 +391,7 @@ impl Gates {
     }
 }
 
-impl Feature for Gates {
-    fn name(&self) -> &'static str {
-        "gates"
-    }
-}
+impl Feature for Gates {}
 
 pub(crate) fn apply_turn_verdict(
     session: &mut crate::core::session::types::Session,
@@ -468,16 +464,8 @@ pub(crate) async fn apply_tool_verdict(
 }
 
 #[cfg(test)]
-mod tests {
+mod turn_tests {
     use super::*;
-
-    #[test]
-    fn a_fresh_gate_feature_has_no_runner_and_a_stable_name() {
-        let gates = Gates::new();
-        assert!(!gates.gated(crate::gates::Event::TurnEnd, None));
-        assert!(gates.runner().is_none());
-        assert_eq!(Feature::name(&gates), "gates");
-    }
 
     #[test]
     fn turn_counters_are_scoped_to_the_turn() {

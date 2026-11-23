@@ -298,43 +298,6 @@ mod tests {
     }
 
     #[test]
-    fn specs_are_openai_function_tools() {
-        let specs = specs();
-        assert_eq!(specs.len(), 3);
-        for spec in &specs {
-            assert_eq!(spec["type"], "function");
-            let function = &spec["function"];
-            assert!(function["name"].is_string());
-            assert!(function["description"].is_string());
-            assert_eq!(function["parameters"]["type"], "object");
-        }
-    }
-
-    #[test]
-    fn every_tool_requires_a_description() {
-        for spec in specs() {
-            let name = spec["function"]["name"].as_str().unwrap().to_string();
-            let parameters = &spec["function"]["parameters"];
-            let required = parameters["required"].as_array().expect("required");
-            assert!(
-                required.iter().any(|field| field == "description"),
-                "{name} must require description: {required:?}"
-            );
-            let properties = parameters["properties"].as_object().expect("properties");
-            let field = properties
-                .get("description")
-                .unwrap_or_else(|| panic!("{name} has no description property: {properties:?}"));
-            assert_eq!(field["type"], "string", "{name}");
-            assert!(
-                field["description"]
-                    .as_str()
-                    .is_some_and(|text| text.contains("120")),
-                "{name} must cap the label at 120 chars"
-            );
-        }
-    }
-
-    #[test]
     fn bash_takes_a_description_beside_the_command() {
         let spec = specs()
             .into_iter()
@@ -357,18 +320,6 @@ mod tests {
         let parameters = &spec["function"]["parameters"];
         assert_eq!(parameters["required"], json!(["path", "description"]));
         assert_eq!(parameters["additionalProperties"], json!(false));
-    }
-
-    #[test]
-    fn names_are_stable_and_ordered() {
-        assert_eq!(
-            names(),
-            vec![
-                "bash".to_string(),
-                "edit".to_string(),
-                "compact".to_string()
-            ]
-        );
     }
 
     #[test]

@@ -314,11 +314,7 @@ impl Mcp {
     }
 }
 
-impl Feature for Mcp {
-    fn name(&self) -> &'static str {
-        "mcp"
-    }
-}
+impl Feature for Mcp {}
 /// Run the `before_tool`/`after_tool` gates around one MCP call. The gates run off
 /// the loop; their log records are written by the loop when the call settles.
 async fn gated_mcp_call(
@@ -478,10 +474,5 @@ mod tests {
             matches!(&core.events[0], EventBody::Error { location, message, .. }
             if location == "mcp" && message.contains("gone"))
         );
-    }
-
-    #[test]
-    fn the_feature_has_a_stable_name() {
-        assert_eq!(Feature::name(&Mcp::new(broker())), "mcp");
     }
 }

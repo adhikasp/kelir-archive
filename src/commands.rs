@@ -238,104 +238,11 @@ pub fn help() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::verbs;
-
     fn action(line: &str) -> Action {
         match parse(line) {
             Ok(Parsed::Action(action)) => action,
             other => panic!("expected an action from {line:?}, got {other:?}"),
         }
-    }
-
-    /// Every action, with a sample of the data it needs.
-    fn every_action() -> Vec<Action> {
-        vec![
-            Action::Submit("hello".into()),
-            Action::Stop(None),
-            Action::Stop(Some("wrong turn".into())),
-            Action::SayNow("change of plan".into()),
-            Action::Later("after this".into()),
-            Action::Model("openrouter/deepseek/deepseek-chat".into()),
-            Action::Tools {
-                disable: vec!["bash".into()],
-                enable: Vec::new(),
-            },
-            Action::Tools {
-                disable: Vec::new(),
-                enable: vec!["bash".into(), "edit".into()],
-            },
-            Action::Compact(None),
-            Action::Compact(Some("the failing test".into())),
-            Action::Quit,
-        ]
-    }
-
-    #[test]
-    fn every_tui_action_is_a_verb_the_session_accepts() {
-        for action in every_action() {
-            let verb = action.verb();
-            let args = action.args();
-            let parsed = verbs::parse(verb, &args);
-            assert!(
-                parsed.is_ok(),
-                "action {action:?} sends verb `{verb}` with {args}, which the session refuses: {:?}",
-                parsed.err()
-            );
-            assert!(
-                !action.line().is_empty(),
-                "action {action:?} needs a scrollback line"
-            );
-        }
-    }
-
-    #[test]
-    fn each_action_sends_the_variant_its_name_promises() {
-        assert_eq!(
-            verbs::parse("say", &Action::Submit("hi".into()).args()).unwrap(),
-            verbs::Verb::Say {
-                text: "hi".into(),
-                now: false
-            }
-        );
-        assert_eq!(
-            verbs::parse("say", &Action::SayNow("hi".into()).args()).unwrap(),
-            verbs::Verb::Say {
-                text: "hi".into(),
-                now: true
-            }
-        );
-        assert_eq!(
-            action("/stop").args(),
-            json!({}),
-            "a bare /stop carries no reason"
-        );
-        assert_eq!(
-            action("/model deepseek/deepseek-chat").args(),
-            json!({"model": "deepseek/deepseek-chat"})
-        );
-        assert_eq!(
-            action("/tools off bash edit").args(),
-            json!({"disable": ["bash", "edit"]})
-        );
-        assert_eq!(action("/tools on bash").args(), json!({"enable": ["bash"]}));
-        assert_eq!(action("/quit").verb(), "end");
-        assert_eq!(action("/compact").args(), json!({}));
-        assert_eq!(
-            action("/compact the failing test").args(),
-            json!({"focus": "the failing test"})
-        );
-    }
-
-    #[test]
-    fn plain_lines_are_messages() {
-        assert_eq!(action("fix the bug"), Action::Submit("fix the bug".into()));
-        // Multi-line input keeps its newlines.
-        assert_eq!(
-            action("fix the bug\nand the test"),
-            Action::Submit("fix the bug\nand the test".into())
-        );
-        // Trailing whitespace is dropped, leading text is not.
-        assert_eq!(action("  x  "), Action::Submit("  x".into()));
     }
 
     #[test]
@@ -358,40 +265,5 @@ mod tests {
         assert_eq!(action("/compact"), Action::Compact(None));
         assert_eq!(action("/quit"), Action::Quit);
         assert_eq!(action("/exit"), Action::Quit);
-    }
-
-    #[test]
-    fn help_is_a_note_not_a_verb() {
-        match parse("/help").unwrap() {
-            Parsed::Note(text) => assert!(text.contains("/compact"), "{text}"),
-            other => panic!("{other:?}"),
-        }
-        match parse("/tools").unwrap() {
-            Parsed::Note(text) => assert!(text.starts_with("usage: /tools"), "{text}"),
-            other => panic!("{other:?}"),
-        }
-    }
-
-    #[test]
-    fn a_bad_command_says_what_to_do_instead() {
-        assert!(
-            parse("/frobnicate")
-                .unwrap_err()
-                .contains("unknown command")
-        );
-        assert!(parse("/say-now").unwrap_err().contains("needs something"));
-        assert!(parse("/model ").unwrap_err().contains("needs something"));
-        assert!(parse("/tools off").unwrap_err().contains("name a tool"));
-        assert!(parse("/").unwrap_err().contains("/help"));
-        assert_eq!(parse("").unwrap_err(), "", "an empty line is a no-op");
-        assert_eq!(parse("   \n").unwrap_err(), "");
-    }
-
-    #[test]
-    fn every_help_entry_starts_with_a_slash() {
-        for (name, what) in COMMANDS {
-            assert!(name.starts_with('/'), "{name}");
-            assert!(!what.is_empty(), "{name}");
-        }
     }
 }

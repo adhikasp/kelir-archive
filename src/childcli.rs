@@ -524,41 +524,15 @@ mod tests {
     }
 
     #[test]
-    fn a_tree_is_built_from_parent_links_and_orphans_are_roots() {
-        let tree = build_tree(vec![
-            node("a", None, 0),
-            node("b", Some("a"), 1),
-            node("c", Some("b"), 2),
-            node("d", Some("a"), 1),
-            node("lost", Some("gone"), 1),
-        ]);
-        assert_eq!(tree.len(), 2);
-        assert_eq!(tree[0].id, "a");
-        assert_eq!(tree[0].children.len(), 2);
-        assert_eq!(tree[0].children[0].children[0].id, "c");
-        assert_eq!(tree[1].id, "lost");
-    }
-
-    #[test]
-    fn rendering_indents_children() {
-        let text = render(&build_tree(vec![
-            node("a", None, 0),
-            node("b", Some("a"), 1),
-        ]));
+    fn a_tree_renders_with_indent_and_every_json_column() {
+        let tree = build_tree(vec![node("a", None, 0), node("b", Some("a"), 1)]);
+        let text = render(&tree);
         let lines: Vec<&str> = text.lines().collect();
         assert!(lines[0].starts_with("a  running  d0"), "{text}");
         assert!(lines[1].starts_with("  b  running  d1"), "{text}");
         assert!(lines[1].contains("cache 50%"), "{text}");
-        assert_eq!(lines.len(), 2, "{text}");
         assert_eq!(render(&[]), "no sessions\n");
-    }
-
-    #[test]
-    fn the_json_tree_nests_children_and_carries_every_column() {
-        let json = to_json(&build_tree(vec![
-            node("a", None, 0),
-            node("b", Some("a"), 1),
-        ]));
+        let json = to_json(&tree);
         assert_eq!(json[0]["children"][0]["id"], "b");
         for key in [
             "id",
@@ -573,6 +547,23 @@ mod tests {
         ] {
             assert!(json[0].get(key).is_some(), "missing {key}");
         }
+        assert_eq!(json[0]["cache_hit_ratio"], 0.5);
+    }
+
+    #[test]
+    fn a_tree_is_built_from_parent_links_and_orphans_are_roots() {
+        let tree = build_tree(vec![
+            node("a", None, 0),
+            node("b", Some("a"), 1),
+            node("c", Some("b"), 2),
+            node("d", Some("a"), 1),
+            node("lost", Some("gone"), 1),
+        ]);
+        assert_eq!(tree.len(), 2);
+        assert_eq!(tree[0].id, "a");
+        assert_eq!(tree[0].children.len(), 2);
+        assert_eq!(tree[0].children[0].children[0].id, "c");
+        assert_eq!(tree[1].id, "lost");
     }
 
     #[test]

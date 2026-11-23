@@ -117,26 +117,6 @@ pub fn token_from_env() -> Option<String> {
         .filter(|token| !token.is_empty())
 }
 
-/// Make a directory owner-only, the same way [`restrict_to_owner`] makes a file: `0700` on Unix and
-/// the owner-only DACL on Windows.
-pub fn restrict_dir_to_owner(dir: &Path) -> Result<(), String> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt as _;
-        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))
-            .map_err(|error| format!("cannot restrict {}: {error}", dir.display()))
-    }
-    #[cfg(windows)]
-    {
-        crate::perm::restrict_file_to_owner(dir)
-    }
-    #[cfg(not(any(unix, windows)))]
-    {
-        let _ = dir;
-        Ok(())
-    }
-}
-
 /// Make a file's permissions owner-only: `0600` on Unix, and on Windows a protected DACL with
 /// one `FILE_ALL_ACCESS` ACE for this process's user.
 pub fn restrict_to_owner(path: &Path) -> Result<(), String> {
@@ -592,7 +572,7 @@ mod tests {
 
     #[test]
     fn a_token_is_256_bits_of_hex_and_no_two_are_alike() {
-        let mut seen = HashSet::new();
+        let mut seen = std::collections::HashSet::new();
         for _ in 0..500 {
             let token = new_token();
             assert_eq!(token.len(), TOKEN_BYTES * 2, "{token}");
@@ -607,18 +587,19 @@ mod tests {
     }
 
     #[test]
-    fn a_comparison_accepts_only_the_exact_token() {
-        let token = "0123456789abcdef0123456789abcdef";
-        assert!(same(token, token));
-        assert!(!same(token, &token[1..]), "a prefix matched");
-        assert!(!same(token, "0123456789abcdef0123456789abcdee"));
-        assert!(!same(token, ""));
-        assert!(!same("", ""), "two empty strings are not a match");
-    }
-
-    #[test]
     fn a_job_id_is_one_plain_path_component() {
-        for good in ["bg_01j8", "12-3-2", "bg_01J8.X", "a_b-c.d"] {
+        for good in [
+            "bg_01j8",
+            "12-3-2",
+            "bg_01J8.X",
+            "a_b-c.d",
+            // Names that merely start with a device name are ordinary files.
+            "console",
+            "nullable",
+            "bg_com1",
+            "com10",
+            &"x".repeat(MAX_ID),
+        ] {
             assert!(valid_job_id(good), "{good}");
         }
         for bad in [
@@ -651,34 +632,31 @@ mod tests {
             "COM\u{b9}",
             "bg_esc.",
             "bg_esc ",
+            &"x".repeat(MAX_ID + 1),
         ] {
             assert!(!valid_job_id(bad), "{bad} was accepted");
         }
-        // A name that merely starts with a device name is a normal file.
-        for good in ["console", "nullable", "bg_com1", "com10"] {
-            assert!(valid_job_id(good), "{good}");
-        }
-        assert!(!valid_job_id(&"x".repeat(MAX_ID + 1)));
-        assert!(valid_job_id(&"x".repeat(MAX_ID)));
     }
 
     #[test]
-    fn a_path_inside_the_base_is_accepted_even_before_it_exists() {
+    fn exact_tokens_and_paths_stay_inside_the_base() {
+        let token = "0123456789abcdef0123456789abcdef";
+        assert!(same(token, token));
+        for bad in [&token[1..], "0123456789abcdef0123456789abcdee", ""] {
+            assert!(!same(token, bad), "a prefix or different token matched");
+        }
+        assert!(!same("", ""), "two empty strings are not a match");
+
         let dir = temp_dir("inside");
         let inside = dir.join("job.out");
         let resolved = resolve_inside(&dir, &crate::util::path_string(&inside)).unwrap();
         assert!(resolved.starts_with(std::fs::canonicalize(&dir).unwrap()));
-        let relative = resolve_inside(&dir, "job.out").unwrap();
-        assert_eq!(relative, resolved);
-        // A name whose parent does not exist yet either.
-        let deep = resolve_inside(&dir, "a/b/c.out").unwrap();
-        assert!(deep.ends_with(std::path::Path::new("a").join("b").join("c.out")));
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn a_path_that_escapes_the_base_is_refused() {
-        let dir = temp_dir("escape");
+        assert_eq!(resolve_inside(&dir, "job.out").unwrap(), resolved);
+        assert!(
+            resolve_inside(&dir, "a/b/c.out")
+                .unwrap()
+                .ends_with(std::path::Path::new("a").join("b").join("c.out"))
+        );
         std::fs::create_dir_all(dir.join("bg")).unwrap();
         for bad in [
             "../elsewhere",
@@ -692,13 +670,12 @@ mod tests {
                 "{bad} escaped"
             );
         }
-        // A backslash is a separator only on Windows; on Unix it is an ordinary character, so
-        // `..\..\elsewhere` is one harmless filename there and an escape here (; the Linux gate caught the
         #[cfg(windows)]
-        {
-            assert!(resolve_inside(&dir.join("bg"), r"..\..\elsewhere").is_err());
-            assert!(resolve_inside(&dir, r"D:\elsewhere").is_err());
-            assert!(resolve_inside(&dir, r"\\?\C:\Windows").is_err());
+        for bad in [r"..\..\elsewhere", r"D:\elsewhere", r"\\?\C:\Windows"] {
+            assert!(
+                resolve_inside(&dir.join("bg"), bad).is_err(),
+                "{bad} escaped"
+            );
         }
         let _ = std::fs::remove_dir_all(&dir);
     }

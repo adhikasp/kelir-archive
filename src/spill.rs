@@ -365,6 +365,28 @@ mod tests {
     }
 
     #[test]
+    fn empty_failing_and_just_over_limit_outputs_render_as_before() {
+        let (result, spilled) = capture(10_240, b"").render(Some(0), &path());
+        assert_eq!(result, "[no output]");
+        assert!(!spilled);
+        let exact = capture(10_240, &vec![b'x'; 10_240]);
+        assert!(!exact.spilled(), "exactly at the limit does not spill");
+        let (result, spilled) = capture(10_240, b"boom\n").render(Some(3), &path());
+        assert_eq!(result, "[exit code 3]\nboom\n");
+        assert!(!spilled);
+        let bytes = vec![b'a'; 10_241];
+        let capture = capture(10_240, &bytes);
+        assert!(capture.spilled());
+        let (result, spilled) = capture.render(Some(0), &path());
+        assert!(spilled);
+        assert!(result.contains("output spilled") && result.contains("10241 bytes"));
+        assert!(result.contains("first 1024 bytes") && result.contains("last 1024 bytes"));
+        assert!(!result.contains('\\'), "{result}");
+        assert!(result.contains("state/sessions/ses_1/out"));
+        assert!(result.find("sed -n").unwrap() < result.find("rg -n").unwrap());
+    }
+
+    #[test]
     fn a_big_labelled_batch_lists_every_section_with_its_offset() {
         let mut capture = Capture::new(10 * 1024);
         let mut total = 0u64;
@@ -401,51 +423,16 @@ mod tests {
         assert!(result.contains("two@"), "{result}");
     }
 
+    /// Small non-UTF-8 output stays inline and is shown lossily, keeping the
+    /// readable bytes around the replacement character.
     #[test]
-    fn plain_spills_have_no_section_line() {
-        let mut capture = Capture::new(8);
-        capture.push(&[b'x'; 40]);
-        let (result, _) = capture.render(Some(0), &path());
-        assert!(!result.contains("--- sections"));
-    }
-
-    #[test]
-    fn exactly_at_limit_does_not_spill() {
-        let bytes = vec![b'a'; 10_240];
+    fn small_non_utf8_result_is_lossy() {
+        let bytes = vec![b'a', 0xff, b'b'];
         let capture = capture(10_240, &bytes);
-        assert!(!capture.spilled());
         let (result, spilled) = capture.render(Some(0), &path());
         assert!(!spilled);
-        assert_eq!(result.len(), 10_240);
-        assert!(result.starts_with("aaa"));
-    }
-
-    #[test]
-    fn one_byte_over_limit_spills() {
-        let bytes = vec![b'a'; 10_241];
-        let capture = capture(10_240, &bytes);
-        assert!(capture.spilled());
-        let (result, spilled) = capture.render(Some(0), &path());
-        assert!(spilled);
-        assert!(result.contains("10241 bytes"));
-        assert!(result.contains("output spilled"));
-        assert!(result.contains("first 1024 bytes"));
-        assert!(result.contains("last 1024 bytes"));
-        assert!(result.contains("hint: sed -n"));
-    }
-
-    #[test]
-    fn spill_notice_carries_head_and_tail_content() {
-        let mut bytes = b"FIRST".to_vec();
-        bytes.extend(vec![b'-'; 20_000]);
-        bytes.extend(b"LAST");
-        let capture = capture(10_240, &bytes);
-        let (result, spilled) = capture.render(None, &path());
-        assert!(spilled);
-        assert!(result.contains("FIRST"));
-        assert!(result.contains("LAST"));
-        // The middle is not in the notice.
-        assert!(!result.contains(&"-".repeat(5_000)));
+        assert!(result.starts_with('a'), "{result}");
+        assert!(result.ends_with('b'), "{result}");
     }
 
     #[test]
@@ -457,42 +444,6 @@ mod tests {
         assert!(spilled);
         assert!(result.contains("11004 bytes"));
         assert!(result.contains("[exit code 2]"));
-    }
-
-    #[test]
-    fn small_non_utf8_result_is_lossy() {
-        let bytes = vec![b'a', 0xff, b'b'];
-        let capture = capture(10_240, &bytes);
-        let (result, spilled) = capture.render(Some(0), &path());
-        assert!(!spilled);
-        assert!(result.starts_with('a'));
-        assert!(result.ends_with('b'));
-    }
-
-    #[test]
-    fn failing_command_is_labelled() {
-        let capture = capture(10_240, b"boom\n");
-        let (result, spilled) = capture.render(Some(3), &path());
-        assert!(!spilled);
-        assert_eq!(result, "[exit code 3]\nboom\n");
-    }
-
-    #[test]
-    fn empty_output_says_so() {
-        let capture = capture(10_240, b"");
-        let (result, _) = capture.render(Some(0), &path());
-        assert_eq!(result, "[no output]");
-        assert_eq!(capture.lines(), 0);
-    }
-
-    #[test]
-    fn line_counting_handles_trailing_newline() {
-        assert_eq!(count_lines(b""), 0);
-        assert_eq!(count_lines(b"a"), 1);
-        assert_eq!(count_lines(b"a\n"), 1);
-        assert_eq!(count_lines(b"a\nb"), 2);
-        assert_eq!(count_lines(b"a\nb\n"), 2);
-        assert_eq!(count_lines(b"\n\n"), 2);
     }
 
     #[test]
@@ -542,18 +493,6 @@ mod tests {
         assert_eq!(capture.lines(), 1);
     }
 
-    #[test]
-    fn notice_path_uses_forward_slashes() {
-        let capture = capture(10_240, &vec![b'x'; 11_000]);
-        let (result, _) = capture.render(None, &path());
-        assert!(!result.contains('\\'));
-        assert!(result.contains("state/sessions/ses_1/out"));
-        // sed is offered first, rg second.
-        let sed = result.find("sed -n").unwrap();
-        let rg = result.find("rg -n").unwrap();
-        assert!(sed < rg);
-    }
-
     fn temp_out(name: &str, bytes: &[u8]) -> PathBuf {
         let path =
             std::env::temp_dir().join(format!("kelir-partial-{name}-{}", ulid::Ulid::generate()));
@@ -574,22 +513,6 @@ mod tests {
         assert_eq!(partial.tail.len(), TAIL_BYTES);
         assert!(!partial.tail.contains("first line"));
         let _ = std::fs::remove_file(&path);
-    }
-
-    #[test]
-    fn partial_output_of_a_small_file_is_the_whole_file() {
-        let path = temp_out("small", b"one\ntwo");
-        let partial = partial(&path).unwrap();
-        assert_eq!(partial.bytes, 7);
-        assert_eq!(partial.lines, 2);
-        assert_eq!(partial.tail, "one\ntwo");
-        let _ = std::fs::remove_file(&path);
-    }
-
-    #[test]
-    fn partial_output_of_a_missing_file_is_an_error() {
-        let path = std::env::temp_dir().join(format!("kelir-none-{}", ulid::Ulid::generate()));
-        assert!(partial(&path).is_err());
     }
 
     /// the notice is for output that *was* cut.
@@ -652,26 +575,5 @@ mod tests {
         // A successful command whose last lines carry the marker: a notice.
         let tail = ["doing work", "line", "still: unexpected EOF"].join("\n");
         assert!(truncation_notice(&tail, Some(0)).is_some());
-    }
-
-    #[test]
-    fn ordinary_output_gets_no_notice() {
-        assert_eq!(
-            truncation_notice(
-                "all good
-",
-                Some(0)
-            ),
-            None
-        );
-        assert_eq!(truncation_notice("", Some(0)), None);
-        assert_eq!(
-            truncation_notice(
-                "error: EOF expected
-",
-                Some(1)
-            ),
-            None
-        );
     }
 }

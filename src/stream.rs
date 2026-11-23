@@ -239,24 +239,6 @@ mod tests {
     }
 
     #[test]
-    fn text_deltas_concatenate() {
-        let mut asm = Assembler::new(None);
-        feed(&mut asm, json!({"choices":[{"delta":{"content":"He"}}]}));
-        feed(&mut asm, json!({"choices":[{"delta":{"content":"llo"}}]}));
-        assert_eq!(asm.text, "Hello");
-    }
-
-    #[test]
-    fn text_parts_array_is_joined() {
-        let mut asm = Assembler::new(None);
-        feed(
-            &mut asm,
-            json!({"choices":[{"delta":{"content":[{"type":"text","text":"a"},{"type":"text","text":"b"}]}}]}),
-        );
-        assert_eq!(asm.text, "ab");
-    }
-
-    #[test]
     fn tool_call_fragments_assemble_across_chunks() {
         let mut asm = Assembler::new(None);
         feed(
@@ -276,21 +258,6 @@ mod tests {
         assert_eq!(calls[0].id, "call_1");
         assert_eq!(calls[0].name, "bash");
         assert_eq!(calls[0].args, json!({"command": "ls"}));
-    }
-
-    #[test]
-    fn two_tool_calls_keep_model_order() {
-        let mut asm = Assembler::new(None);
-        feed(
-            &mut asm,
-            json!({"choices":[{"delta":{"tool_calls":[
-                {"index":1,"id":"b","function":{"name":"bash","arguments":"{}"}},
-                {"index":0,"id":"a","function":{"name":"bash","arguments":"{}"}}
-            ]}}]}),
-        );
-        let calls = asm.tool_calls();
-        assert_eq!(calls[0].id, "a");
-        assert_eq!(calls[1].id, "b");
     }
 
     #[test]

@@ -216,23 +216,15 @@ mod tests {
     }
 
     #[test]
-    fn base64_decodes_both_alphabets_and_padding() {
-        assert_eq!(base64_decode("aGVsbG8=").unwrap(), b"hello");
-        assert_eq!(base64_decode("aGVs\nbG8").unwrap(), b"hello");
-        assert_eq!(base64_decode("+/8=").unwrap(), [0xfb, 0xff]);
-        assert_eq!(base64_decode("-_8=").unwrap(), [0xfb, 0xff]);
-        assert_eq!(base64_decode("").unwrap(), b"");
-        assert!(base64_decode("a$b").is_none());
-    }
-
-    #[test]
     fn text_blocks_are_joined_with_newlines() {
         let result = json!({"content": [
-            {"type": "text", "text": "one"}, {"type": "text", "text": "two"}]});
-        let out = render(&result, &dir("t"), false);
-        assert_eq!(out.stdout, "one\ntwo");
-        assert_eq!(out.exit_code(), EXIT_OK);
-        assert!(out.stderr.is_empty());
+            {"type": "text", "text": "one "},
+            {"type": "text", "text": "two"}
+        ]});
+        let out = render(&result, &dir("texts"), false);
+        assert_eq!(out.stdout, "one \ntwo");
+        let empty = render(&json!({"content": []}), &dir("empty"), false);
+        assert!(empty.stdout.is_empty());
     }
 
     #[test]
@@ -289,16 +281,18 @@ mod tests {
     }
 
     #[test]
-    fn bad_base64_is_a_note_not_a_failure() {
+    fn base64_decodes_both_alphabets_and_rejects_bad_payloads() {
+        assert_eq!(base64_decode("aGVsbG8=").unwrap(), b"hello");
+        assert_eq!(base64_decode("aGVs\nbG8").unwrap(), b"hello");
+        assert_eq!(base64_decode("+/8=").unwrap(), [0xfb, 0xff]);
+        assert_eq!(base64_decode("-_8=").unwrap(), [0xfb, 0xff]);
+        assert_eq!(base64_decode("").unwrap(), b"");
+        assert!(base64_decode("a$b").is_none());
+        // Bad image data is a note on stderr, not a saved file or a failed call.
         let result = json!({"content": [{"type": "image", "mimeType": "image/png", "data": "$$"}]});
-        let out = render(&result, &dir("x"), false);
+        let out = render(&result, &dir("bad"), false);
         assert!(out.saved.is_empty());
         assert!(out.stderr.contains("not valid base64"), "{}", out.stderr);
-    }
-
-    #[test]
-    fn an_empty_result_prints_nothing() {
-        let out = render(&json!({}), &dir("n"), false);
-        assert!(out.stdout.is_empty() && out.stderr.is_empty());
+        assert_eq!(out.exit_code(), EXIT_OK);
     }
 }

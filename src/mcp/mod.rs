@@ -121,15 +121,20 @@ pub fn loggable_args(args: &Value) -> Value {
 }
 
 #[cfg(test)]
-mod loggable_args_tests {
+mod tests {
     use super::*;
     use serde_json::json;
 
     #[test]
     fn values_are_replaced_and_keys_kept() {
-        let logged =
-            loggable_args(&json!({"q": "CANARY", "n": [1, "CANARY"], "o": {"k": "CANARY"}}));
-        assert!(!logged.to_string().contains("CANARY"));
-        assert!(logged["o"]["k"].is_string() && logged["n"].as_array().unwrap().len() == 2);
+        let out = loggable_args(
+            &json!({"token": "secret", "n": 3, "ok": true, "nil": null, "xs": ["abc"]}),
+        );
+        assert_eq!(out["token"], "<string, 6 bytes>");
+        assert_eq!(out["n"], "<number>");
+        assert_eq!(out["ok"], "<bool>");
+        assert_eq!(out["nil"], Value::Null);
+        assert_eq!(out["xs"][0], "<string, 3 bytes>");
+        assert!(!out.to_string().contains("secret"));
     }
 }

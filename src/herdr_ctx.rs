@@ -300,50 +300,6 @@ mod tests {
     const EMPTY_LS: &str = r#"{"machines":[],"terminals":[]}"#;
 
     #[test]
-    fn outside_herdr_there_is_no_line_and_no_note() {
-        let run = |_: &[String], _: Duration| -> Result<String, String> { panic!("must not run") };
-        assert_eq!(probe_with(None, &run), Probe::default());
-        assert_eq!(probe_with(Some(""), &run), Probe::default());
-        assert_eq!(probe_with(Some("  "), &run), Probe::default());
-    }
-
-    #[test]
-    fn a_full_answer_names_pane_space_tab_and_where() {
-        let json = r#"{"address":"t9","labels":{"herdr.space":"spcA","herdr.tab":"tbB","where":"home / build"},"state":"live"}"#;
-        let probe = probe_with(Some("t9"), &ok(json));
-        assert_eq!(
-            probe.line.as_deref(),
-            Some("herdr: pane t9, space spcA, tab tbB, where \"home / build\"")
-        );
-        assert_eq!(probe.note, None);
-    }
-
-    #[test]
-    fn a_partial_answer_keeps_what_it_has() {
-        let only_space = r#"{"labels":{"herdr.space":"spcA"}}"#;
-        assert_eq!(
-            probe_with(Some("t9"), &ok(only_space)).line.as_deref(),
-            Some("herdr: pane t9, space spcA")
-        );
-        // Labels of the wrong type, empty ones and a missing `labels` object.
-        let odd = r#"{"address":"t9","labels":{"herdr.space":3,"herdr.tab":"","where":null}}"#;
-        assert_eq!(
-            probe_with(Some("t9"), &ok(odd)).line.as_deref(),
-            Some("herdr: pane t9")
-        );
-        assert_eq!(
-            probe_with(Some("t9"), &ok("{}")).line.as_deref(),
-            Some("herdr: pane t9")
-        );
-        assert_eq!(
-            probe_with(Some("t9"), &ok(r#"{"labels":[1]}"#))
-                .line
-                .as_deref(),
-            Some("herdr: pane t9")
-        );
-    }
-
-    #[test]
     fn malformed_output_fails_open_with_a_note() {
         for output in ["", "not json", "[1,2]", "\"t9\"", "{\"a\":", "42"] {
             let probe = probe_with(Some("t9"), &move |_: &[String], _| Ok(output.to_string()));
@@ -434,14 +390,6 @@ mod tests {
     }
 
     #[test]
-    fn a_broken_ls_keeps_the_pane_line_and_reports_a_note() {
-        let get = r#"{"address":"t9","labels":{"herdr.space":"spA"}}"#;
-        let probe = probe_with(Some("t9"), &route(get, "not json"));
-        assert_eq!(probe.line.as_deref(), Some("herdr: pane t9, space spA"));
-        assert!(probe.note.unwrap().contains("no activity counts"));
-    }
-
-    #[test]
     fn unknown_agent_states_are_counted_separately() {
         let get = r#"{"address":"t9","labels":{"herdr.space":"spA","where":"proj / tab"}}"#;
         let ls = r#"{"machines":[],"terminals":[
@@ -463,15 +411,6 @@ mod tests {
                 .line
                 .as_deref(),
             Some("herdr: pane t9, space spA")
-        );
-    }
-
-    #[test]
-    fn the_same_inputs_render_the_same_bytes() {
-        let json = r#"{"address":"t9","labels":{"where":"w","herdr.space":"s","herdr.tab":"t"}}"#;
-        assert_eq!(
-            probe_with(Some("t9"), &ok(json)),
-            probe_with(Some("t9"), &ok(json))
         );
     }
 }

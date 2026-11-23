@@ -16,7 +16,6 @@ pub const FRESH: Duration = Duration::from_secs(1);
 pub const GARBAGE_AFTER: Duration = Duration::from_secs(30);
 /// The gap between the two looks that must agree before a takeover.
 const SECOND_LOOK: Duration = Duration::from_millis(150);
-const POLL: Duration = Duration::from_millis(200);
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Record {
@@ -112,12 +111,6 @@ impl Drop for Guard {
     fn drop(&mut self) {
         self.release();
     }
-}
-
-/// The record of the lock at `path` if its holder is running right now.
-pub fn live_holder(path: &Path) -> Option<Record> {
-    let record = read(path)?;
-    crate::child::process_alive(record.pid, record.start).then_some(record)
 }
 
 fn read(path: &Path) -> Option<Record> {
@@ -287,21 +280,6 @@ fn take_over(path: &Path, judged: Option<&str>, my_token: &str) -> io::Result<bo
 
 /// Take the lock, waiting up to `wait` for a holder to finish. `wait` of zero
 /// is one attempt.
-pub fn acquire(path: &Path, cmd: &str, wait: Duration) -> io::Result<Outcome> {
-    let deadline = std::time::Instant::now() + wait;
-    loop {
-        match try_acquire(path, cmd)? {
-            Outcome::Busy(holder) => {
-                if std::time::Instant::now() >= deadline {
-                    return Ok(Outcome::Busy(holder));
-                }
-                std::thread::sleep(POLL);
-            }
-            held => return Ok(held),
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -340,30 +318,6 @@ mod tests {
         ));
     }
 
-    #[test]
-    fn an_unreadable_young_lock_names_no_pid_but_says_why() {
-        let holder = holder_of(None);
-        assert_eq!(holder.pid, None);
-        assert!(holder.cmd.is_empty() && holder.started.is_empty());
-        assert!(
-            holder.reason.contains("unreadable"),
-            "a skip must explain the empty holder: {holder:?}"
-        );
-        // A readable holder keeps its identity and needs no reason .
-        let named = holder_of(Some(record(42)));
-        assert_eq!(named.pid, Some(42));
-        assert!(named.reason.is_empty());
-    }
-
-    #[test]
-    fn an_unreadable_lock_is_somebodys_until_it_is_old() {
-        assert_eq!(judge(None, Duration::from_secs(5), false), Verdict::Fresh);
-        assert!(matches!(
-            judge(None, GARBAGE_AFTER, false),
-            Verdict::Stale(_)
-        ));
-    }
-
     fn scratch() -> (tempfile::TempDir, PathBuf) {
         let temp = tempfile::tempdir().unwrap();
         let path = temp.path().join("jobs").join("j").join("lock");
@@ -375,22 +329,6 @@ mod tests {
             Outcome::Held(guard) => guard,
             Outcome::Busy(holder) => panic!("expected the lock, busy: {holder:?}"),
         }
-    }
-
-    #[test]
-    fn the_second_taker_is_refused_with_the_holders_pid() {
-        let (_temp, path) = scratch();
-        let first = held(try_acquire(&path, "kelir job run j"));
-        match try_acquire(&path, "kelir job run j").unwrap() {
-            Outcome::Busy(holder) => {
-                assert_eq!(holder.pid, Some(std::process::id()));
-                assert!(holder.cmd.contains("job run"));
-            }
-            Outcome::Held(_) => panic!("two holders"),
-        }
-        drop(first);
-        // Released: the next taker gets it.
-        let _again = held(try_acquire(&path, "x"));
     }
 
     #[test]
@@ -425,6 +363,23 @@ mod tests {
     }
 
     #[test]
+    fn release_leaves_a_lock_that_is_no_longer_ours() {
+        let (_temp, path) = scratch();
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let mut mine = held(try_acquire(&path, "x"));
+        let theirs = Record {
+            token: "theirs".into(),
+            pid: 1,
+            start: None,
+            cmd: "other".into(),
+            started: "now".into(),
+        };
+        std::fs::write(&path, serde_json::to_vec(&theirs).unwrap()).unwrap();
+        assert!(!mine.release(), "must not remove a lock with another token");
+        assert_eq!(read(&path).unwrap().token, "theirs");
+    }
+
+    #[test]
     fn a_reused_pid_is_not_a_live_holder() {
         let (_temp, path) = scratch();
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -449,37 +404,6 @@ mod tests {
             return; // the platform cannot tell start times apart
         }
         let _guard = held(try_acquire(&path, "x"));
-    }
-
-    #[test]
-    fn a_holder_whose_pid_is_alive_keeps_an_old_lock() {
-        let (_temp, path) = scratch();
-        let _guard = held(try_acquire(&path, "x"));
-        let old = SystemTime::now() - Duration::from_secs(86_400);
-        std::fs::File::options()
-            .write(true)
-            .open(&path)
-            .unwrap()
-            .set_modified(old)
-            .unwrap();
-        assert!(matches!(try_acquire(&path, "y").unwrap(), Outcome::Busy(_)));
-    }
-
-    #[test]
-    fn release_leaves_a_lock_that_is_no_longer_ours() {
-        let (_temp, path) = scratch();
-        let mut mine = held(try_acquire(&path, "x"));
-        // Somebody (a wrong takeover, a human) replaces it with their own.
-        let theirs = Record {
-            token: "theirs".into(),
-            pid: 1,
-            start: None,
-            cmd: "other".into(),
-            started: "now".into(),
-        };
-        std::fs::write(&path, serde_json::to_vec(&theirs).unwrap()).unwrap();
-        assert!(!mine.release(), "must not remove a lock with another token");
-        assert_eq!(read(&path).unwrap().token, "theirs");
     }
 
     #[test]

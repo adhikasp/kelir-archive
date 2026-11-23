@@ -287,15 +287,7 @@ mod tests {
     }
 
     fn user(text: &str) -> LogEvent {
-        LogEvent::new(
-            2,
-            EventBody::User {
-                text: text.into(),
-                from: "cli".into(),
-                delivery: "now".into(),
-                attachments: vec![],
-            },
-        )
+        user_at(2, text, "cli")
     }
 
     #[test]
@@ -406,9 +398,10 @@ mod tests {
     }
 
     /// An attachment is a user message holding an image part, built from the
-    /// file at request time: the log never holds the bytes.
+    /// file at request time: the log never holds the bytes. A missing file is
+    /// an error, never a silent skip.
     #[test]
-    fn an_attachment_source_renders_as_one_image_part_at_the_tail() {
+    fn attachment_sources_render_at_the_tail_or_fail() {
         let dir = temp_dir("attachment");
         std::fs::create_dir_all(dir.join("attachments")).unwrap();
         // A minimal PNG header (signature, IHDR, 1x1): the fold does not
@@ -420,20 +413,22 @@ mod tests {
         png.extend_from_slice(&1u32.to_be_bytes());
         png.extend_from_slice(&[8, 6, 0, 0, 0]);
         std::fs::write(dir.join("attachments/1-x.png"), png).unwrap();
-        let events = vec![
-            started(),
-            user("what is in this?"),
-            LogEvent::new(
-                3,
-                EventBody::Source {
-                    kind: "attachment".into(),
-                    name: "attachments/1-x.png".into(),
-                    text: None,
-                    path: Some("attachments/1-x.png".into()),
-                },
-            ),
-        ];
-        let folded = fold(&events, &dir).unwrap();
+        let events_for = |name: &str| {
+            vec![
+                started(),
+                user("what is in this?"),
+                LogEvent::new(
+                    3,
+                    EventBody::Source {
+                        kind: "attachment".into(),
+                        name: name.into(),
+                        text: None,
+                        path: Some(name.into()),
+                    },
+                ),
+            ]
+        };
+        let folded = fold(&events_for("attachments/1-x.png"), &dir).unwrap();
         let last = folded.messages.last().unwrap();
         assert_eq!(last.role, "user");
         assert!(last.content.is_none(), "an attachment carries no text");
@@ -461,25 +456,10 @@ mod tests {
             "an earlier message stays a plain string"
         );
         assert!(earlier.images.is_empty());
-    }
 
-    #[test]
-    fn an_attachment_with_a_missing_file_is_an_error_not_a_silent_skip() {
-        let dir = temp_dir("attachment-missing");
-        let events = vec![
-            started(),
-            LogEvent::new(
-                2,
-                EventBody::Source {
-                    kind: "attachment".into(),
-                    name: "attachments/gone.png".into(),
-                    text: None,
-                    path: Some("attachments/gone.png".into()),
-                },
-            ),
-        ];
-        let error = fold(&events, &dir).unwrap_err();
+        let error = fold(&events_for("attachments/gone.png"), &dir).unwrap_err();
         assert!(error.contains("gone.png"), "{error}");
+        assert!(error.contains("cannot read"), "{error}");
     }
 
     #[test]
@@ -545,172 +525,40 @@ mod tests {
     }
 
     #[test]
-    fn a_spilled_text_field_folds_back_verbatim() {
-        let dir = temp_dir("text");
-        let big = "line\n".repeat(4_000);
-        let body = EventBody::User {
-            text: Payload::text(big.clone()),
-            from: "cli".into(),
-            delivery: "now".into(),
-            attachments: vec![],
-        };
-        let spilled = spill_payloads(body, &Blobs::new(&dir), 2).unwrap();
-        let log = vec![started(), LogEvent::new(2, spilled)];
-        let folded = fold(&log, &dir).unwrap();
-        assert_eq!(folded.messages[0].content.as_deref(), Some(big.as_str()));
-        assert!(serde_json::to_string(&log[1]).unwrap().len() < 2_000);
-    }
-
-    #[test]
     fn a_compaction_replaces_its_range_and_pins_verbatim_in_order() {
-        fn user_from(seq: u64, text: &str, from: &str) -> LogEvent {
-            LogEvent::new(
-                seq,
-                EventBody::User {
-                    text: text.into(),
-                    from: from.into(),
-                    delivery: "now".into(),
-                    attachments: vec![],
-                },
-            )
-        }
-        fn assistant(seq: u64, text: &str) -> LogEvent {
-            LogEvent::new(
-                seq,
-                EventBody::Assistant {
-                    step: seq as u32,
-                    text: text.into(),
-                    reasoning: None,
-                    tool_calls: vec![],
-                    finish_reason: Some("stop".into()),
-                    usage: None,
-                },
-            )
-        }
         let events = vec![
             started(),
-            user_from(2, "the task", "cli"),
-            user_from(3, "a hint from a job", "job"),
-            assistant(4, "step one"),
-            user_from(5, "human steering", "ctl"),
-            assistant(6, "step two"),
-            LogEvent::new(
-                7,
-                EventBody::Compacted {
-                    through_seq: 6,
-                    summary: "SUMMARY".into(),
-                    pinned_seqs: vec![5, 2],
-                    by: "agent".into(),
-                    tokens_before: 900,
-                    tokens_after: 90,
-                    cache_restart: true,
-                },
-            ),
-            user_from(8, "after the compaction", "tui"),
+            user_at(2, "the task", "cli"),
+            user_at(3, "a hint from a job", "job"),
+            assistant_at(4, "step one"),
+            user_at(5, "human steering", "ctl"),
+            assistant_at(6, "step two"),
+            compacted_at(7, 6, "SUMMARY", vec![5, 2]),
+            user_at(8, "after the compaction", "tui"),
         ];
         let folded = fold(&events, Path::new("")).unwrap();
         assert_eq!(folded.system, "SYS", "the system prefix survives");
-        let contents: Vec<&str> = folded
-            .messages
+        let contents = texts(&folded);
+        let contents: Vec<&str> = contents
             .iter()
-            .map(|message| message.content.as_deref().unwrap_or(""))
+            .map(|text| text.trim_start_matches("[kelir compacted the earlier conversation]\n\n"))
             .collect();
-        assert_eq!(contents.len(), 4, "{contents:?}");
-        assert!(contents[0].contains("SUMMARY"), "{}", contents[0]);
-        // Pins keep their log order (2 then 5), verbatim.
-        assert_eq!(contents[1], "the task");
-        assert_eq!(contents[2], "human steering");
-        assert_eq!(contents[3], "after the compaction");
-        // Everything in the range that was not pinned is gone.
+        assert_eq!(
+            contents,
+            [
+                "SUMMARY",
+                "the task",
+                "human steering",
+                "after the compaction"
+            ],
+            "pins keep their log order, verbatim"
+        );
         assert!(!contents.iter().any(|text| text.contains("step one")));
         assert!(!contents.iter().any(|text| text.contains("step two")));
         assert!(
             !contents
                 .iter()
                 .any(|text| text.contains("a hint from a job"))
-        );
-    }
-
-    #[test]
-    fn a_second_compaction_supersedes_the_first_and_re_pins() {
-        let events = vec![
-            started(),
-            user("the task"),
-            LogEvent::new(
-                3,
-                EventBody::Assistant {
-                    step: 1,
-                    text: "one".into(),
-                    reasoning: None,
-                    tool_calls: vec![],
-                    finish_reason: Some("stop".into()),
-                    usage: None,
-                },
-            ),
-            LogEvent::new(
-                4,
-                EventBody::Compacted {
-                    through_seq: 3,
-                    summary: "FIRST".into(),
-                    pinned_seqs: vec![2],
-                    by: "auto".into(),
-                    tokens_before: 10,
-                    tokens_after: 5,
-                    cache_restart: true,
-                },
-            ),
-            LogEvent::new(
-                5,
-                EventBody::User {
-                    text: "more".into(),
-                    from: "tui".into(),
-                    delivery: "now".into(),
-                    attachments: vec![],
-                },
-            ),
-            LogEvent::new(
-                6,
-                EventBody::Assistant {
-                    step: 2,
-                    text: "two".into(),
-                    reasoning: None,
-                    tool_calls: vec![],
-                    finish_reason: Some("stop".into()),
-                    usage: None,
-                },
-            ),
-            LogEvent::new(
-                7,
-                EventBody::Compacted {
-                    through_seq: 6,
-                    summary: "SECOND".into(),
-                    pinned_seqs: vec![2, 5],
-                    by: "user".into(),
-                    tokens_before: 20,
-                    tokens_after: 6,
-                    cache_restart: true,
-                },
-            ),
-        ];
-        let folded = fold(&events, Path::new("")).unwrap();
-        let contents: Vec<&str> = folded
-            .messages
-            .iter()
-            .map(|message| message.content.as_deref().unwrap_or(""))
-            .collect();
-        assert_eq!(contents.len(), 3, "{contents:?}");
-        assert!(contents[0].contains("SECOND"));
-        assert!(!contents[0].contains("FIRST"), "the old summary is gone");
-        assert_eq!(contents[1], "the task");
-        assert_eq!(contents[2], "more");
-        assert_eq!(
-            folded
-                .messages
-                .iter()
-                .filter(|message| message.content.as_deref() == Some("the task"))
-                .count(),
-            1,
-            "a pin is rendered once"
         );
     }
 
@@ -728,6 +576,7 @@ mod tests {
         )
     }
 
+    // A user at an arbitrary seq/from; `user` above is the common cli-at-2 case.
     fn user_at(seq: u64, text: &str, from: &str) -> LogEvent {
         LogEvent::new(
             seq,
@@ -763,102 +612,85 @@ mod tests {
             .collect()
     }
 
-    /// the summary and the pins render at `through_seq`, before the tail
-    /// that was kept verbatim, so the newest event is the last message.
+    /// One compaction keeps its pins in log order before the verbatim tail;
+    /// a later one supersedes the earlier summary even when its range stops
+    /// short of the earlier event, and renders the surviving pin only once.
     #[test]
-    fn a_compaction_renders_before_the_tail_it_kept() {
-        let events = vec![
-            started(),
-            user_at(2, "the task", "cli"),
-            assistant_at(3, "one"),
-            assistant_at(4, "two"),
-            assistant_at(5, "three"),
-            assistant_at(6, "four"),
-            // A default-keep compaction: the cut is before the last messages,
-            // so its event sits *after* the tail it kept.
-            compacted_at(7, 3, "SUMMARY", vec![2]),
-            user_at(8, "the newest question", "tui"),
+    fn compaction_rendering_and_supersession() {
+        // Each case is (events after `started`, expected contents).
+        let cases: [(&str, Vec<LogEvent>, &[&str]); 4] = [
+            (
+                "one compaction before its kept tail",
+                vec![
+                    user_at(2, "the task", "cli"),
+                    assistant_at(3, "one"),
+                    assistant_at(4, "two"),
+                    compacted_at(5, 3, "SUMMARY", vec![2]),
+                    user_at(6, "the newest question", "tui"),
+                ],
+                &["SUMMARY", "the task", "two", "the newest question"],
+            ),
+            (
+                "second compaction supersedes the first",
+                vec![
+                    user_at(2, "the task", "cli"),
+                    user_at(3, "a note", "tui"),
+                    assistant_at(4, "one"),
+                    compacted_at(5, 4, "FIRST", vec![2, 3]),
+                    assistant_at(6, "two"),
+                    compacted_at(7, 6, "SECOND", vec![2, 3]),
+                    assistant_at(8, "three"),
+                ],
+                &["SECOND", "the task", "a note", "three"],
+            ),
+            (
+                "earlier event inside the later kept tail",
+                vec![
+                    user_at(2, "the task", "cli"),
+                    assistant_at(3, "one"),
+                    compacted_at(4, 2, "FIRST", vec![2]),
+                    assistant_at(5, "two"),
+                    compacted_at(6, 5, "SECOND", vec![2]),
+                    assistant_at(7, "three"),
+                ],
+                &["SECOND", "the task", "three"],
+            ),
+            (
+                "second compaction with pins from both ranges",
+                vec![
+                    user_at(2, "the task", "cli"),
+                    assistant_at(3, "one"),
+                    compacted_at(4, 3, "FIRST", vec![2]),
+                    user_at(5, "more", "tui"),
+                    assistant_at(6, "two"),
+                    compacted_at(7, 6, "SECOND", vec![2, 5]),
+                    assistant_at(8, "three"),
+                ],
+                &["SECOND", "the task", "more", "three"],
+            ),
         ];
-        let folded = fold(&events, Path::new("")).unwrap();
-        let contents = texts(&folded);
-        assert_eq!(contents.len(), 6, "{contents:?}");
-        assert!(contents[0].contains("SUMMARY"), "{contents:?}");
-        assert_eq!(contents[1], "the task", "the pin follows the summary");
-        assert_eq!(
-            &contents[2..],
-            ["two", "three", "four", "the newest question"]
-        );
-        assert_eq!(
-            contents.last().unwrap(),
-            "the newest question",
-            "the last message is the newest event, never an old pin"
-        );
-        assert!(!contents.iter().any(|text| text == "one"));
-        assert_eq!(
-            folded.messages[1].role, "user",
-            "the pins are user messages after the summary"
-        );
-    }
-
-    /// A later compaction whose range reaches over the earlier compaction's event supersedes
-    /// it even when its `through_seq` is below that event's seq: one summary, every pin once.
-    #[test]
-    fn a_compaction_supersedes_one_whose_range_it_covers() {
-        let events = vec![
-            started(),
-            user_at(2, "the task", "cli"),
-            user_at(3, "a note", "tui"),
-            assistant_at(4, "one"),
-            assistant_at(5, "two"),
-            // First compaction: through 4, written at 6, keeping 5 verbatim.
-            compacted_at(6, 4, "FIRST", vec![2, 3]),
-            assistant_at(7, "three"),
-            assistant_at(8, "four"),
-            // Second: through 7 — below the first event's seq (6)? No: 7 > 6, but the case that broke
-            // was through < the *tail* end, so cover it by keeping the tail after the second compaction.
-            compacted_at(9, 7, "SECOND", vec![2, 3]),
-            assistant_at(10, "five"),
-        ];
-        let folded = fold(&events, Path::new("")).unwrap();
-        let contents = texts(&folded);
-        assert_eq!(contents.len(), 5, "{contents:?}");
-        assert!(contents[0].contains("SECOND"), "{contents:?}");
-        assert!(!contents.iter().any(|text| text.contains("FIRST")));
-        assert_eq!(contents[1], "the task");
-        assert_eq!(contents[2], "a note");
-        assert_eq!(contents[3], "four");
-        assert_eq!(contents[4], "five");
-        assert_eq!(
-            contents.iter().filter(|text| *text == "the task").count(),
-            1,
-            "a pin renders once"
-        );
-    }
-
-    /// The earlier compaction's event can sit *after* a later compaction's `through_seq` (its
-    /// kept tail is what pushed it there), and it is still superseded.
-    #[test]
-    fn a_compaction_supersedes_one_written_after_its_through_seq() {
-        let events = vec![
-            started(),
-            user_at(2, "the task", "cli"),
-            assistant_at(3, "one"),
-            compacted_at(4, 2, "FIRST", vec![2]),
-            assistant_at(5, "two"),
-            assistant_at(6, "three"),
-            // through 5 is below the first compaction's seq (4)? It is above,
-            // but the first event sits inside the *kept tail* of the second.
-            compacted_at(7, 5, "SECOND", vec![2]),
-            assistant_at(8, "four"),
-        ];
-        let folded = fold(&events, Path::new("")).unwrap();
-        let contents = texts(&folded);
-        assert!(contents[0].contains("SECOND"), "{contents:?}");
-        assert!(!contents.iter().any(|text| text.contains("FIRST")));
-        assert_eq!(
-            contents.iter().filter(|text| *text == "the task").count(),
-            1
-        );
+        for (name, mut tail, expected) in cases {
+            let mut events = vec![started()];
+            events.append(&mut tail);
+            let folded = fold(&events, Path::new("")).unwrap();
+            assert_eq!(
+                texts(&folded)
+                    .iter()
+                    .map(|s| s.trim_start_matches("[kelir compacted the earlier conversation]\n\n"))
+                    .collect::<Vec<_>>(),
+                expected,
+                "{name}"
+            );
+            assert!(!texts(&folded).iter().any(|text| text.contains("FIRST")));
+            assert_eq!(
+                texts(&folded)
+                    .iter()
+                    .filter(|text| *text == "the task")
+                    .count(),
+                1,
+                "a pin renders once: {name}"
+            );
+        }
     }
 
     /// The transcript of a second compaction includes the first summary: the range is folded, and

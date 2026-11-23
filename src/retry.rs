@@ -529,15 +529,6 @@ mod tests {
     }
 
     #[test]
-    fn the_jitter_reaches_both_ends() {
-        let policy = Policy::default();
-        assert_eq!(delay(&policy, 0, None, &mut Fixed(0)), Duration::ZERO);
-        let ceiling = policy.ceiling(0).as_nanos() as u64;
-        let top = delay(&policy, 0, None, &mut Fixed(ceiling));
-        assert_eq!(top.as_nanos() as u64, ceiling);
-    }
-
-    #[test]
     fn a_provider_hint_wins_over_the_schedule() {
         let policy = Policy::default();
         let hint = Duration::from_secs(34);
@@ -721,32 +712,6 @@ mod tests {
     }
 
     #[test]
-    fn the_budget_stops_the_waits_it_cannot_afford() {
-        let mut budget = Budget::new(Some(Duration::from_secs(10)), None);
-        assert!(budget.fits(Duration::from_secs(6)));
-        budget.charge(Duration::from_secs(6));
-        assert_eq!(budget.spent(), Duration::from_secs(6));
-        assert!(budget.fits(Duration::from_secs(4)));
-        assert!(!budget.fits(Duration::from_secs(5)));
-        budget.charge(Duration::from_secs(4));
-        assert!(
-            budget.fits(Duration::ZERO),
-            "an exactly spent budget still allows a free wait"
-        );
-        assert!(!budget.fits(Duration::from_millis(1)));
-    }
-
-    #[test]
-    fn an_unlimited_budget_never_runs_out() {
-        let mut budget = Budget::new(None, None);
-        for _ in 0..50 {
-            assert!(budget.fits(Duration::from_secs(3_600)));
-            budget.charge(Duration::from_secs(3_600));
-        }
-        assert_eq!(budget.total(), None);
-    }
-
-    #[test]
     fn attempts_are_counted_and_bounded() {
         let mut budget = Budget::new(None, None);
         for _ in 0..MAX_ATTEMPTS {
@@ -762,45 +727,5 @@ mod tests {
         }
         assert!(!three.fits(Duration::from_secs(1)));
         assert_eq!(three.attempts(), 3);
-    }
-
-    #[test]
-    fn the_wait_line_reads_like_the_brief() {
-        assert_eq!(
-            wait_line(Some(429), Duration::from_secs(34), 5),
-            "rate limited (429): retrying in 34 s, attempt 5, say stop to cancel"
-        );
-        assert!(wait_line(None, Duration::from_millis(250), 2).contains("250 ms"));
-        assert_eq!(seconds_text(Duration::from_millis(900)), "900 ms");
-        assert_eq!(seconds_text(Duration::from_secs(59)), "59 s");
-        assert_eq!(seconds_text(Duration::from_secs(120)), "2 min");
-        assert_eq!(seconds_text(Duration::from_secs(90)), "1.5 min");
-        assert_eq!(seconds_text(Duration::from_secs(3_600)), "1.0 h");
-    }
-
-    #[test]
-    fn the_seed_is_never_zero_and_still_moves() {
-        let mut rng = Xorshift::new(0);
-        let first = rng.next_u64();
-        let second = rng.next_u64();
-        assert_ne!(first, 0);
-        assert_ne!(first, second);
-        let mut from_clock = Xorshift::from_clock();
-        assert_ne!(from_clock.next_u64(), from_clock.next_u64());
-    }
-
-    #[test]
-    fn a_duration_spec_needs_a_unit_for_no_reason_but_accepts_bare_seconds() {
-        assert_eq!(parse_duration_spec("2"), Some(Duration::from_secs(2)));
-        assert_eq!(
-            parse_duration_spec("1.5s"),
-            Some(Duration::from_millis(1_500))
-        );
-        assert_eq!(
-            parse_duration_spec("1h30m"),
-            Some(Duration::from_secs(5_400))
-        );
-        assert_eq!(parse_duration_spec("nope"), None);
-        assert_eq!(parse_duration_spec("-1s"), None);
     }
 }

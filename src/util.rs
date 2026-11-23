@@ -148,19 +148,18 @@ mod tests {
     }
 
     #[test]
-    fn fnv_is_stable_and_hex() {
+    fn hashes_truncation_and_paths_stay_stable() {
+        // FNV-1a is the cache-key and request-hash algorithm: a change rewrites every key.
         assert_eq!(fnv1a64_hex(b""), "cbf29ce484222325");
         assert_eq!(fnv1a64_hex(b"a"), "af63dc4c8601ec8c");
         assert_eq!(fnv1a64_hex(b"a").len(), 16);
         assert_ne!(fnv1a64_hex(b"a"), fnv1a64_hex(b"b"));
-    }
-
-    #[test]
-    fn truncate_respects_char_boundaries() {
         assert_eq!(truncate_chars("abc", 10), "abc");
         assert_eq!(truncate_chars("abcdef", 3), "abc…");
         // "é" is two bytes: cutting at 1 must not split it.
         assert_eq!(truncate_chars("ééé", 5), "éé…");
+        let path = std::path::Path::new("state").join("sessions").join("ses_1");
+        assert_eq!(path_string(&path), "state/sessions/ses_1");
     }
 
     #[test]
@@ -179,11 +178,5 @@ mod tests {
         assert_eq!(redact("nothing to do", None), "nothing to do");
         // Too short to be a credential: redacting it would mangle the message.
         assert_eq!(redact("a low bar", Some("a low")), "a low bar");
-    }
-
-    #[test]
-    fn path_string_uses_forward_slashes() {
-        let path = std::path::Path::new("state").join("sessions").join("ses_1");
-        assert_eq!(path_string(&path), "state/sessions/ses_1");
     }
 }

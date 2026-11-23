@@ -338,10 +338,6 @@ pub fn window_note(over: Option<u64>, why: Option<&str>, source: &str) -> Option
 }
 
 impl Feature for Models {
-    fn name(&self) -> &'static str {
-        "models"
-    }
-
     async fn before_step(&mut self, cx: &mut Cx<'_>) {
         self.apply_models(cx).await;
     }

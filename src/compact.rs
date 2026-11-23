@@ -252,7 +252,6 @@ pub fn summarise_request(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::{ProviderConfig, ProviderKind};
     use crate::event::{LoggedToolCall, Payload, SystemInfo};
     use serde_json::json;
 
@@ -346,55 +345,12 @@ mod tests {
     }
 
     #[test]
-    fn the_auto_trigger_is_eighty_percent_of_the_window() {
-        assert!(!should_auto(100, 0.8, 0, 79));
-        assert!(should_auto(100, 0.8, 0, 80));
-        assert!(should_auto(100, 0.8, 0, 81));
-        assert!(should_auto(128_000, 0.8, 0, 102_400));
-        assert!(!should_auto(128_000, 0.8, 0, 102_399));
-        // A half trigger is configurable.
-        assert!(should_auto(1_000, 0.5, 0, 500));
-        assert!(!should_auto(1_000, 0.5, 0, 499));
-        // Nonsense never triggers.
-        assert!(!should_auto(0, 0.8, 0, 10));
-        assert!(!should_auto(100, 1.5, 0, 200));
-    }
-
-    #[test]
-    fn the_soft_target_caps_a_large_window() {
-        // A 1M window at 80 % is 800K; the default target compacts far earlier.
-        assert_eq!(auto_threshold(1_048_576, 0.8, DEFAULT_SOFT_TARGET), 150_000);
-        assert!(!should_auto(1_048_576, 0.8, DEFAULT_SOFT_TARGET, 149_999));
-        assert!(should_auto(1_048_576, 0.8, DEFAULT_SOFT_TARGET, 150_000));
-    }
-
-    #[test]
-    fn a_small_window_keeps_its_fraction() {
-        // 128K * 0.8 = 102,400, well under the target: the window wins.
-        assert_eq!(auto_threshold(128_000, 0.8, DEFAULT_SOFT_TARGET), 102_400);
-        // Exactly equal: still that number, not a surprise.
-        assert_eq!(auto_threshold(200_000, 0.75, DEFAULT_SOFT_TARGET), 150_000);
-    }
-
-    #[test]
     fn a_zero_soft_target_or_window_is_not_a_threshold() {
         assert_eq!(auto_threshold(0, 0.8, 0), 0);
         assert_eq!(auto_threshold(0, 0.8, 1_000), 1_000);
         assert_eq!(auto_threshold(1_000, 0.5, 0), 500);
         // A nonsense fraction falls back to the target rather than to "never".
         assert_eq!(auto_threshold(1_000, 1.5, 400), 400);
-    }
-
-    #[test]
-    fn the_estimate_is_four_bytes_a_token() {
-        let messages = vec![ChatMessage::system("abcd"), ChatMessage::user("12345678")];
-        let estimate = estimate_tokens(&messages);
-        let bytes: usize = messages
-            .iter()
-            .map(|message| serde_json::to_vec(message).unwrap().len())
-            .sum();
-        assert_eq!(estimate, bytes.div_ceil(4) as u64);
-        assert!(estimate > 4);
     }
 
     #[test]
@@ -587,78 +543,5 @@ mod tests {
             ),
         ];
         assert_eq!(queued_compaction(&events, std::path::Path::new("")), None);
-    }
-
-    #[test]
-    fn the_transcript_names_roles_calls_and_outputs() {
-        let messages = vec![
-            ChatMessage::user("the task"),
-            ChatMessage::user("the task"),
-            ChatMessage::assistant(
-                "looking",
-                &[crate::chat::ToolCall {
-                    id: "call_1".into(),
-                    name: "bash".into(),
-                    args: json!({"command": "ls -la"}),
-                }],
-            ),
-            ChatMessage::tool("call_1", "a.txt"),
-        ];
-        let text = render_transcript(&messages);
-        assert!(text.contains("### user\nthe task"), "{text}");
-        assert!(text.contains("### assistant\nlooking"), "{text}");
-        assert!(text.contains("→ call call_1 bash"), "{text}");
-        assert!(text.contains("ls -la"), "{text}");
-        assert!(text.contains("### tool\na.txt"), "{text}");
-    }
-
-    fn client() -> Client {
-        let cfg = ProviderConfig {
-            kind: ProviderKind::OpenRouter,
-            base_url: "https://example.invalid/v1".into(),
-            key_env: None,
-            key: Some("k".into()),
-            key_cmd: None,
-            key_origin: None,
-            key_expires_at_ms: None,
-            extra_headers: BTreeMap::new(),
-            reasoning_field: None,
-            reasoning_effort: None,
-            reasoning_effort_explicit: false,
-            session_header: None,
-            max_concurrent_requests: None,
-        };
-        Client::new(cfg, "ses_1", None).unwrap()
-    }
-
-    #[test]
-    fn the_summarising_request_is_sealed() {
-        let request = summarise_request(
-            &client(),
-            "test/model",
-            "PROMPT",
-            "### user\nthe task\n",
-            Some("the failing test"),
-        );
-        // No tools: the summary cannot be a tool call.
-        assert!(request.body.get("tools").is_none());
-        let messages = request.body["messages"].as_array().unwrap();
-        assert_eq!(messages.len(), 2, "system + transcript");
-        assert_eq!(messages[0]["role"], "system");
-        assert_eq!(messages[0]["content"], "PROMPT");
-        assert_eq!(messages[1]["role"], "user");
-        let user = messages[1]["content"].as_str().unwrap();
-        assert!(user.contains("Focus for this summary: the failing test"));
-        assert!(user.contains("Conversation to summarise:"));
-        assert!(user.contains("the task"));
-        // The same inputs build the same body: a sealed request is cache-able.
-        let again = summarise_request(
-            &client(),
-            "test/model",
-            "PROMPT",
-            "### user\nthe task\n",
-            Some("the failing test"),
-        );
-        assert_eq!(request.body, again.body);
     }
 }

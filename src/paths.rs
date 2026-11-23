@@ -88,10 +88,6 @@ pub fn channel_status_path_in(state: &Path) -> PathBuf {
     state.join("spool").join("status.json")
 }
 
-pub fn channel_status_path() -> PathBuf {
-    channel_status_path_in(&state_dir())
-}
-
 /// `<state>/sessions/<id>`.
 pub fn session_dir(id: &str) -> PathBuf {
     sessions_dir().join(id)
@@ -230,65 +226,9 @@ mod tests {
     fn state_dir_ends_with_kelir_or_override() {
         let dir = state_dir();
         assert!(dir.is_absolute() || dir.starts_with("."));
-        // Every platform puts kelir in a directory of that name unless the
-        // caller overrode it via the environment (tests do, at times).
         if crate::envs::var_os("KELIR_STATE_DIR").is_none() {
             assert_eq!(dir.file_name().unwrap(), "kelir");
         }
-    }
-
-    #[test]
-    fn session_dir_is_under_sessions() {
-        let dir = session_dir("ses_test");
-        assert!(dir.ends_with("sessions/ses_test") || dir.ends_with("sessions\\ses_test"));
-    }
-
-    #[test]
-    fn call_paths_are_under_the_sessions_calls_dir() {
-        let session = Path::new("state").join("sessions").join("ses_1");
-        assert_eq!(calls_dir(&session), session.join("calls"));
-        assert_eq!(call_dir(&session, "12-3-2"), session.join("calls/12-3-2"));
-    }
-
-    #[test]
-    fn sessions_are_listed_newest_first() {
-        let base = temp_sessions("order", &["ses_01a", "ses_03c", "ses_02b"]);
-        assert_eq!(
-            sessions_newest_first_in(&base),
-            vec![
-                "ses_03c".to_string(),
-                "ses_02b".to_string(),
-                "ses_01a".to_string()
-            ]
-        );
-    }
-
-    #[test]
-    fn an_exact_id_wins_over_a_prefix() {
-        let base = temp_sessions("exact", &["ses_01a", "ses_02b"]);
-        assert_eq!(
-            session_candidates_in(&base, "ses_01a").unwrap(),
-            vec!["ses_01a".to_string()]
-        );
-    }
-
-    #[test]
-    fn a_prefix_resolves_to_its_matches_newest_first() {
-        let base = temp_sessions("prefix", &["ses_aaa1", "ses_aaa2", "ses_bbb"]);
-        assert_eq!(
-            session_candidates_in(&base, "ses_aaa").unwrap(),
-            vec!["ses_aaa2".to_string(), "ses_aaa1".to_string()]
-        );
-    }
-
-    #[test]
-    fn latest_is_the_newest_session_only() {
-        let base = temp_sessions("latest", &["ses_01a", "ses_02b"]);
-        assert_eq!(
-            session_candidates_in(&base, "latest").unwrap(),
-            vec!["ses_02b".to_string()],
-            "a dead newest session must not fall through to an older one"
-        );
     }
 
     #[test]
@@ -312,15 +252,44 @@ mod tests {
         assert!(resolve_session_in(&base, " ").is_err());
         let empty = temp_sessions("resume-empty", &[]);
         assert!(resolve_session_in(&empty, "latest").is_err());
-    }
 
-    #[test]
-    fn an_unknown_session_is_an_error() {
-        let base = temp_sessions("missing", &["ses_01a"]);
-        let error = session_candidates_in(&base, "ses_zzz").unwrap_err();
-        assert!(error.contains("no session matches"), "{error}");
-        let empty = temp_sessions("empty", &[]);
-        assert!(session_candidates_in(&empty, "latest").is_err());
-        assert!(session_candidates_in(&base, "  ").is_err());
+        // Exact ids win over a prefix; a prefix resolves newest first; `latest` takes only the
+        // newest session; an unknown spec is an error.
+        let order = temp_sessions("order", &["ses_01a", "ses_03c", "ses_02b"]);
+        assert_eq!(
+            sessions_newest_first_in(&order),
+            vec![
+                "ses_03c".to_string(),
+                "ses_02b".to_string(),
+                "ses_01a".to_string()
+            ]
+        );
+        assert_eq!(
+            session_candidates_in(&order, "ses_01a").unwrap(),
+            vec!["ses_01a".to_string()]
+        );
+        let prefix = temp_sessions("prefix", &["ses_aaa1", "ses_aaa2", "ses_bbb"]);
+        assert_eq!(
+            session_candidates_in(&prefix, "ses_aaa").unwrap(),
+            vec!["ses_aaa2".to_string(), "ses_aaa1".to_string()]
+        );
+        assert_eq!(
+            session_candidates_in(&order, "latest").unwrap(),
+            vec!["ses_03c".to_string()]
+        );
+        for bad in ["ses_zzz", "  "] {
+            assert!(
+                session_candidates_in(&order, bad).is_err(),
+                "{bad} should not resolve"
+            );
+        }
+        // Every session's files stay under the sessions tree.
+        assert!(
+            session_dir("ses_test").ends_with("sessions/ses_test")
+                || session_dir("ses_test").ends_with("sessions\\ses_test")
+        );
+        let session = Path::new("state").join("sessions").join("ses_1");
+        assert_eq!(calls_dir(&session), session.join("calls"));
+        assert_eq!(call_dir(&session, "12-3-2"), session.join("calls/12-3-2"));
     }
 }

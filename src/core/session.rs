@@ -440,7 +440,7 @@ impl Session {
                     governor,
                     ..
                 },
-            out: Out { ui, json, tui, .. },
+            out: Out { ui, json, .. },
             cfg,
             ctx,
             tally,
@@ -463,7 +463,6 @@ impl Session {
             ctx,
             tally,
             json: *json,
-            tui: *tui,
         };
         features.models.swap_model(target, &mut cx)
     }

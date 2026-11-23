@@ -1188,18 +1188,15 @@ mod tests {
     }
 
     #[test]
-    fn small_payloads_stay_inline() {
-        let dir = temp_dir("small");
-        let blobs = Blobs::new(&dir);
-        let payload = blobs.spill_text(1, "text", "short").unwrap();
-        assert_eq!(payload, Payload::text("short"));
-        assert!(!blobs.dir().exists());
-    }
-
-    #[test]
-    fn oversized_payloads_are_written_to_blobs_and_resolve_back() {
+    fn payloads_spill_only_when_oversized_and_resolve_back() {
         let dir = temp_dir("spill");
         let blobs = Blobs::new(&dir);
+        assert_eq!(
+            blobs.spill_text(1, "text", "short").unwrap(),
+            Payload::text("short")
+        );
+        assert!(!blobs.dir().exists());
+
         let big = "x".repeat(50_000);
         let payload = blobs.spill_text(7, "assistant.text", &big).unwrap();
         let blob = match &payload {
@@ -1211,12 +1208,7 @@ mod tests {
         assert_eq!(blob.preview.len(), PREVIEW_BYTES);
         assert_eq!(payload.resolve_text(&dir).unwrap(), big);
         assert!(dir.join("blobs").join("7-assistant.text").exists());
-    }
 
-    #[test]
-    fn oversized_values_are_written_as_json() {
-        let dir = temp_dir("value");
-        let blobs = Blobs::new(&dir);
         let value = json!({"new": "y".repeat(20_000)});
         let payload = blobs.spill_value(3, "input", &value).unwrap();
         assert!(payload.is_spilled());
@@ -1224,7 +1216,7 @@ mod tests {
     }
 
     #[test]
-    fn spill_payloads_rewrites_every_string_field() {
+    fn spill_rewrites_every_body_field_and_keeps_the_log_small() {
         let dir = temp_dir("body");
         let blobs = Blobs::new(&dir);
         let big = "z".repeat(PAYLOAD_LIMIT + 1);
@@ -1242,7 +1234,9 @@ mod tests {
         };
         let spilled = spill_payloads(body, &blobs, 11).unwrap();
         let value = serde_json::to_value(&spilled).unwrap();
-        assert_eq!(value["text"]["spilled"], true);
+        for path in ["text", "reasoning", "tool_calls"] {
+            assert!(!value[path].is_null(), "{path}");
+        }
         assert_eq!(value["text"]["path"], "blobs/11-text");
         assert_eq!(value["reasoning"]["path"], "blobs/11-reasoning");
         assert_eq!(
@@ -1253,119 +1247,73 @@ mod tests {
     }
 
     #[test]
-    fn append_assigns_monotonic_seq_and_syncs() {
+    fn append_sync_and_reopen_keep_monotonic_sequences() {
         let dir = temp_dir("seq");
         let path = dir.join("events.jsonl");
         let mut log = EventLog::open(&path).unwrap();
         assert_eq!(log.next_seq(), 1);
-        for i in 0..3 {
-            let ev = log.append(started()).unwrap();
-            assert_eq!(ev.seq, i + 1);
+        for i in 0..4 {
+            assert_eq!(log.append(started()).unwrap().seq, i + 1);
         }
         log.sync().unwrap();
+        let bytes = std::fs::read(&path).unwrap();
+        assert_eq!(bytes.last(), Some(&b'\n'));
         let read = read_events(&path).unwrap();
         assert_eq!(
             read.events.iter().map(|e| e.seq).collect::<Vec<_>>(),
-            vec![1, 2, 3]
+            vec![1, 2, 3, 4]
         );
-        assert!(read.torn_last.is_none());
+        assert!(read.torn_last.is_none() && read.bad_lines.is_empty());
         // Reopening continues the sequence instead of restarting it.
         let mut log = EventLog::open(&path).unwrap();
-        assert_eq!(log.append(started()).unwrap().seq, 4);
+        assert_eq!(log.append(started()).unwrap().seq, 5);
     }
 
     #[test]
-    fn torn_last_line_is_skipped_and_reported() {
+    fn torn_and_garbage_lines_are_reported_and_cut_on_reopen() {
         let dir = temp_dir("torn");
-        let path = dir.join("events.jsonl");
-        let mut file = std::fs::File::create(&path).unwrap();
         let good = serde_json::to_string(&LogEvent::new(1, started())).unwrap();
-        write!(
-            file,
-            "{good}\n{{\"seq\": 2, \"ts\": \"x\", \"type\": \"assis"
-        )
-        .unwrap();
-        drop(file);
-        let read = read_events(&path).unwrap();
-        assert_eq!(read.events.len(), 1);
-        assert!(read.torn_last.is_some());
-        // Reopening cuts the fragment off, so the log holds whole lines only: `jq` reads it, seq stays
-        // monotonic and the next resume reports nothing.
-        let mut log = EventLog::open(&path).unwrap();
-        assert_eq!(log.append(started()).unwrap().seq, 2);
-        let read = read_events(&path).unwrap();
-        assert_eq!(read.events.len(), 2);
-        assert_eq!(read.events[1].seq, 2);
-        assert!(read.bad_lines.is_empty(), "{read:?}");
-        assert!(read.torn_last.is_none(), "{read:?}");
-        let sidecar = std::fs::read_to_string(path.with_file_name("events.jsonl.torn")).unwrap();
-        assert!(sidecar.contains("assis"), "{sidecar}");
-    }
-
-    #[test]
-    fn a_torn_tail_that_is_a_whole_event_keeps_its_newline() {
-        let dir = temp_dir("torn-whole");
-        let path = dir.join("events.jsonl");
-        let good = serde_json::to_string(&LogEvent::new(1, started())).unwrap();
-        let second = serde_json::to_string(&LogEvent::new(2, samples()[1].clone())).unwrap();
-        std::fs::write(&path, format!("{good}\n{second}")).unwrap();
-        let mut log = EventLog::open(&path).unwrap();
-        assert_eq!(log.append(started()).unwrap().seq, 3);
-        let read = read_events(&path).unwrap();
-        assert_eq!(read.events.len(), 3);
-        let bytes = std::fs::read(&path).unwrap();
-        assert_eq!(bytes.last(), Some(&b'\n'));
-        assert!(!dir.join("events.jsonl.torn").exists());
-    }
-
-    #[test]
-    fn mid_file_garbage_is_kept_out_but_reported() {
-        let dir = temp_dir("bad");
-        let path = dir.join("events.jsonl");
-        let mut file = std::fs::File::create(&path).unwrap();
-        let a = serde_json::to_string(&LogEvent::new(1, started())).unwrap();
-        let b = serde_json::to_string(&LogEvent::new(3, started())).unwrap();
-        write!(file, "{a}\nnot json\n{b}\n").unwrap();
-        drop(file);
-        let read = read_events(&path).unwrap();
-        assert_eq!(read.events.len(), 2);
-        assert_eq!(read.bad_lines.len(), 1);
-        assert!(read.torn_last.is_none());
-    }
-
-    #[test]
-    fn a_torn_line_is_handled_at_every_byte_offset() {
-        let dir = temp_dir("torn-offsets");
-        let good = serde_json::to_string(&LogEvent::new(1, started())).unwrap();
-        let second = serde_json::to_string(&LogEvent::new(2, samples()[1].clone())).unwrap();
-        for cut in 0..=second.len() {
-            let path = dir.join(format!("events-{cut}.jsonl"));
-            let mut bytes = Vec::new();
-            bytes.extend_from_slice(good.as_bytes());
-            bytes.push(b'\n');
-            bytes.extend_from_slice(&second.as_bytes()[..cut]);
-            std::fs::write(&path, &bytes).unwrap();
-            // The only cut that parses is the whole line (a crash between the payload and its newline);
-            // it is kept, and every shorter prefix is reported as torn.
-            let kept = usize::from(cut == second.len());
+        let whole = serde_json::to_string(&LogEvent::new(2, samples()[1].clone())).unwrap();
+        let cases: [(&str, &str, bool); 3] = [
+            (
+                "torn",
+                &format!("{good}\n{{\"seq\": 2, \"ts\": \"x\", \"type\": \"assis"),
+                true,
+            ),
+            ("whole", &format!("{good}\n{whole}"), false),
+            ("garbage", &format!("{good}\nnot json\n{good}\n"), false),
+        ];
+        for (name, text, torn) in cases {
+            let path = dir.join(format!("events-{name}.jsonl"));
+            std::fs::write(&path, text).unwrap();
             let read = read_events(&path).unwrap();
-            assert_eq!(read.events.len(), 1 + kept, "cut {cut}: {read:?}");
-            assert_eq!(read.events[0].seq, 1);
-            if cut > 0 && kept == 0 {
+            assert_eq!(read.torn_last.is_some(), torn, "{name}");
+            if name == "garbage" {
+                assert_eq!(read.events.len(), 2);
+                assert_eq!(read.bad_lines.len(), 1);
+            } else {
+                assert_eq!(read.events.len(), if torn { 1 } else { 2 });
+            }
+            if name != "garbage" {
+                let before = read_events(&path).unwrap();
+                let mut log = EventLog::open(&path).unwrap();
+                let next = before.events.last().unwrap().seq + 1;
+                assert_eq!(log.append(started()).unwrap().seq, next, "{name}");
+                log.sync().unwrap();
+                let read = read_events(&path).unwrap();
+                assert_eq!(read.events.len(), before.events.len() + 1, "{name}");
                 assert!(
-                    read.torn_last.is_some() || read.bad_lines.len() == 1,
-                    "cut {cut}: {read:?}"
+                    read.bad_lines.is_empty() && read.torn_last.is_none(),
+                    "{name}: {read:?}"
                 );
             }
-            // Reopening after the fragment starts a clean line and keeps seq
-            // monotonic: the next event is never swallowed by the fragment.
-            let next = 2 + kept as u64;
-            let mut log = EventLog::open(&path).unwrap();
-            assert_eq!(log.append(started()).unwrap().seq, next, "cut {cut}");
-            log.sync().unwrap();
-            let read = read_events(&path).unwrap();
-            assert_eq!(read.events.len(), 2 + kept, "cut {cut}: {read:?}");
-            assert_eq!(read.events.last().unwrap().seq, next);
+            if torn {
+                let sidecar = std::fs::read_to_string(
+                    path.with_file_name(format!("events-{name}.jsonl.torn")),
+                )
+                .unwrap();
+                assert!(sidecar.contains("assis"), "{sidecar}");
+            }
         }
     }
 

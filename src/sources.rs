@@ -522,12 +522,6 @@ fn decode(bytes: &[u8], limit: usize, notes: &mut Vec<String>) -> String {
     text
 }
 
-/// Read one source file whole, the way the watcher and the `skills` verb do: the same decode
-/// rule, so the same bytes hash the same everywhere.
-pub fn read_text(path: &Path) -> Option<String> {
-    read_source(path, MAX_INSTRUCTION_BYTES).map(|(text, _)| text)
-}
-
 /// Read one source file: its text and the notes its decoding produced.
 pub fn read_source(path: &Path, limit: usize) -> Option<(String, Vec<String>)> {
     if !path.is_file() {

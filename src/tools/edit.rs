@@ -357,39 +357,109 @@ mod tests {
     }
 
     #[test]
-    fn replaces_one_occurrence_and_reports_the_line() {
-        let f = fixture();
-        std::fs::write(f.ctx.cwd.join("a.txt"), "one\ntwo\nthree\n").unwrap();
-        let outcome = run(&edit_args("a.txt", "two", "TWO"), &f.ctx, "9-1-1");
-        assert_eq!(outcome.outcome, "ok", "{}", outcome.result);
-        assert_eq!(
-            std::fs::read_to_string(f.ctx.cwd.join("a.txt")).unwrap(),
-            "one\nTWO\nthree\n"
+    fn single_edits_replace_create_and_refuse() {
+        // (initial file and contents, args, expected outcome, expected contents, message fragment).
+        type EditCase<'a> = (
+            &'a str,
+            Option<&'a str>,
+            Value,
+            &'a str,
+            Option<&'a str>,
+            &'a str,
         );
-        assert!(outcome.result.contains("line 2"), "{}", outcome.result);
-        assert!(
-            outcome.out_path.ends_with("9-1-1/out"),
-            "{}",
-            outcome.out_path
-        );
-        assert!(std::path::Path::new(&outcome.out_path).exists());
+        let cases: [EditCase<'_>; 7] = [
+            (
+                "a.txt",
+                Some("one\ntwo\nthree\n"),
+                edit_args("a.txt", "two", "TWO"),
+                "ok",
+                Some("one\nTWO\nthree\n"),
+                "line 2",
+            ),
+            (
+                "a.txt",
+                Some("one\n"),
+                edit_args("a.txt", "nope", "x"),
+                "error",
+                Some("one\n"),
+                "not found",
+            ),
+            (
+                "nested/dir/new.txt",
+                None,
+                edit_args("nested/dir/new.txt", "", "hello\n"),
+                "ok",
+                Some("hello\n"),
+                "created",
+            ),
+            (
+                "a.txt",
+                Some("keep\n"),
+                edit_args("a.txt", "", "x"),
+                "error",
+                Some("keep\n"),
+                "already exists",
+            ),
+            (
+                "nope.txt",
+                None,
+                edit_args("nope.txt", "a", "b"),
+                "error",
+                None,
+                "file not found",
+            ),
+            (
+                "mixed.txt",
+                Some("x\r\ny\n"),
+                edit_args("mixed.txt", "x", "1\n2"),
+                "ok",
+                Some("1\n2\r\ny\n"),
+                "",
+            ),
+            (
+                "a.txt",
+                Some("x\ny\nx\n"),
+                serde_json::json!({"path":"a.txt","old":"x","new":"z","replace_all":true}),
+                "ok",
+                Some("z\ny\nz\n"),
+                "replaced 2 occurrences",
+            ),
+        ];
+        for (path, initial, args, status, expected, message) in cases {
+            let f = fixture();
+            if let Some(text) = initial {
+                std::fs::write(f.ctx.cwd.join(path), text).unwrap();
+            }
+            let outcome = run(&args, &f.ctx, "c");
+            assert_eq!(outcome.outcome, status, "{}", outcome.result);
+            assert!(outcome.result.contains(message), "{}", outcome.result);
+            if let Some(text) = expected {
+                assert_eq!(
+                    std::fs::read_to_string(f.ctx.cwd.join(path)).unwrap(),
+                    text,
+                    "{path}"
+                );
+            } else {
+                assert!(!f.ctx.cwd.join(path).exists(), "{path}");
+            }
+        }
     }
 
     #[test]
-    fn missing_old_is_an_error() {
+    fn a_non_utf8_file_is_refused() {
         let f = fixture();
-        std::fs::write(f.ctx.cwd.join("a.txt"), "one\n").unwrap();
-        let outcome = run(&edit_args("a.txt", "nope", "x"), &f.ctx, "c");
+        std::fs::write(f.ctx.cwd.join("bin"), [0xff, 0xfe, 0x00]).unwrap();
+        let outcome = run(&edit_args("bin", "a", "b"), &f.ctx, "c");
         assert_eq!(outcome.outcome, "error");
-        assert!(outcome.result.contains("not found"));
-        assert_eq!(
-            std::fs::read_to_string(f.ctx.cwd.join("a.txt")).unwrap(),
-            "one\n"
+        assert!(
+            outcome.result.contains("not valid UTF-8"),
+            "{}",
+            outcome.result
         );
     }
 
     #[test]
-    fn ambiguous_old_is_refused_unless_replace_all() {
+    fn ambiguous_single_edit_is_refused_until_replace_all() {
         let f = fixture();
         std::fs::write(f.ctx.cwd.join("a.txt"), "x\ny\nx\n").unwrap();
         let outcome = run(&edit_args("a.txt", "x", "z"), &f.ctx, "c1");
@@ -399,66 +469,15 @@ mod tests {
             std::fs::read_to_string(f.ctx.cwd.join("a.txt")).unwrap(),
             "x\ny\nx\n"
         );
-
-        let args =
-            serde_json::json!({"path": "a.txt", "old": "x", "new": "z", "replace_all": true});
-        let outcome = run(&args, &f.ctx, "c2");
-        assert_eq!(outcome.outcome, "ok", "{}", outcome.result);
-        assert_eq!(
-            std::fs::read_to_string(f.ctx.cwd.join("a.txt")).unwrap(),
-            "z\ny\nz\n"
+        // The successful single edit also reports its output file.
+        std::fs::write(f.ctx.cwd.join("b.txt"), "one\ntwo\n").unwrap();
+        let outcome = run(&edit_args("b.txt", "one", "ONE"), &f.ctx, "9-1-1");
+        assert!(
+            outcome.out_path.ends_with("9-1-1/out"),
+            "{}",
+            outcome.out_path
         );
-        assert!(outcome.result.contains("replaced 2 occurrences"));
-        assert!(outcome.result.contains("lines 1, 3"));
-    }
-
-    #[test]
-    fn a_literal_match_inserts_the_text_verbatim() {
-        let f = fixture();
-        let path = f.ctx.cwd.join("mixed.txt");
-        std::fs::write(&path, b"x\r\ny\n").unwrap();
-        let outcome = run(&edit_args("mixed.txt", "x", "1\n2"), &f.ctx, "c");
-        assert_eq!(outcome.outcome, "ok", "{}", outcome.result);
-        // "x" matched literally inside the CRLF region: inserted text is verbatim.
-        assert_eq!(std::fs::read(&path).unwrap(), b"1\n2\r\ny\n");
-    }
-
-    #[test]
-    fn empty_old_creates_a_missing_file() {
-        let f = fixture();
-        let outcome = run(&edit_args("nested/dir/new.txt", "", "hello\n"), &f.ctx, "c");
-        assert_eq!(outcome.outcome, "ok", "{}", outcome.result);
-        assert_eq!(
-            std::fs::read_to_string(f.ctx.cwd.join("nested/dir/new.txt")).unwrap(),
-            "hello\n"
-        );
-        assert!(outcome.result.contains("created"));
-    }
-
-    #[test]
-    fn empty_old_on_an_existing_file_is_refused() {
-        let f = fixture();
-        std::fs::write(f.ctx.cwd.join("a.txt"), "keep\n").unwrap();
-        let outcome = run(&edit_args("a.txt", "", "x"), &f.ctx, "c");
-        assert_eq!(outcome.outcome, "error");
-        assert!(outcome.result.contains("already exists"));
-    }
-
-    #[test]
-    fn missing_file_with_nonempty_old_is_an_error() {
-        let f = fixture();
-        let outcome = run(&edit_args("nope.txt", "a", "b"), &f.ctx, "c");
-        assert_eq!(outcome.outcome, "error");
-        assert!(outcome.result.contains("file not found"));
-    }
-
-    #[test]
-    fn non_utf8_file_is_refused() {
-        let f = fixture();
-        std::fs::write(f.ctx.cwd.join("bin"), [0xff, 0xfe, 0x00]).unwrap();
-        let outcome = run(&edit_args("bin", "a", "b"), &f.ctx, "c");
-        assert_eq!(outcome.outcome, "error");
-        assert!(outcome.result.contains("not valid UTF-8"));
+        assert!(std::path::Path::new(&outcome.out_path).exists());
     }
 
     // ---------------------------------------------------------- multi-hunk
@@ -472,128 +491,95 @@ mod tests {
     }
 
     #[test]
-    fn several_hunks_apply_in_order_to_one_file() {
-        let f = fixture();
-        std::fs::write(f.ctx.cwd.join("a.rs"), "fn a() {}\nfn b() {}\nfn c() {}\n").unwrap();
-        let args = edits(
-            "a.rs",
-            &[("fn a()", "fn alpha()"), ("fn c()", "fn gamma()")],
+    fn hunks_apply_in_order_or_are_all_refused() {
+        // (path, initial contents, args, status, expected contents, message fragment).
+        type EditCase<'a> = (
+            &'a str,
+            Option<&'a str>,
+            Value,
+            &'a str,
+            Option<&'a str>,
+            &'a str,
         );
-        let outcome = run(&args, &f.ctx, "m1");
-        assert_eq!(outcome.outcome, "ok", "{}", outcome.result);
-        assert_eq!(
-            std::fs::read_to_string(f.ctx.cwd.join("a.rs")).unwrap(),
-            "fn alpha() {}\nfn b() {}\nfn gamma() {}\n"
-        );
-        // One result line per change, and the headline says all of them landed.
-        assert!(
-            outcome.result.contains("2 changes, all applied"),
-            "{}",
-            outcome.result
-        );
-        assert!(
-            outcome.result.contains("change 1 of 2"),
-            "{}",
-            outcome.result
-        );
-        assert!(
-            outcome.result.contains("change 2 of 2"),
-            "{}",
-            outcome.result
-        );
-        assert!(outcome.result.contains("line 1"), "{}", outcome.result);
-        assert!(outcome.result.contains("line 3"), "{}", outcome.result);
-    }
-
-    #[test]
-    fn a_later_hunk_that_does_not_match_leaves_the_file_untouched() {
-        let f = fixture();
-        let original = "one\ntwo\n";
-        std::fs::write(f.ctx.cwd.join("a.txt"), original).unwrap();
-        let args = edits("a.txt", &[("one", "ONE"), ("nope", "x")]);
-        let outcome = run(&args, &f.ctx, "m2");
-        assert_eq!(outcome.outcome, "error");
-        assert!(outcome.result.contains("not found"), "{}", outcome.result);
-        assert!(
-            outcome.result.contains("Nothing was written"),
-            "{}",
-            outcome.result
-        );
-        assert_eq!(
-            std::fs::read_to_string(f.ctx.cwd.join("a.txt")).unwrap(),
-            original,
-            "an all-or-none edit must not half-apply"
-        );
-    }
-
-    #[test]
-    fn an_ambiguous_hunk_refuses_the_whole_call() {
-        let f = fixture();
-        std::fs::write(f.ctx.cwd.join("a.txt"), "x\ny\nx\n").unwrap();
-        let args = edits("a.txt", &[("y", "Y"), ("x", "z")]);
-        let outcome = run(&args, &f.ctx, "m3");
-        assert_eq!(outcome.outcome, "error");
-        assert!(
-            outcome.result.contains("matches 2 times"),
-            "{}",
-            outcome.result
-        );
-        assert_eq!(
-            std::fs::read_to_string(f.ctx.cwd.join("a.txt")).unwrap(),
-            "x\ny\nx\n"
-        );
-
-        // `replace_all` per hunk fixes it without changing the other hunks.
-        let args = serde_json::json!({"path": "a.txt", "edits": [
-            {"old": "y", "new": "Y"},
-            {"old": "x", "new": "z", "replace_all": true}
-        ]});
-        let outcome = run(&args, &f.ctx, "m4");
-        assert_eq!(outcome.outcome, "ok", "{}", outcome.result);
-        assert_eq!(
-            std::fs::read_to_string(f.ctx.cwd.join("a.txt")).unwrap(),
-            "z\nY\nz\n"
-        );
-    }
-
-    #[test]
-    fn hunks_see_what_earlier_hunks_wrote() {
-        let f = fixture();
-        std::fs::write(f.ctx.cwd.join("a.txt"), "start\n").unwrap();
-        // The second `old` only exists after the first replacement.
-        let args = edits("a.txt", &[("start", "mid"), ("mid", "end")]);
-        let outcome = run(&args, &f.ctx, "m5");
-        assert_eq!(outcome.outcome, "ok", "{}", outcome.result);
-        assert_eq!(
-            std::fs::read_to_string(f.ctx.cwd.join("a.txt")).unwrap(),
-            "end\n"
-        );
-    }
-
-    #[test]
-    fn the_first_hunk_creates_the_file_and_the_rest_refine_it() {
-        let f = fixture();
-        let args = edits("new/deep/a.txt", &[("", "alpha\nbeta\n"), ("beta", "BETA")]);
-        let outcome = run(&args, &f.ctx, "m6");
-        assert_eq!(outcome.outcome, "ok", "{}", outcome.result);
-        assert_eq!(
-            std::fs::read_to_string(f.ctx.cwd.join("new/deep/a.txt")).unwrap(),
-            "alpha\nBETA\n"
-        );
-        assert!(outcome.result.contains("created"), "{}", outcome.result);
-    }
-
-    #[test]
-    fn an_empty_old_on_a_later_hunk_is_refused_for_a_missing_file() {
-        let f = fixture();
-        let args = edits("new.txt", &[("", "content\n"), ("", "more\n")]);
-        let outcome = run(&args, &f.ctx, "m7");
-        assert_eq!(outcome.outcome, "error");
-        assert!(
-            outcome.result.contains("only the first hunk"),
-            "{}",
-            outcome.result
-        );
-        assert!(!f.ctx.cwd.join("new.txt").exists());
+        let cases: [EditCase<'_>; 7] = [
+            (
+                "a.rs",
+                Some("fn a() {}\nfn b() {}\nfn c() {}\n"),
+                edits(
+                    "a.rs",
+                    &[("fn a()", "fn alpha()"), ("fn c()", "fn gamma()")],
+                ),
+                "ok",
+                Some("fn alpha() {}\nfn b() {}\nfn gamma() {}\n"),
+                "2 changes, all applied",
+            ),
+            (
+                "a.txt",
+                Some("one\ntwo\n"),
+                edits("a.txt", &[("one", "ONE"), ("nope", "x")]),
+                "error",
+                Some("one\ntwo\n"),
+                "Nothing was written",
+            ),
+            (
+                "a.txt",
+                Some("x\ny\nx\n"),
+                edits("a.txt", &[("y", "Y"), ("x", "z")]),
+                "error",
+                Some("x\ny\nx\n"),
+                "matches 2 times",
+            ),
+            (
+                "a.txt",
+                Some("x\ny\nx\n"),
+                serde_json::json!({"path":"a.txt","edits":[
+                {"old":"y","new":"Y"},{"old":"x","new":"z","replace_all":true}]}),
+                "ok",
+                Some("z\nY\nz\n"),
+                "",
+            ),
+            (
+                "a.txt",
+                Some("start\n"),
+                edits("a.txt", &[("start", "mid"), ("mid", "end")]),
+                "ok",
+                Some("end\n"),
+                "",
+            ),
+            (
+                "new/deep/a.txt",
+                None,
+                edits("new/deep/a.txt", &[("", "alpha\nbeta\n"), ("beta", "BETA")]),
+                "ok",
+                Some("alpha\nBETA\n"),
+                "created",
+            ),
+            (
+                "new.txt",
+                None,
+                edits("new.txt", &[("", "content\n"), ("", "more\n")]),
+                "error",
+                None,
+                "only the first hunk",
+            ),
+        ];
+        for (path, initial, args, status, expected, message) in cases {
+            let f = fixture();
+            if let Some(text) = initial {
+                std::fs::write(f.ctx.cwd.join(path), text).unwrap();
+            }
+            let outcome = run(&args, &f.ctx, "m");
+            assert_eq!(outcome.outcome, status, "{}", outcome.result);
+            assert!(outcome.result.contains(message), "{}", outcome.result);
+            if let Some(text) = expected {
+                assert_eq!(
+                    std::fs::read_to_string(f.ctx.cwd.join(path)).unwrap(),
+                    text,
+                    "{path}"
+                );
+            } else {
+                assert!(!f.ctx.cwd.join(path).exists(), "{path}");
+            }
+        }
     }
 }

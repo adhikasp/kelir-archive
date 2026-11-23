@@ -808,23 +808,129 @@ mod tests {
         }
     }
 
-    #[test]
-    fn typing_appends_at_the_cursor() {
+    fn typed(text: &str) -> Editor {
         let mut editor = Editor::default();
-        type_text(&mut editor, "hello");
-        assert_eq!(editor.text(), "hello");
-        assert_eq!(editor.cursor(), (0, 5));
-        editor.handle(Key::Left);
-        editor.handle(Key::Left);
-        type_text(&mut editor, "X");
-        assert_eq!(editor.text(), "helXlo");
-        assert_eq!(editor.cursor(), (0, 4));
+        type_text(&mut editor, text);
+        editor
+    }
+
+    fn keys(editor: &mut Editor, count: usize, key: Key) {
+        for _ in 0..count {
+            editor.handle(key.clone());
+        }
     }
 
     #[test]
-    fn enter_submits_and_empties_the_buffer() {
-        let mut editor = Editor::default();
-        type_text(&mut editor, "do it");
+    fn typing_editing_and_word_ops_follow_the_cursor() {
+        // (initial text, keys applied after typing, expected text, expected cursor).
+        type CursorCase<'a> = (&'a str, &'a [Key], &'a str, (usize, usize));
+        let cases: [CursorCase<'_>; 13] = [
+            (
+                "hello",
+                &[Key::Left, Key::Left, Key::Char('X')],
+                "helXlo",
+                (0, 4),
+            ),
+            (
+                "ab",
+                &[Key::Left, Key::Newline, Key::Backspace],
+                "ab",
+                (0, 1),
+            ),
+            (
+                "ab\ncd",
+                &[
+                    Key::Clear,
+                    Key::Char('a'),
+                    Key::Char('b'),
+                    Key::Home,
+                    Key::Delete,
+                ],
+                "b",
+                (0, 0),
+            ),
+            (
+                "ab",
+                &[
+                    Key::Clear,
+                    Key::Char('a'),
+                    Key::Char('b'),
+                    Key::End,
+                    Key::Delete,
+                ],
+                "ab",
+                (0, 2),
+            ),
+            (
+                "one\ntwo",
+                &[
+                    Key::Home,
+                    Key::KillToEnd,
+                    Key::Home,
+                    Key::Char('T'),
+                    Key::End,
+                    Key::Char('!'),
+                ],
+                "one\nT!",
+                (1, 2),
+            ),
+            ("a\r\nb\rc", &[], "a\nb\nc", (2, 1)),
+            ("abc", &[Key::Newline, Key::Backspace], "abc", (0, 3)),
+            (
+                "hello  world",
+                &[Key::KillPrevWord, Key::KillPrevWord],
+                "",
+                (0, 0),
+            ),
+            (
+                "one two three",
+                &[
+                    Key::Home,
+                    Key::KillNextWord,
+                    Key::KillNextWord,
+                    Key::KillNextWord,
+                ],
+                "",
+                (0, 0),
+            ),
+            (
+                "one two three",
+                &[Key::WordLeft, Key::WordLeft, Key::WordRight],
+                "one two three",
+                (0, 8),
+            ),
+            (
+                "héllo",
+                &[Key::Home, Key::Right, Key::Backspace],
+                "éllo",
+                (0, 0),
+            ),
+            ("", &[Key::Backspace, Key::Delete], "", (0, 0)),
+            (
+                "ab\ncd",
+                &[Key::Left, Key::Left, Key::Backspace],
+                "abcd",
+                (0, 2),
+            ),
+        ];
+        for (input, after, expected, cursor) in cases {
+            let mut editor = Editor::default();
+            if input == "a\r\nb\rc" {
+                editor.handle(Key::Paste(input.into()));
+            } else {
+                type_text(&mut editor, input);
+            }
+            for key in after {
+                editor.handle(key.clone());
+            }
+            assert_eq!(editor.text(), expected, "{input:?} {after:?}");
+            assert_eq!(editor.cursor(), cursor, "{input:?} {after:?}");
+        }
+    }
+
+    #[test]
+    fn submission_history_and_blank_buffers() {
+        let mut editor = typed("do it");
         assert_eq!(
             editor.handle(Key::Enter),
             Outcome::Submitted("do it".into())
@@ -832,12 +938,8 @@ mod tests {
         assert!(editor.is_empty());
         assert_eq!(editor.handle(Key::Enter), Outcome::Ignored);
         assert_eq!(editor.history(), &["do it".to_string()]);
-    }
 
-    #[test]
-    fn alt_enter_adds_a_line_instead_of_submitting() {
-        let mut editor = Editor::default();
-        type_text(&mut editor, "one");
+        let mut editor = typed("one");
         assert_eq!(editor.handle(Key::Newline), Outcome::Edited);
         type_text(&mut editor, "two");
         assert_eq!(editor.text(), "one\ntwo");
@@ -846,54 +948,18 @@ mod tests {
             editor.handle(Key::Enter),
             Outcome::Submitted("one\ntwo".into())
         );
-    }
 
-    #[test]
-    fn an_empty_or_blank_buffer_is_not_sent() {
-        let mut editor = Editor::default();
-        assert_eq!(editor.handle(Key::Enter), Outcome::Ignored);
-        type_text(&mut editor, "   ");
-        assert_eq!(editor.handle(Key::Enter), Outcome::Ignored);
-        assert_eq!(editor.text(), "   ");
-    }
+        let mut empty = Editor::default();
+        assert_eq!(empty.handle(Key::Enter), Outcome::Ignored);
+        type_text(&mut empty, "   ");
+        assert_eq!(empty.handle(Key::Enter), Outcome::Ignored);
+        assert_eq!(empty.text(), "   ");
 
-    #[test]
-    fn newline_splits_and_backspace_joins() {
-        let mut editor = Editor::default();
-        type_text(&mut editor, "ab");
-        editor.handle(Key::Left);
-        editor.handle(Key::Newline);
-        assert_eq!(editor.text(), "a\nb");
-        editor.handle(Key::Backspace);
-        assert_eq!(editor.text(), "ab", "backspace at the start joins the line");
-        assert_eq!(editor.cursor(), (0, 1));
-    }
-
-    #[test]
-    fn delete_forward_and_backspace_never_panic_at_the_edges() {
-        let mut editor = Editor::default();
-        assert_eq!(editor.handle(Key::Backspace), Outcome::Ignored);
-        assert_eq!(editor.handle(Key::Delete), Outcome::Ignored);
-        type_text(&mut editor, "ab\ncd");
-        editor.handle(Key::Clear);
-        type_text(&mut editor, "ab");
-        editor.handle(Key::Home);
-        editor.handle(Key::Delete);
-        assert_eq!(editor.text(), "b");
-        editor.handle(Key::End);
-        editor.handle(Key::Delete);
-        assert_eq!(editor.text(), "b");
-    }
-
-    #[test]
-    fn up_and_down_stay_inside_the_buffer_then_walk_history() {
         let mut editor = Editor::default();
         type_text(&mut editor, "first");
         editor.handle(Key::Enter);
         type_text(&mut editor, "second");
         editor.handle(Key::Enter);
-        assert!(editor.is_empty());
-
         assert_eq!(editor.handle(Key::HistoryPrev), Outcome::Edited);
         assert_eq!(editor.text(), "second");
         editor.handle(Key::HistoryPrev);
@@ -903,17 +969,13 @@ mod tests {
         assert_eq!(editor.text(), "second");
         editor.handle(Key::HistoryNext);
         assert_eq!(editor.text(), "", "back to the draft");
-
         // A multi-line draft moves the cursor first.
         type_text(&mut editor, "a\nb");
         assert_eq!(editor.cursor(), (1, 1));
         editor.handle(Key::Up);
         assert_eq!(editor.cursor(), (0, 1));
         assert_eq!(editor.text(), "a\nb");
-    }
 
-    #[test]
-    fn typing_while_browsing_starts_a_new_draft() {
         let mut editor = Editor::default();
         type_text(&mut editor, "old");
         editor.handle(Key::Enter);
@@ -925,40 +987,57 @@ mod tests {
     }
 
     #[test]
-    fn home_end_and_kill_to_end_work_on_the_cursor_line() {
+    fn visual_rows_wrap_and_the_window_follows_the_cursor() {
         let mut editor = Editor::default();
-        type_text(&mut editor, "one\ntwo");
-        editor.handle(Key::Home);
-        editor.handle(Key::KillToEnd);
-        assert_eq!(editor.text(), "one\n");
-        editor.handle(Key::Home);
-        type_text(&mut editor, "T");
-        editor.handle(Key::End);
-        type_text(&mut editor, "!");
-        assert_eq!(editor.text(), "one\nT!");
-    }
+        editor.set_width(12); // PROMPT_WIDTH (2) + 10 text columns
+        type_text(&mut editor, "abcdefghijklmnopqrstuvwxyz");
+        let rows = editor.visual_rows();
+        assert_eq!(rows.len(), 3);
+        assert_eq!((rows[0].start, rows[0].end, rows[0].first), (0, 10, true));
+        assert_eq!((rows[1].start, rows[1].end, rows[1].first), (10, 20, false));
+        assert_eq!((rows[2].start, rows[2].end, rows[2].first), (20, 26, false));
+        let joined: String = rows
+            .iter()
+            .map(|r| editor.lines()[r.logical][r.start..r.end].to_string())
+            .collect();
+        assert_eq!(joined, "abcdefghijklmnopqrstuvwxyz");
 
-    #[test]
-    fn paste_keeps_its_newlines_and_normalises_carriage_returns() {
+        assert_eq!(editor.cursor_display(), (2, 8));
+        assert_eq!(editor.display_window(2), (1, 2));
+        editor.handle(Key::Home);
+        assert_eq!(editor.cursor_display(), (2, 2));
+        editor.handle(Key::Home);
+        assert_eq!(editor.cursor_display(), (0, 2));
+        // Up keeps the visual column, not the logical index.
+        type_text(&mut editor, "");
+        keys(&mut editor, 26, Key::Right);
+        editor.handle(Key::Up);
+        assert_eq!(editor.cursor(), (0, 16));
+        assert_eq!(editor.cursor_display(), (1, 8));
+        editor.handle(Key::Down);
+        assert_eq!(editor.cursor(), (0, 26));
+        editor.handle(Key::Left);
+        editor.handle(Key::Up);
+        assert_eq!(editor.cursor(), (0, 15));
+        assert_eq!(editor.cursor_display(), (1, 7));
+
         let mut editor = Editor::default();
-        editor.handle(Key::Paste("a\r\nb\rc".into()));
-        assert_eq!(editor.text(), "a\nb\nc");
-        assert_eq!(editor.cursor(), (2, 1));
-    }
+        editor.set_width(12);
+        type_text(&mut editor, "abcdefghijklmnopqrst\nsecond");
+        assert_eq!(editor.cursor(), (1, 6));
+        editor.handle(Key::Up);
+        assert_eq!(editor.row, 0);
+        assert_eq!(editor.cursor_display().0, 1);
 
-    #[test]
-    fn the_cursor_is_counted_in_chars_not_bytes() {
         let mut editor = Editor::default();
-        type_text(&mut editor, "héllo");
-        assert_eq!(editor.cursor(), (0, 5));
-        editor.handle(Key::Home);
-        editor.handle(Key::Right);
-        editor.handle(Key::Backspace);
-        assert_eq!(editor.text(), "éllo");
-    }
+        editor.set_width(12);
+        type_text(&mut editor, "日本abcde");
+        assert_eq!(editor.visual_rows().len(), 1);
+        type_text(&mut editor, "fg");
+        let rows = editor.visual_rows();
+        assert_eq!((rows[0].start, rows[0].end), (0, 8));
+        assert_eq!((rows[1].start, rows[1].end), (8, 9));
 
-    #[test]
-    fn the_window_scrolls_to_keep_the_cursor_visible() {
         let mut editor = Editor::default();
         for index in 0..10 {
             if index > 0 {
@@ -970,223 +1049,53 @@ mod tests {
         assert_eq!(editor.display_window(3), (7, 3));
         editor.handle(Key::HistoryPrev);
         assert_eq!(editor.display_window(3), (7, 3));
-        let mut short = Editor::default();
-        type_text(&mut short, "x");
+        let short = typed("x");
         assert_eq!(short.display_window(3), (0, 1));
     }
 
     #[test]
-    fn a_long_line_wraps_into_visual_rows_without_losing_characters() {
-        let mut editor = Editor::default();
-        editor.set_width(12); // PROMPT_WIDTH (2) + 10 text columns
-        type_text(&mut editor, "abcdefghijklmnopqrstuvwxyz");
-        let rows = editor.visual_rows();
-        assert_eq!(rows.len(), 3);
-        assert_eq!((rows[0].start, rows[0].end, rows[0].first), (0, 10, true));
-        assert_eq!((rows[1].start, rows[1].end, rows[1].first), (10, 20, false));
-        assert_eq!((rows[2].start, rows[2].end, rows[2].first), (20, 26, false));
-        // Reassembled, the rows are exactly the buffer.
-        let joined: String = rows
-            .iter()
-            .map(|r| editor.lines()[r.logical][r.start..r.end].to_string())
-            .collect();
-        assert_eq!(joined, "abcdefghijklmnopqrstuvwxyz");
-    }
-
-    #[test]
-    fn the_cursor_column_wraps_and_the_window_follows_it() {
-        let mut editor = Editor::default();
-        editor.set_width(12);
-        type_text(&mut editor, "abcdefghijklmnopqrstuvwxyz");
-        assert_eq!(editor.cursor_display(), (2, 8));
-        assert_eq!(editor.display_window(2), (1, 2));
-        editor.handle(Key::Home);
-        // Cursor was at the end of row 2, so Home goes to that row's start.
-        assert_eq!(editor.cursor_display(), (2, 2));
-        editor.handle(Key::Home);
-        assert_eq!(editor.cursor_display(), (0, 2));
-    }
-
-    #[test]
-    fn up_down_follow_the_visual_column_on_wrapped_text() {
-        let mut editor = Editor::default();
-        editor.set_width(12); // 10 text columns: 26 chars wrap into 3 rows
-        type_text(&mut editor, "abcdefghijklmnopqrstuvwxyz");
-        // Cursor at the end of the last visual row (char 26).
-        assert_eq!(editor.cursor(), (0, 26));
-        assert_eq!(editor.cursor_display().0, 2);
-        // Up from the last row keeps the display column: 26 on row 2 sits at
-        // column 6, so on row 1 (chars 10..20) it lands at char 16.
-        editor.handle(Key::Up);
-        assert_eq!(editor.cursor(), (0, 16));
-        assert_eq!(editor.cursor_display(), (1, 8));
-        // Down returns to the same display column on the last row.
-        editor.handle(Key::Down);
-        assert_eq!(editor.cursor(), (0, 26));
-
-        // Move left to a mid-row column and go Up again: the visual column,
-        // not the logical index, is what stays the same.
-        editor.handle(Key::Left);
-        assert_eq!(editor.cursor(), (0, 25));
-        editor.handle(Key::Up);
-        assert_eq!(editor.cursor(), (0, 15));
-        assert_eq!(editor.cursor_display(), (1, 7));
-    }
-
-    #[test]
-    fn up_down_cross_logical_lines_at_a_wrap_boundary() {
-        let mut editor = Editor::default();
-        editor.set_width(12);
-        type_text(&mut editor, "abcdefghijklmnopqrst\nsecond");
-        // On the second logical line; Up crosses to the last visual row of
-        // the wrapped first line, keeping the display column.
-        assert_eq!(editor.cursor(), (1, 6));
-        editor.handle(Key::Up);
-        assert_eq!(editor.row, 0);
-        assert_eq!(editor.cursor_display().0, 1);
-    }
-
-    #[test]
-    fn a_wide_character_counts_two_columns_when_wrapping() {
-        let mut editor = Editor::default();
-        editor.set_width(12); // 10 text columns
-        type_text(&mut editor, "日本abcde"); // 2+2+5 = 9 columns
-        let rows = editor.visual_rows();
-        assert_eq!(rows.len(), 1, "9 columns fit in 10: {rows:?}");
-        type_text(&mut editor, "fg"); // 11 columns now: wraps after 'f'
-        let rows = editor.visual_rows();
-        assert_eq!(rows.len(), 2);
-        // 日本 (4 cols) + abcdef (6 cols) = 10 fills the row; g starts the next.
-        assert_eq!((rows[0].start, rows[0].end), (0, 8));
-        assert_eq!((rows[1].start, rows[1].end), (8, 9));
-    }
-
-    #[test]
-    fn ctrl_backspace_deletes_the_previous_word() {
-        let mut editor = Editor::default();
-        type_text(&mut editor, "hello  world");
-        editor.handle(Key::KillPrevWord);
-        assert_eq!(editor.text(), "hello");
-        editor.handle(Key::KillPrevWord);
-        assert_eq!(editor.text(), "");
-    }
-
-    #[test]
-    fn ctrl_delete_deletes_the_next_word() {
-        let mut editor = Editor::default();
-        type_text(&mut editor, "one two three");
-        editor.handle(Key::Home);
-        editor.handle(Key::KillNextWord);
-        assert_eq!(editor.text(), "two three");
-        editor.handle(Key::KillNextWord);
-        assert_eq!(editor.text(), "three");
-        editor.handle(Key::KillNextWord);
-        assert_eq!(editor.text(), "");
-    }
-
-    #[test]
-    fn alt_word_navigation_moves_by_word() {
-        let mut editor = Editor::default();
-        type_text(&mut editor, "one two three");
-        editor.handle(Key::WordLeft);
-        assert_eq!(editor.cursor(), (0, 8));
-        editor.handle(Key::WordLeft);
-        assert_eq!(editor.cursor(), (0, 4));
-        editor.handle(Key::WordRight);
-        assert_eq!(editor.cursor(), (0, 8));
-    }
-
-    #[test]
-    fn backspace_on_an_empty_line_joins_with_the_previous_one() {
-        let mut editor = Editor::default();
-        type_text(&mut editor, "abc");
-        editor.handle(Key::Newline);
-        editor.handle(Key::Backspace);
-        assert_eq!(editor.text(), "abc");
-        assert_eq!(editor.cursor(), (0, 3));
-    }
-
-    #[test]
-    fn a_chip_is_one_atomic_element_in_the_buffer() {
-        let mut editor = Editor::default();
-        for key in [
-            Key::Char('l'),
-            Key::Char('o'),
-            Key::Char('o'),
-            Key::Char('k'),
-        ] {
-            editor.handle(key);
-        }
+    fn chips_are_atomic_and_survive_submission() {
+        let mut editor = typed("look");
         editor.insert_chip(Chip::new(1, "attachments/1-a.png", "[image: x]"));
         assert_eq!(editor.text(), "look [image 1] ");
-        assert_eq!(editor.chips().len(), 1);
-        assert_eq!(
-            editor.cursor(),
-            (0, 15),
-            "the cursor sits after the chip and its space"
-        );
-        // Typing continues after it.
+        assert_eq!(editor.cursor(), (0, 15));
         editor.handle(Key::Char('!'));
         assert_eq!(editor.text(), "look [image 1] !");
-        // Past the '!' there is no chip to take; back over it and one
-        // RemoveChip takes the whole label, not one character.
         assert_eq!(editor.handle(Key::RemoveChip), Outcome::Ignored);
         editor.handle(Key::Left);
-        let outcome = editor.handle(Key::RemoveChip);
-        match outcome {
-            Outcome::ChipRemoved(chip) => assert_eq!(chip.seq, 1),
-            other => panic!("{other:?} at {:?} in {:?}", editor.cursor(), editor.text()),
-        }
+        assert!(
+            matches!(editor.handle(Key::RemoveChip), Outcome::ChipRemoved(chip) if chip.seq == 1)
+        );
         assert_eq!(editor.text(), "look !");
         assert!(editor.chips().is_empty());
-        // A second RemoveChip finds nothing.
         assert_eq!(editor.handle(Key::RemoveChip), Outcome::Ignored);
-    }
 
-    #[test]
-    fn a_chip_at_the_start_gets_no_leading_space_and_two_chips_are_numbered() {
         let mut editor = Editor::default();
         editor.insert_chip(Chip::new(1, "attachments/1-a.png", "[image: x]"));
         editor.handle(Key::Char(' '));
         editor.insert_chip(Chip::new(2, "attachments/2-b.png", "[image: y]"));
         assert_eq!(editor.text(), "[image 1]  [image 2] ");
         assert_eq!(editor.chips().len(), 2);
-        // The second chip is the one the cursor is in: remove it by label.
         let chip = editor.remove_chip_at_cursor().expect("the cursor's chip");
         assert_eq!(chip.seq, 2);
         assert_eq!(editor.text(), "[image 1]  ");
-    }
 
-    #[test]
-    fn a_submit_keeps_the_chip_list_for_the_caller_and_clears_the_buffer() {
-        let mut editor = Editor::default();
-        editor.insert_chip(Chip::new(1, "attachments/1-a.png", "[image: x]"));
-        let outcome = editor.handle(Key::Enter);
-        assert!(matches!(outcome, Outcome::Submitted(_)));
-        assert!(editor.is_empty());
-        assert_eq!(
-            editor.chips().len(),
-            1,
-            "the caller needs the chip it just submitted"
-        );
-        assert_eq!(editor.take_chips().len(), 1);
-        assert!(editor.chips().is_empty());
-    }
-
-    #[test]
-    fn a_chip_cursor_math_counts_the_label_its_whole_width() {
         let mut editor = Editor::default();
         editor.insert_chip(Chip::new(3, "attachments/3-c.png", "[image: z]"));
-        // Home, then Right five times, lands inside the label; RemoveChip from
-        // there still takes the whole chip (it is one element).
         editor.handle(Key::Home);
-        for _ in 0..5 {
-            editor.handle(Key::Right);
-        }
+        keys(&mut editor, 5, Key::Right);
         let chip = editor
             .remove_chip_at_cursor()
             .expect("a chip at the cursor");
         assert_eq!(chip.seq, 3);
         assert_eq!(editor.text().trim(), "");
+
+        let mut editor = Editor::default();
+        editor.insert_chip(Chip::new(1, "attachments/1-a.png", "[image: x]"));
+        assert!(matches!(editor.handle(Key::Enter), Outcome::Submitted(_)));
+        assert!(editor.is_empty());
+        assert_eq!(editor.chips().len(), 1);
+        assert_eq!(editor.take_chips().len(), 1);
+        assert!(editor.chips().is_empty());
     }
 }

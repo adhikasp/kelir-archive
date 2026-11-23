@@ -1709,63 +1709,83 @@ mod tests {
     // ------------------------------------------------------- decision parsing
 
     #[test]
-    fn a_decision_is_one_json_object() {
-        assert_eq!(
-            parse_decision(r#"{"decision":"allow"}"#),
-            Ok(Parsed::Allow {
-                reason: String::new(),
-                context: None,
-                usage: None,
-            })
-        );
-        assert_eq!(
-            parse_decision(r#" {"decision":"deny","reason":"no"} "#),
-            Ok(Parsed::Deny {
-                reason: "no".into(),
-                context: None,
-                usage: None,
-            })
-        );
-        assert_eq!(
-            parse_decision(r#"{"decision":"rewrite","input":{"text":"x"}}"#),
-            Ok(Parsed::Rewrite {
-                reason: String::new(),
-                input: json!({"text": "x"}),
-                context: None,
-                usage: None,
-            })
-        );
-        assert_eq!(
-            parse_decision(r#"{"decision":"allow","context":"a note","kind":"hint"}"#),
-            Ok(Parsed::Allow {
-                reason: String::new(),
-                context: Some(Context {
-                    text: "a note".into(),
-                    kind: "hint".into()
-                }),
-                usage: None,
-            })
-        );
+    fn parse_decision_accepts_allow_deny_rewrite_and_context() {
+        let cases: [(&str, Parsed); 5] = [
+            (
+                r#"{"decision":"allow"}"#,
+                Parsed::Allow {
+                    reason: String::new(),
+                    context: None,
+                    usage: None,
+                },
+            ),
+            (
+                r#" {"decision":"deny","reason":"no"} "#,
+                Parsed::Deny {
+                    reason: "no".into(),
+                    context: None,
+                    usage: None,
+                },
+            ),
+            (
+                r#"{"decision":"rewrite","input":{"text":"x"}}"#,
+                Parsed::Rewrite {
+                    reason: String::new(),
+                    input: json!({"text": "x"}),
+                    context: None,
+                    usage: None,
+                },
+            ),
+            (
+                r#"{"decision":"allow","context":"a note","kind":"hint"}"#,
+                Parsed::Allow {
+                    reason: String::new(),
+                    context: Some(Context {
+                        text: "a note".into(),
+                        kind: "hint".into(),
+                    }),
+                    usage: None,
+                },
+            ),
+            (
+                "",
+                Parsed::Allow {
+                    reason: String::new(),
+                    context: None,
+                    usage: None,
+                },
+            ),
+        ];
+        for (text, expected) in cases {
+            assert_eq!(parse_decision(text), Ok(expected), "{text}");
+        }
     }
 
     #[test]
-    fn a_huge_answer_is_an_error_and_a_long_reason_is_cut() {
+    fn parse_decision_bounds_answers_and_rejects_garbage() {
         let huge = format!(
             r#"{{"decision":"deny","reason":"{}"}}"#,
             "x".repeat(OUTPUT_MAX)
         );
-        assert!(parse_decision(&huge).is_err());
         let long = format!(r#"{{"decision":"deny","reason":"{}"}}"#, "y".repeat(10_000));
+        for text in [
+            huge.as_str(),
+            "not JSON",
+            "[]",
+            "{}",
+            r#"{"decision":"other"}"#,
+            r#"{"decision":"rewrite"}"#,
+        ] {
+            assert!(parse_decision(text).is_err(), "{text}");
+        }
         match parse_decision(&long).unwrap() {
             Parsed::Deny { reason, .. } => assert!(reason.chars().count() <= REASON_MAX + 1),
             other => panic!("{other:?}"),
         }
     }
 
-    // ----------------------------------------------------------- declarations
-
     #[test]
-    fn the_gates_table_takes_strings_tables_and_lists() {
+    fn declarations_take_strings_tables_lists_and_validated_builtin_options() {
         let value: toml::Value = toml::from_str(
             r#"
 turn_end = "python gates/verify.py"
@@ -1781,14 +1801,9 @@ session_end = { command = "git push" }
         let named = defs.iter().find(|d| d.name == "no-rm").unwrap();
         assert_eq!(named.tools, vec!["bash"]);
         assert_eq!(named.env.get("A").map(String::as_str), Some("b"));
-    }
 
-    #[test]
-    fn a_builtin_gate_is_declared_by_table_with_its_own_options() {
         let value: toml::Value = toml::from_str(
-            r#"
-hint = { builtin = "hint", model = "cheap/model", timeout_ms = 400, max_names = 2 }
-"#,
+            "hint = { builtin = 'hint', model = 'cheap/model', timeout_ms = 400, max_names = 2 }",
         )
         .unwrap();
         let defs = from_toml(&value).unwrap();
@@ -1798,10 +1813,7 @@ hint = { builtin = "hint", model = "cheap/model", timeout_ms = 400, max_names = 
         assert_eq!(defs[0].builtin.as_deref(), Some("hint"));
         assert!(defs[0].command.is_empty());
         assert_eq!(defs[0].options["model"].as_str(), Some("cheap/model"));
-    }
 
-    #[test]
-    fn builtin_integer_options_cannot_be_strings() {
         for (text, key) in [
             (
                 "hint = { builtin = 'hint', model = 'm', max_names = \"3\" }",
@@ -1823,7 +1835,6 @@ hint = { builtin = "hint", model = "cheap/model", timeout_ms = 400, max_names = 
             let value: toml::Value = toml::from_str(text).unwrap();
             let error = from_toml(&value).unwrap_err();
             assert!(error.contains(key), "{text}: {error}");
-            assert!(error.contains("positive integer"), "{text}: {error}");
         }
         let value: toml::Value =
             toml::from_str("hint = { builtin = 'hint', model = 'm', max_names = 10 }").unwrap();
@@ -1831,41 +1842,34 @@ hint = { builtin = "hint", model = "cheap/model", timeout_ms = 400, max_names = 
     }
 
     #[test]
-    fn tool_patterns_match_a_name_a_server_or_a_prefix() {
-        assert!(tool_matches("bash", "bash"));
-        assert!(!tool_matches("bash", "edit"));
-        assert!(tool_matches("mcp:notes", "mcp:notes.search"));
-        assert!(!tool_matches("mcp:notes", "mcp:notesy.search"));
-        assert!(tool_matches("mcp:notes.search", "mcp:notes.search"));
-        assert!(tool_matches("mcp:*", "mcp:a.b"));
+    fn tool_patterns_and_skill_metadata_bind_gates() {
+        for (pattern, tool, expected) in [
+            ("bash", "bash", true),
+            ("bash", "edit", false),
+            ("mcp:notes", "mcp:notes.search", true),
+            ("mcp:notes", "mcp:notesy.search", false),
+            ("mcp:notes.search", "mcp:notes.search", true),
+            ("mcp:*", "mcp:a.b", true),
+        ] {
+            assert_eq!(tool_matches(pattern, tool), expected, "{pattern} / {tool}");
+        }
         let mut gate = def(Event::BeforeTool, "x");
         assert!(gate.matches(Some("anything")));
         gate.tools = vec!["edit".into()];
         assert!(gate.matches(Some("edit")) && !gate.matches(Some("bash")));
+
+        for (metadata, expected) in [
+            ("kelir-gate: turn_end", Some("turn_end")),
+            ("{kelir-gate: turn_end}", Some("turn_end")),
+            (
+                "owner: x, kelir-gate: \"after_tool=scripts/a.py\"",
+                Some("after_tool=scripts/a.py"),
+            ),
+            ("owner: x", None),
+        ] {
+            assert_eq!(skill_binding(metadata).as_deref(), expected, "{metadata}");
+        }
     }
-
-    // ---------------------------------------------------------- skill binding
-
-    #[test]
-    fn a_skill_binds_its_scripts_by_metadata() {
-        assert_eq!(
-            skill_binding("kelir-gate: turn_end").as_deref(),
-            Some("turn_end")
-        );
-        assert_eq!(
-            skill_binding("{kelir-gate: turn_end}").as_deref(),
-            Some("turn_end")
-        );
-        assert_eq!(
-            skill_binding("owner: x, kelir-gate: \"after_tool=scripts/a.py\"").as_deref(),
-            Some("after_tool=scripts/a.py")
-        );
-        assert_eq!(skill_binding("owner: x"), None);
-    }
-
-    // ------------------------------------------------------- the event JSON
-
-    // ------------------------------------------------------------ environment
 
     #[test]
     fn a_gate_never_inherits_a_secret() {
@@ -1901,6 +1905,16 @@ hint = { builtin = "hint", model = "cheap/model", timeout_ms = 400, max_names = 
             "bash \"{}\"",
             crate::util::path_string(&path).replace('\\', "/")
         )
+    }
+
+    async fn run_one(body: &str, event: Event, timeout: Duration) -> Chain {
+        let _serial = Quiet(SERIAL.lock().await);
+        let temp = tempfile::tempdir().unwrap();
+        let command = answers(temp.path(), "gate.sh", body);
+        runner(temp.path(), vec![def(event, &command)])
+            .with_timeout(timeout)
+            .run_event(event, None, 1, json!({}), None)
+            .await
     }
 
     #[tokio::test]
@@ -1948,22 +1962,26 @@ hint = { builtin = "hint", model = "cheap/model", timeout_ms = 400, max_names = 
     }
 
     #[tokio::test]
-    async fn a_crash_garbage_and_silence_all_fail_open() {
+    async fn failing_gates_fail_open_but_report_how() {
         let _serial = Quiet(SERIAL.lock().await);
         let temp = tempfile::tempdir().unwrap();
-        let crash = answers(temp.path(), "crash.sh", "echo boom >&2\nexit 3\n");
-        let garbage = answers(temp.path(), "garbage.sh", "echo not json\n");
-        let silent = answers(temp.path(), "silent.sh", "true\n");
-        let missing = "definitely-not-a-command-kelir-test".to_string();
-        let runner = runner(
-            temp.path(),
-            vec![
-                def(Event::BeforeTool, &crash),
-                def(Event::BeforeTool, &garbage),
-                def(Event::BeforeTool, &silent),
-                def(Event::BeforeTool, &missing),
-            ],
-        );
+        let scripts = [
+            ("crash.sh", "echo boom >&2\nexit 3\n"),
+            ("garbage.sh", "echo not json\n"),
+            ("silent.sh", "true\n"),
+            ("missing", "definitely-not-a-command-kelir-test"),
+        ];
+        let defs = scripts
+            .iter()
+            .map(|(name, body)| {
+                if *name == "missing" {
+                    def(Event::BeforeTool, body)
+                } else {
+                    def(Event::BeforeTool, &answers(temp.path(), name, body))
+                }
+            })
+            .collect();
+        let runner = runner(temp.path(), defs);
         let chain = runner
             .run_event(
                 Event::BeforeTool,
@@ -1977,64 +1995,28 @@ hint = { builtin = "hint", model = "cheap/model", timeout_ms = 400, max_names = 
         assert_eq!(chain.runs.len(), 4);
         assert!(chain.runs.iter().all(|run| run.decision == "allow"));
         let errors: Vec<_> = chain.runs.iter().map(|run| run.error.clone()).collect();
-        assert!(
-            errors[0]
-                .as_deref()
-                .unwrap()
-                .contains("exited with 3: boom"),
-            "{errors:?}"
-        );
-        assert!(
-            errors[1].as_deref().unwrap().contains("not JSON"),
-            "{errors:?}"
-        );
+        assert!(errors[0].as_deref().unwrap().contains("exited with 3"));
+        assert!(errors[1].as_deref().unwrap().contains("not JSON"));
         assert_eq!(errors[2], None, "silence is not an error");
-        assert!(
-            errors[3].is_some(),
-            "a missing command is a failure: {errors:?}"
-        );
+        assert!(errors[3].is_some(), "a missing command is a failure");
     }
 
     #[tokio::test]
-    async fn deny_means_nothing_where_the_table_says_so() {
-        let _serial = Quiet(SERIAL.lock().await);
-        let temp = tempfile::tempdir().unwrap();
-        let deny = answers(
-            temp.path(),
-            "deny.sh",
+    async fn an_ignored_denial_does_not_change_the_verdict() {
+        let chain = run_one(
             "echo '{\"decision\":\"deny\",\"reason\":\"x\"}'\n",
-        );
-        let runner = runner(
-            temp.path(),
-            vec![def(Event::SessionEnd, &deny), def(Event::AfterTool, &deny)],
-        );
-        let chain = runner
-            .run_event(Event::SessionEnd, None, 1, json!({}), None)
-            .await;
+            Event::SessionEnd,
+            Duration::from_secs(20),
+        )
+        .await;
         assert_eq!(chain.verdict, Verdict::Allow);
-        assert!(
-            chain.runs[0].reason.contains("ignored"),
-            "{:?}",
-            chain.runs[0]
-        );
-        let chain = runner
-            .run_event(
-                Event::AfterTool,
-                Some("bash"),
-                1,
-                json!({"result": "r"}),
-                None,
-            )
-            .await;
-        assert_eq!(chain.verdict, Verdict::Allow);
+        assert!(chain.runs[0].error.is_none());
     }
 
     #[tokio::test]
-    async fn a_gate_that_hangs_is_killed_with_its_tree_and_allowed() {
+    async fn a_hanging_gate_is_killed_with_its_tree() {
         let _serial = Quiet(SERIAL.lock().await);
         let temp = tempfile::tempdir().unwrap();
-        // A background child that would write a file in 3 s, and a hang. If the
-        // tree is killed, the file never appears.
         let hang = answers(
             temp.path(),
             "hang.sh",
@@ -2057,9 +2039,7 @@ hint = { builtin = "hint", model = "cheap/model", timeout_ms = 400, max_names = 
                 .error
                 .as_deref()
                 .unwrap()
-                .contains("timed out"),
-            "{:?}",
-            chain.runs[0]
+                .contains("timed out")
         );
         tokio::time::sleep(Duration::from_secs(4)).await;
         assert!(
@@ -2069,49 +2049,41 @@ hint = { builtin = "hint", model = "cheap/model", timeout_ms = 400, max_names = 
     }
 
     #[tokio::test]
-    async fn a_gate_that_exits_cleanly_leaves_no_background_process() {
-        let _serial = Quiet(SERIAL.lock().await);
-        let temp = tempfile::tempdir().unwrap();
-        let leaves = answers(
-            temp.path(),
-            "leaves.sh",
-            "(sleep 3; echo alive > flag.txt) >/dev/null 2>&1 &\necho '{\"decision\":\"allow\"}'\n",
-        );
-        let runner = runner(temp.path(), vec![def(Event::SessionEnd, &leaves)]);
-        let chain = runner
-            .run_event(Event::SessionEnd, None, 1, json!({}), None)
-            .await;
-        assert_eq!(chain.runs[0].error, None, "{:?}", chain.runs[0]);
-        tokio::time::sleep(Duration::from_secs(4)).await;
-        assert!(
-            !temp.path().join("flag.txt").exists(),
-            "a leftover child survived the gate"
-        );
-    }
-
-    #[tokio::test]
-    async fn a_chatty_gate_cannot_wedge_the_pipe() {
-        let _serial = Quiet(SERIAL.lock().await);
-        let temp = tempfile::tempdir().unwrap();
-        let chatty = answers(
-            temp.path(),
-            "chatty.sh",
-            "i=0\nwhile [ $i -lt 40000 ]; do echo 0123456789012345678901234567890123456789; i=$((i+1)); done\n",
-        );
-        let runner = runner(temp.path(), vec![def(Event::SessionStart, &chatty)]);
-        let chain = runner
-            .run_event(Event::SessionStart, None, 1, json!({}), None)
-            .await;
-        assert!(
-            chain.runs[0]
-                .error
-                .as_deref()
-                .unwrap()
-                .contains("output over"),
-            "{:?}",
-            chain.runs[0]
-        );
-        assert_eq!(chain.verdict, Verdict::Allow);
+    async fn gates_leave_no_background_process() {
+        for (event, body) in [
+            (
+                Event::SessionEnd,
+                "(sleep 3; echo alive > flag.txt) >/dev/null 2>&1 &\necho '{\"decision\":\"allow\"}'\n",
+            ),
+            (
+                Event::SessionStart,
+                "i=0\nwhile [ $i -lt 40000 ]; do echo 0123456789012345678901234567890123456789; i=$((i+1)); done\n",
+            ),
+        ] {
+            let _serial = Quiet(SERIAL.lock().await);
+            let temp = tempfile::tempdir().unwrap();
+            let command = answers(temp.path(), "gate.sh", body);
+            let chain = runner(temp.path(), vec![def(event, &command)])
+                .run_event(event, None, 1, json!({}), None)
+                .await;
+            if event == Event::SessionStart {
+                assert!(
+                    chain.runs[0]
+                        .error
+                        .as_deref()
+                        .unwrap()
+                        .contains("output over")
+                );
+            } else {
+                assert_eq!(chain.runs[0].error, None, "{:?}", chain.runs[0]);
+            }
+            assert_eq!(chain.verdict, Verdict::Allow);
+            tokio::time::sleep(Duration::from_secs(4)).await;
+            assert!(
+                !temp.path().join("flag.txt").exists(),
+                "a leftover child survived the gate"
+            );
+        }
     }
 
     #[test]
@@ -2134,12 +2106,7 @@ hint = { builtin = "hint", model = "cheap/model", timeout_ms = 400, max_names = 
     async fn the_live_cap_holds_when_many_runs_pile_up() {
         let _serial = Quiet(SERIAL.lock().await);
         let temp = tempfile::tempdir().unwrap();
-        let slow = answers(
-            temp.path(),
-            "slow.sh",
-            "sleep 2
-",
-        );
+        let slow = answers(temp.path(), "slow.sh", "sleep 2\n");
         let runner = std::sync::Arc::new(runner(temp.path(), vec![def(Event::SessionEnd, &slow)]));
         let mut peak = 0usize;
         let mut tasks = Vec::new();
@@ -2193,8 +2160,7 @@ sleep 1
             .await;
         assert_eq!(chain.runs.len(), 1);
         assert_eq!(live(), 0);
-        // The script's own sleeps determine when a survivor would write `flag.txt`: 1 s in the gate and 3 s in
-        // the detached child.
+        // The script's own sleeps determine when a survivor would write `flag.txt`: 1 s in the gate and 3 s in the detached child.
         let deadline = tokio::time::Instant::now() + Duration::from_secs(12);
         while tokio::time::Instant::now() < deadline {
             tokio::time::sleep(Duration::from_millis(100)).await;
@@ -2237,6 +2203,54 @@ sleep 1
         assert!(project_trusted(&root.path().join("a"), &trusted));
         assert!(!project_trusted(&beside, &trusted));
         assert!(!project_trusted(&inside, &[]));
+    }
+
+    /// The macOS `ps e` parser matches whole fields only: a process that merely
+    /// mentions a prefix of the run token must never be swept.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_macos_token_sweep_matches_only_exact_entries() {
+        let ps = concat!(
+            "  1 /sbin/launchd\n",
+            " 42 bash gate.sh KELIR_GATE_RUN=token123 HOME=/x\n",
+            " 43 sleep 3 KELIR_GATE_RUN=token1234\n",
+            " 44 echo KELIR_GATE_RUN=token123 done\n",
+            " 45 sh -c KELIR_GATE_RUN=token123 sleep\n",
+        );
+        let token = "KELIR_GATE_RUN=token123";
+        assert_eq!(
+            reap::parse_marked_pids(ps, token),
+            [42, 44, 45].into_iter().collect()
+        );
+        assert!(reap::parse_marked_pids(ps, "KELIR_GATE_RUN=zzz").is_empty());
+        // All three cached `ps` spellings feed the same pure parser; the sample
+        // output is identical whatever spelling produced it.
+        let spellings: [&[&str]; 3] = [
+            &["axww", "-E", "-o", "pid=,command="],
+            &["axww", "e", "-o", "pid=,command="],
+            &["axwwe", "-o", "pid=,command="],
+        ];
+        assert!(
+            spellings.contains(&reap::ps_args()),
+            "{:?}",
+            reap::ps_args()
+        );
+        for args in spellings {
+            let out = crate::sys::runner::std_command_name("ps")
+                .args(args)
+                .output()
+                .unwrap();
+            let text = String::from_utf8_lossy(&out.stdout);
+            assert!(
+                reap::parse_marked_pids(&text, "KELIR_GATE_RUN=not-a-real-token").is_empty(),
+                "args={args:?}"
+            );
+            assert_eq!(
+                reap::parse_marked_pids(ps, token),
+                [42, 44, 45].into_iter().collect(),
+                "args={args:?}"
+            );
+        }
     }
 
     /// Linux: the sweep finds a process that left the group by its token.

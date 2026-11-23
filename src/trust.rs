@@ -571,32 +571,24 @@ mod tests {
     }
 
     #[test]
-    fn a_comparison_accepts_only_the_exact_token() {
+    fn exact_tokens_and_paths_stay_inside_the_base() {
         let token = "0123456789abcdef0123456789abcdef";
         assert!(same(token, token));
-        assert!(!same(token, &token[1..]), "a prefix matched");
-        assert!(!same(token, "0123456789abcdef0123456789abcdee"));
-        assert!(!same(token, ""));
+        for bad in [&token[1..], "0123456789abcdef0123456789abcdee", ""] {
+            assert!(!same(token, bad), "a prefix or different token matched");
+        }
         assert!(!same("", ""), "two empty strings are not a match");
-    }
 
-    #[test]
-    fn a_path_inside_the_base_is_accepted_even_before_it_exists() {
         let dir = temp_dir("inside");
         let inside = dir.join("job.out");
         let resolved = resolve_inside(&dir, &crate::util::path_string(&inside)).unwrap();
         assert!(resolved.starts_with(std::fs::canonicalize(&dir).unwrap()));
-        let relative = resolve_inside(&dir, "job.out").unwrap();
-        assert_eq!(relative, resolved);
-        // A name whose parent does not exist yet either.
-        let deep = resolve_inside(&dir, "a/b/c.out").unwrap();
-        assert!(deep.ends_with(std::path::Path::new("a").join("b").join("c.out")));
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn a_path_that_escapes_the_base_is_refused() {
-        let dir = temp_dir("escape");
+        assert_eq!(resolve_inside(&dir, "job.out").unwrap(), resolved);
+        assert!(
+            resolve_inside(&dir, "a/b/c.out")
+                .unwrap()
+                .ends_with(std::path::Path::new("a").join("b").join("c.out"))
+        );
         std::fs::create_dir_all(dir.join("bg")).unwrap();
         for bad in [
             "../elsewhere",
@@ -610,13 +602,12 @@ mod tests {
                 "{bad} escaped"
             );
         }
-        // A backslash is a separator only on Windows; on Unix it is an ordinary character, so
-        // `..\..\elsewhere` is one harmless filename there and an escape here (; the Linux gate caught the
         #[cfg(windows)]
-        {
-            assert!(resolve_inside(&dir.join("bg"), r"..\..\elsewhere").is_err());
-            assert!(resolve_inside(&dir, r"D:\elsewhere").is_err());
-            assert!(resolve_inside(&dir, r"\\?\C:\Windows").is_err());
+        for bad in [r"..\..\elsewhere", r"D:\elsewhere", r"\\?\C:\Windows"] {
+            assert!(
+                resolve_inside(&dir.join("bg"), bad).is_err(),
+                "{bad} escaped"
+            );
         }
         let _ = std::fs::remove_dir_all(&dir);
     }

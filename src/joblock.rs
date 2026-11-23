@@ -16,7 +16,6 @@ pub const FRESH: Duration = Duration::from_secs(1);
 pub const GARBAGE_AFTER: Duration = Duration::from_secs(30);
 /// The gap between the two looks that must agree before a takeover.
 const SECOND_LOOK: Duration = Duration::from_millis(150);
-const POLL: Duration = Duration::from_millis(200);
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Record {
@@ -112,12 +111,6 @@ impl Drop for Guard {
     fn drop(&mut self) {
         self.release();
     }
-}
-
-/// The record of the lock at `path` if its holder is running right now.
-pub fn live_holder(path: &Path) -> Option<Record> {
-    let record = read(path)?;
-    crate::child::process_alive(record.pid, record.start).then_some(record)
 }
 
 fn read(path: &Path) -> Option<Record> {
@@ -287,21 +280,6 @@ fn take_over(path: &Path, judged: Option<&str>, my_token: &str) -> io::Result<bo
 
 /// Take the lock, waiting up to `wait` for a holder to finish. `wait` of zero
 /// is one attempt.
-pub fn acquire(path: &Path, cmd: &str, wait: Duration) -> io::Result<Outcome> {
-    let deadline = std::time::Instant::now() + wait;
-    loop {
-        match try_acquire(path, cmd)? {
-            Outcome::Busy(holder) => {
-                if std::time::Instant::now() >= deadline {
-                    return Ok(Outcome::Busy(holder));
-                }
-                std::thread::sleep(POLL);
-            }
-            held => return Ok(held),
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

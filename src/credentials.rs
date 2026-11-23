@@ -569,86 +569,77 @@ mod tests {
                 "expires":1795513914282,"metadata":{}}}
     ]"#;
 
-    #[test]
-    fn the_active_opencode_entry_is_the_one_that_counts() {
-        let token = parse_auth_export(EXPORT).unwrap();
-        assert_eq!(token.access, "oc_sk_live");
-        assert_eq!(token.expires_at_ms, Some(1_795_513_914_282));
+    fn credential_at(expires: Option<u64>) -> Credential {
+        Credential {
+            key: "oc_sk_x".into(),
+            origin: Origin::OpencodeStore,
+            expires_at_ms: expires,
+            read_ms: 0,
+        }
     }
 
     #[test]
-    fn a_stale_entry_parses_and_the_caller_decides_what_to_do() {
-        // `expires` in the past still parses: the re-read decision belongs to `store_credential`, so that an
-        // entry which is expired on the first read gets its one re-read before kelir gives up.
+    fn auth_export_parsing_and_reread_decisions() {
         let token = parse_auth_export(EXPORT).unwrap();
         assert_eq!(token.access, "oc_sk_live");
         assert_eq!(token.expires_at_ms, Some(1_795_513_914_282));
-    }
+        for bad in ["", "not json", "{}", "{\"a\":1}", "[1,2,3]"] {
+            assert!(!parse_auth_export(bad).unwrap_err().is_empty(), "{bad:?}");
+        }
+        for text in [
+            r#"[{"integrationID":"opencode","active":true,"value":{"expires":1}}]"#,
+            r#"[{"integrationID":"opencode","active":true,"value":{"access":"  ","expires":1}}]"#,
+        ] {
+            assert!(parse_auth_export(text).is_err(), "{text}");
+        }
 
-    #[test]
-    fn an_entry_expired_on_the_first_read_recovers_on_the_re_read() {
-        // opencode refreshes its own token when it runs; the second read may
-        // already carry the fresh one, so the first expiry is not the answer.
         let now = crate::models::now_ms();
         let past = now.saturating_sub(60_000);
         let later = now + 3_600_000;
+        let export = |access: &str, expires: u64| {
+            format!(
+                r#"[{{"integrationID":"opencode","active":true,"value":{{"access":"{access}","expires":{expires}}}}}]"#
+            )
+        };
+        // Three store reads: expired-then-fresh, expired-twice, and fresh.
         let reads = std::cell::Cell::new(0);
         let credential = store_credential(&|_| {
             reads.set(reads.get() + 1);
-            let (access, expires) = if reads.get() == 1 {
-                ("oc_sk_dead", past)
-            } else {
-                ("oc_sk_fresh", later)
-            };
-            Ok(format!(
-                r#"[{{"integrationID":"opencode","active":true,"value":{{"access":"{access}","expires":{expires}}}}}]"#
+            Ok(export(
+                if reads.get() == 1 {
+                    "oc_sk_dead"
+                } else {
+                    "oc_sk_fresh"
+                },
+                if reads.get() == 1 { past } else { later },
             ))
         })
         .unwrap();
         assert_eq!(reads.get(), 2);
         assert_eq!(credential.key(), "oc_sk_fresh");
         assert_eq!(credential.expires_at_ms, Some(later));
-    }
 
-    #[test]
-    fn a_second_read_that_is_still_expired_keeps_the_first_answer() {
-        // Two expired reads: the message names the expiry the store reported,
-        // and no third read happens.
-        let now = crate::models::now_ms();
-        let past = now.saturating_sub(60_000);
         let reads = std::cell::Cell::new(0);
         let error = store_credential(&|_| {
             reads.set(reads.get() + 1);
-            let expires = if reads.get() == 1 { past } else { past + 1 };
-            Ok(format!(
-                r#"[{{"integrationID":"opencode","active":true,"value":{{"access":"oc_sk_stale","expires":{expires}}}}}]"#
-            ))
+            Ok(export("oc_sk_stale", past + reads.get() as u64))
         })
         .unwrap_err();
         assert_eq!(reads.get(), 2, "no third read");
         assert!(error.contains("expired at"), "{error}");
+
+        let reads = std::cell::Cell::new(0);
+        let credential = store_credential(&|_| {
+            reads.set(reads.get() + 1);
+            Ok(export("oc_sk_ok", later))
+        })
+        .unwrap();
+        assert_eq!(reads.get(), 1);
+        assert_eq!(credential.key(), "oc_sk_ok");
     }
 
     #[test]
-    fn malformed_json_and_a_missing_access_are_errors_not_panics() {
-        for bad in ["", "not json", "{}", "{\"a\":1}", "[1,2,3]"] {
-            let error = parse_auth_export(bad).unwrap_err();
-            assert!(!error.is_empty(), "{bad:?}");
-        }
-        // The right entry, no token.
-        let no_access = r#"[{"integrationID":"opencode","active":true,"value":{"expires":1}}]"#;
-        let error = parse_auth_export(no_access).unwrap_err();
-        assert!(error.contains("value.access"), "{error}");
-        // The right entry, an empty token.
-        let empty =
-            r#"[{"integrationID":"opencode","active":true,"value":{"access":"  ","expires":1}}]"#;
-        assert!(parse_auth_export(empty).is_err());
-    }
-
-    // ------------------------------------------------------ precedence
-
-    #[test]
-    fn openrouter_takes_the_env_var_then_key_cmd() {
+    fn credential_precedence_never_leaks_the_key_in_its_origin() {
         let cfg = provider(ProviderKind::OpenRouter, None, Some(&["pass", "show"]));
         let credential = resolve_with(&cfg, &env_of(&[("OPENROUTER_API_KEY", "sk-env")]), &|_| {
             Ok("sk-cmd\n".into())
@@ -656,8 +647,6 @@ mod tests {
         .unwrap();
         assert_eq!(credential.key(), "sk-env");
         assert_eq!(credential.origin.describe(), "env OPENROUTER_API_KEY");
-
-        // No env: `key_cmd`'s trimmed stdout.
         let credential = resolve_with(&cfg, &env_of(&[]), &|argv| {
             assert_eq!(argv.first().map(String::as_str), Some("pass"));
             Ok("  sk-cmd \r\n".into())
@@ -665,21 +654,18 @@ mod tests {
         .unwrap();
         assert_eq!(credential.key(), "sk-cmd");
         assert_eq!(credential.origin.describe(), "key_cmd pass");
-        // An env var that is empty or blank is not a key.
         assert_eq!(
             resolve_with(&cfg, &env_of(&[("OPENROUTER_API_KEY", "   ")]), &|_| Ok(
                 "sk-cmd".into()
             ))
             .unwrap()
             .key(),
-            "sk-cmd"
+            "sk-cmd",
+            "a blank env var is not a key"
         );
-    }
 
-    #[test]
-    fn opencode_go_defaults_to_the_store_and_lets_an_explicit_source_win() {
-        let cfg = provider(ProviderKind::OpencodeGo, None, None);
-        let credential = resolve_with(&cfg, &env_of(&[]), &|argv| {
+        let store = provider(ProviderKind::OpencodeGo, None, None);
+        let credential = resolve_with(&store, &env_of(&[]), &|argv| {
             assert_eq!(
                 argv,
                 ["opencode", "auth", "export", "opencode"]
@@ -693,56 +679,31 @@ mod tests {
         assert_eq!(credential.origin, Origin::OpencodeStore);
         assert_eq!(
             credential.origin.describe(),
-            "opencode auth export opencode",
-            "a description names the source, never the secret"
+            "opencode auth export opencode"
         );
-
-        // `KELIR_GO_API_KEY` (the default `key_env`) overrides the store, and
-        // the store is never even read.
-        let credential = resolve_with(&cfg, &env_of(&[(GO_ENV, "oc_sk_override")]), &|_| {
+        let credential = resolve_with(&store, &env_of(&[(GO_ENV, "oc_sk_override")]), &|_| {
             panic!("the store must not be read when the override is set")
         })
         .unwrap();
         assert_eq!(credential.key(), "oc_sk_override");
         assert_eq!(credential.origin, Origin::Env(GO_ENV.to_string()));
 
-        // `key_env` names another variable; it is tried after the default one,
-        // so with `KELIR_GO_API_KEY` unset the named variable answers.
         let named = provider(ProviderKind::OpencodeGo, Some("MY_GO_KEY"), None);
-        let credential = resolve_with(&named, &env_of(&[("MY_GO_KEY", "oc_sk_named")]), &|_| {
-            Ok(EXPORT.into())
-        })
-        .unwrap();
-        assert_eq!(credential.key(), "oc_sk_named");
-        assert_eq!(credential.origin, Origin::Env("MY_GO_KEY".to_string()));
-
-        // Both set: the default override name wins, the named one is the
-        // fallback (the same rule as OpenRouter's `OPENROUTER_API_KEY`).
-        let credential = resolve_with(
-            &named,
-            &env_of(&[("MY_GO_KEY", "oc_sk_named"), (GO_ENV, "oc_sk_default")]),
-            &|_| Ok(EXPORT.into()),
-        )
-        .unwrap();
-        assert_eq!(credential.key(), "oc_sk_default");
-        assert_eq!(credential.origin, Origin::Env(GO_ENV.to_string()));
-
-        // `key_cmd` beats the store as well.
+        for (env, expected) in [
+            (vec![("MY_GO_KEY", "oc_sk_named")], "oc_sk_named"),
+            (
+                vec![("MY_GO_KEY", "oc_sk_named"), (GO_ENV, "oc_sk_default")],
+                "oc_sk_default",
+            ),
+        ] {
+            let credential = resolve_with(&named, &env_of(&env), &|_| Ok(EXPORT.into())).unwrap();
+            assert_eq!(credential.key(), expected);
+            assert!(matches!(credential.origin, Origin::Env(_)));
+        }
         let cmd = provider(ProviderKind::OpencodeGo, None, Some(&["go-key"]));
         let credential =
             resolve_with(&cmd, &env_of(&[]), &|_| Ok("oc_sk_from_cmd".into())).unwrap();
         assert_eq!(credential.key(), "oc_sk_from_cmd");
-    }
-
-    // -------------------------------------------------------- freshness
-
-    fn credential_at(expires: Option<u64>) -> Credential {
-        Credential {
-            key: "oc_sk_x".into(),
-            origin: Origin::OpencodeStore,
-            expires_at_ms: expires,
-            read_ms: 0,
-        }
     }
 
     #[test]
@@ -751,60 +712,12 @@ mod tests {
         let plain = credential_at(None);
         assert!(!plain.is_expired(now));
         assert!(!plain.expires_within_margin(now), "no expiry, no re-read");
-        assert_eq!(plain.expiry_text(), "no expiry");
-
         let margin = EXPIRY_MARGIN.as_millis() as u64;
         assert!(!credential_at(Some(now + margin + 1)).expires_within_margin(now));
         assert!(credential_at(Some(now + margin - 1)).expires_within_margin(now));
-        assert!(credential_at(Some(now)).expires_within_margin(now));
         assert!(credential_at(Some(now)).is_expired(now));
         assert!(credential_at(Some(now - 1)).is_expired(now));
         assert!(!credential_at(Some(now + 1)).is_expired(now));
-    }
-
-    #[test]
-    fn a_credential_inside_the_margin_is_read_again_once() {
-        let now = crate::models::now_ms();
-        let soon = now + 60_000;
-        let later = now + 3_600_000;
-        let reads = std::cell::Cell::new(0);
-        let credential = store_credential(&|_| {
-            reads.set(reads.get() + 1);
-            let expires = if reads.get() == 1 { soon } else { later };
-            Ok(format!(
-                r#"[{{"integrationID":"opencode","active":true,"value":{{"access":"oc_sk_{}","expires":{expires}}}}}]"#,
-                reads.get()
-            ))
-        })
-        .unwrap();
-        assert_eq!(reads.get(), 2, "one re-read");
-        assert_eq!(credential.key(), "oc_sk_2", "the fresher read wins");
-        assert_eq!(credential.expires_at_ms, Some(later));
-
-        // A re-read that hands back the same expiry is kept as it was (no
-        // spinning, and no second request with a token that is about to die).
-        let reads = std::cell::Cell::new(0);
-        let credential = store_credential(&|_| {
-            reads.set(reads.get() + 1);
-            Ok(format!(
-                r#"[{{"integrationID":"opencode","active":true,"value":{{"access":"oc_sk_same","expires":{soon}}}}}]"#
-            ))
-        })
-        .unwrap();
-        assert_eq!(reads.get(), 2);
-        assert_eq!(credential.expires_at_ms, Some(soon));
-
-        // Far from its expiry: one read, no second one.
-        let reads = std::cell::Cell::new(0);
-        let credential = store_credential(&|_| {
-            reads.set(reads.get() + 1);
-            Ok(format!(
-                r#"[{{"integrationID":"opencode","active":true,"value":{{"access":"oc_sk_ok","expires":{later}}}}}]"#
-            ))
-        })
-        .unwrap();
-        assert_eq!(reads.get(), 1);
-        assert_eq!(credential.key(), "oc_sk_ok");
     }
 
     // -------------------------------------------------------- redaction

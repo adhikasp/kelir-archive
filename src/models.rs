@@ -325,10 +325,6 @@ pub fn cache_path_in(dir: &Path, endpoint: &str) -> PathBuf {
     dir.join(format!("models-{endpoint}.json"))
 }
 
-pub fn cache_path(endpoint: &str) -> PathBuf {
-    cache_path_in(&crate::paths::state_dir(), endpoint)
-}
-
 pub fn load(endpoint: &str) -> Option<Cache> {
     load_in(&crate::paths::state_dir(), endpoint)
 }

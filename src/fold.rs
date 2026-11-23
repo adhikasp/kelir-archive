@@ -406,9 +406,10 @@ mod tests {
     }
 
     /// An attachment is a user message holding an image part, built from the
-    /// file at request time: the log never holds the bytes.
+    /// file at request time: the log never holds the bytes. A missing file is
+    /// an error, never a silent skip.
     #[test]
-    fn an_attachment_source_renders_as_one_image_part_at_the_tail() {
+    fn attachment_sources_render_at_the_tail_or_fail() {
         let dir = temp_dir("attachment");
         std::fs::create_dir_all(dir.join("attachments")).unwrap();
         // A minimal PNG header (signature, IHDR, 1x1): the fold does not
@@ -420,20 +421,22 @@ mod tests {
         png.extend_from_slice(&1u32.to_be_bytes());
         png.extend_from_slice(&[8, 6, 0, 0, 0]);
         std::fs::write(dir.join("attachments/1-x.png"), png).unwrap();
-        let events = vec![
-            started(),
-            user("what is in this?"),
-            LogEvent::new(
-                3,
-                EventBody::Source {
-                    kind: "attachment".into(),
-                    name: "attachments/1-x.png".into(),
-                    text: None,
-                    path: Some("attachments/1-x.png".into()),
-                },
-            ),
-        ];
-        let folded = fold(&events, &dir).unwrap();
+        let events_for = |name: &str| {
+            vec![
+                started(),
+                user("what is in this?"),
+                LogEvent::new(
+                    3,
+                    EventBody::Source {
+                        kind: "attachment".into(),
+                        name: name.into(),
+                        text: None,
+                        path: Some(name.into()),
+                    },
+                ),
+            ]
+        };
+        let folded = fold(&events_for("attachments/1-x.png"), &dir).unwrap();
         let last = folded.messages.last().unwrap();
         assert_eq!(last.role, "user");
         assert!(last.content.is_none(), "an attachment carries no text");
@@ -461,6 +464,10 @@ mod tests {
             "an earlier message stays a plain string"
         );
         assert!(earlier.images.is_empty());
+
+        let error = fold(&events_for("attachments/gone.png"), &dir).unwrap_err();
+        assert!(error.contains("gone.png"), "{error}");
+        assert!(error.contains("cannot read"), "{error}");
     }
 
     #[test]

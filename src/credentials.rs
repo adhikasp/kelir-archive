@@ -720,7 +720,17 @@ mod tests {
         assert!(!credential_at(Some(now + 1)).is_expired(now));
     }
 
-    // -------------------------------------------------------- redaction
+    #[test]
+    fn a_key_is_never_printed_by_debug() {
+        let canary = "oc_sk_canary_never_print_me";
+        let credential = Credential {
+            key: canary.into(),
+            ..credential_at(None)
+        };
+        let shown = format!("{credential:?}");
+        assert!(!shown.contains(canary), "{shown}");
+        assert!(shown.contains("[redacted]"), "{shown}");
+    }
 
     // --------------------------------------------------------- running
 

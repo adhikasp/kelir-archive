@@ -180,3 +180,41 @@ async fn the_prompt_warning_fires_once_per_crossing() {
     }
     session.end().await;
 }
+
+/// A running (not promoted) tool shows in running_calls; a promoted job counts
+/// in bg_jobs until it settles or is cancelled.
+#[tokio::test]
+async fn status_sees_running_calls_and_bg_jobs() {
+    let mock = Mock::start(vec![
+        Reply::Sse(sse(&tool_turn(
+            "call_p",
+            "bash",
+            &json!({"command": "sleep 60"}),
+        ))),
+        Reply::Sse(sse(&text_turn("moving on", 0))),
+        Reply::Sse(sse(&text_turn("job gone", 0))),
+    ])
+    .await;
+    let mut s = LiveSession::start(
+        &mock,
+        &["run", "--keep", "--json", "go"],
+        "promote_after = 3\n",
+    )
+    .await;
+    s.wait_for("call_started").await;
+    let st = status(&s).await;
+    assert_eq!(st["running_calls"].as_array().unwrap().len(), 1, "{st}");
+    assert_eq!(st["bg_jobs"], 0);
+    let settled = s.wait_for("call_settled").await;
+    assert_eq!(settled["outcome"], "promoted", "{settled}");
+    let started = s.wait_for("call_started").await;
+    let id = started["id"].as_str().unwrap().to_string();
+    let st = status(&s).await;
+    assert_eq!(st["bg_jobs"], 1, "{st}");
+    let c = s.ctl(&["cancel", &id]).await;
+    assert_eq!(c.code, 0, "{}{}", c.stdout, c.stderr);
+    s.wait_for("call_settled").await;
+    let st = status(&s).await;
+    assert_eq!(st["bg_jobs"], 0, "{st}");
+    let _ = s.end().await;
+}

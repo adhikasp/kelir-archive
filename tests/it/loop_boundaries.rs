@@ -1,4 +1,4 @@
-//! STEER-6 fix round, reviewer tests (round 2): the one-route shell rule (S1),
+//! Shell boundary routes and capability gates: one-route shell rule (S1),
 //! `cmd.exe /C` and PowerShell (B1/N2), regressions around stdin, CRLF, unicode,
 //! exit codes, and the S2/S3 capability gates. Real binary + scripted mock.
 
@@ -269,6 +269,61 @@ async fn n2_powershell_backslashes_quotes_and_exit_code() {
     assert!(run.cwd.join("long.txt").exists());
 }
 
+/// N2, live: a PowerShell shell (`shell = ["powershell", "-NoProfile",
+/// "-Command"]`) gets `-File cmd.ps1`, and the script really runs. `-Command
+/// <path>` would have run the path as PowerShell source; dropping the switch
+/// would read stdin (null here) and run nothing. Skipped where PowerShell is
+/// absent, and it uses the inbox `powershell.exe`: a Store `pwsh` is an AppX
+/// alias, whose process Windows refuses to put in a Job Object.
+#[cfg(windows)]
+#[tokio::test]
+async fn a_powershell_shell_runs_its_ps1_through_minus_file() {
+    if std::process::Command::new("powershell")
+        .args(["-NoProfile", "-Command", "exit 0"])
+        .status()
+        .map(|status| !status.success())
+        .unwrap_or(true)
+    {
+        eprintln!("powershell is not installed here: skipping the PowerShell route");
+        return;
+    }
+    let cmd = "Write-Output 'ps1 ran' | Set-Content ps.txt".to_string();
+    let mock = Mock::start(vec![
+        Reply::Sse(sse(&tool_turn("c1", "bash", &json!({"command": cmd})))),
+        Reply::Sse(sse(&text_turn("done", 0))),
+    ])
+    .await;
+    let run = run_task(
+        &mock,
+        &["run", "--json", "t"],
+        &[],
+        None,
+        "shell = [\"powershell\", \"-NoProfile\", \"-Command\"]\n",
+    )
+    .await;
+    assert_eq!(run.code, 0, "stderr: {}", run.stderr);
+    let settled = settled(&run, "c1");
+    assert_eq!(settled["outcome"], "ok", "the ps1 did not run: {settled}");
+    let written = std::fs::read_to_string(run.cwd.join("ps.txt")).unwrap_or_default();
+    assert!(
+        written.contains("ps1 ran"),
+        "ps.txt = {written:?}; settled: {settled}"
+    );
+    // The script lives beside the call's output, as `cmd.ps1`.
+    let script = std::path::PathBuf::from(settled["out_path"].as_str().unwrap())
+        .parent()
+        .unwrap()
+        .join("cmd.ps1");
+    assert!(script.is_file(), "no {}", script.display());
+    assert!(
+        std::fs::read(&script)
+            .unwrap()
+            .windows(2)
+            .all(|pair| pair != b"\n\n"),
+        "a .ps1 gets CRLF, one terminator"
+    );
+}
+
 /// N5 (fixed): a login-shell argv (`bash -lc`) is a short-flag cluster ending
 /// in `c`, so it takes the file route and 4 backslashes stay 4. Before the fix
 /// it kept the argument route and came back halved; this test was ignored as
@@ -484,6 +539,24 @@ async fn n1_marker_in_ordinary_output_is_quiet_and_a_real_cut_is_not() {
         )
         .unwrap_or_default()
     );
+    // The shell's own diagnostic must stay, and the notice says what to do
+    // instead: these are the `edit` remedy assertions from the base test.
+    #[cfg(not(target_os = "macos"))]
+    {
+        let result = result_of(&run, "cut");
+        assert!(
+            result.contains("delimited by end-of-file"),
+            "the shell's own warning must stay: {result}"
+        );
+        assert!(
+            result.contains("[kelir: your command may have been cut"),
+            "the notice is appended, not instead: {result}"
+        );
+        assert!(
+            result.contains("`edit`"),
+            "the notice says what to do instead: {result}"
+        );
+    }
     #[cfg(target_os = "macos")]
     assert_eq!(result_of(&run, "cut"), "line one\nWRONG\n");
 }

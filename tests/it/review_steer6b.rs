@@ -503,6 +503,7 @@ async fn s2_a_400_naming_parallel_tool_calls_is_retried_without_it() {
 /// shells that emit one.
 #[tokio::test]
 async fn n1_marker_in_ordinary_output_is_quiet_and_a_real_cut_is_not() {
+    #[allow(unused_mut)] // mutated only on platforms whose shell emits a cut diagnostic
     let mut calls = vec![
         (
             "q".into(),

@@ -148,21 +148,19 @@ pub fn models_url(base_url: &str) -> String {
     )
 }
 
-/// Build the request for one step. `messages` already starts with the frozen system message.
-pub fn build_request(
+/// The headers every provider request shares: content type, client identity, the provider's key,
+/// the session header and any configured extras. The streaming client and the gate's auxiliary
+/// scorer both go through here so a provider's wire requirements are written once.
+pub fn request_headers(
     cfg: &ProviderConfig,
     session_id: &str,
-    model: &str,
-    messages: &[ChatMessage],
-    tools: &[Value],
-    cache_ttl: Option<&str>,
-    parallel_calls: bool,
-) -> BuiltRequest {
-    let mut headers = vec![
-        ("content-type".to_string(), "application/json".to_string()),
-        ("accept".to_string(), "text/event-stream".to_string()),
-        ("user-agent".to_string(), format!("kelir/{VERSION}")),
-    ];
+    accept: Option<&str>,
+) -> Vec<(String, String)> {
+    let mut headers = vec![("content-type".to_string(), "application/json".to_string())];
+    if let Some(accept) = accept {
+        headers.push(("accept".to_string(), accept.to_string()));
+    }
+    headers.push(("user-agent".to_string(), format!("kelir/{VERSION}")));
     if let Some(key) = cfg.key.as_deref().filter(|key| !key.is_empty()) {
         headers.push(("authorization".to_string(), format!("Bearer {key}")));
     }
@@ -174,6 +172,20 @@ pub fn build_request(
     for (name, value) in &cfg.extra_headers {
         headers.push((name.to_ascii_lowercase(), value.clone()));
     }
+    headers
+}
+
+/// Build the request for one step. `messages` already starts with the frozen system message.
+pub fn build_request(
+    cfg: &ProviderConfig,
+    session_id: &str,
+    model: &str,
+    messages: &[ChatMessage],
+    tools: &[Value],
+    cache_ttl: Option<&str>,
+    parallel_calls: bool,
+) -> BuiltRequest {
+    let headers = request_headers(cfg, session_id, Some("text/event-stream"));
 
     // A message that carries images puts them in `content` as a list of parts; every other message
     // serialises exactly as before, so a request without images is byte-identical to what it was
@@ -249,6 +261,11 @@ impl Client {
 
     pub fn provider_name(&self) -> ProviderKind {
         self.cfg.kind
+    }
+
+    /// The session id auxiliary callers must send with the provider's session header.
+    pub fn session_id(&self) -> &str {
+        &self.session_id
     }
 
     /// The base URL this client talks to, as configured (`KELIR_BASE_URL`

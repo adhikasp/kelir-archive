@@ -433,20 +433,11 @@ pub struct ProviderScorer {
 
 impl ProviderScorer {
     pub fn new(
-        _client: &crate::provider::Client,
+        client: &crate::provider::Client,
         provider: &crate::config::ProviderConfig,
         model: &str,
     ) -> ProviderScorer {
-        let mut headers = vec![
-            ("content-type".to_string(), "application/json".to_string()),
-            (
-                "user-agent".to_string(),
-                format!("kelir/{}", crate::VERSION),
-            ),
-        ];
-        if let Some(key) = provider.key.as_deref().filter(|key| !key.is_empty()) {
-            headers.push(("authorization".to_string(), format!("Bearer {key}")));
-        }
+        let headers = crate::provider::request_headers(provider, client.session_id(), None);
         ProviderScorer {
             http: reqwest::Client::builder()
                 .connect_timeout(Duration::from_secs(5))

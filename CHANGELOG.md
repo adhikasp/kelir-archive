@@ -7,6 +7,35 @@ ids, reviewer verdicts) is in `docs/PROGRESS.md`.
 
 ## [Unreleased]
 
+### Breaking — the rewrite
+
+- Event log v1, the state layout, the CLI, the config file and the wire format all
+  change with the rewrite (#22). Sessions, logs and configs from `0.1.0` do not
+  carry over: start fresh.
+
+### Removed — the rewrite
+
+- `[prices]`, `warn_cost`, and cost in `ls` / `status` / STATUS are gone: cost was
+  display-only and never had a value in practice.
+- `[hint]` is gone; use `[gates.hint] builtin = "hint"` instead.
+- `jobs.toml` and `kelir job …` are gone; use
+  `kelir run --name --single-flight --timeout --fresh`.
+- `kelir docs --generate` is gone: the reference is served as written.
+- Signed background status files and per-child links are gone; the per-session
+  token and owner-only directories remain.
+
+### Added — the rewrite
+
+- Built-in gates, behind the same interface as external gates.
+- The gate `context` answer.
+- `run --single-flight`, `run --timeout` and `run --fresh`.
+
+### Changed — the rewrite
+
+- Every resumed session gets a date-change source: a source file edited on disk
+  lands as a `source` event at the tail, without rewriting the frozen system
+  prompt.
+
 ### Breaking — rewrite P4B CLI surface
 
 - Three redundant subcommands are gone: `kelir ask` is `kelir run --ask`,

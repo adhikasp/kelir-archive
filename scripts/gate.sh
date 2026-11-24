@@ -9,7 +9,8 @@
 #   --no-lock           do not take the machine-wide gate lock (you are already inside it)
 #   --jobs N            CARGO_BUILD_JOBS and nextest test threads (default 4; BUILD-INFRA rule 1)
 #   --out DIR           where the logs go (default: <scratch>/gate-<job>-<stamp>)
-#   --quick             fmt + clippy only (the loop you run before every commit)
+#   --quick             fmt + shape + clippy only (the loop you run before every commit)
+#   --shape-only        run just the shape stage (what CI calls)
 #   --load              also run the suite 3x in a row under artificial CPU load, no retries
 #                       (STEER-9 stress mode; KELIR_GATE_LOAD sets the busy loops, default 4)
 #
@@ -45,6 +46,7 @@ use_lock=1
 jobs="${KELIR_GATE_JOBS:-4}"
 out=""
 quick=0
+shape_only=0
 load=0
 extra=()
 while [ $# -gt 0 ]; do
@@ -70,9 +72,10 @@ while [ $# -gt 0 ]; do
     --jobs) jobs="${2:?--jobs needs a value}"; shift 2 ;;
     --out) out="${2:?--out needs a value}"; shift 2 ;;
     --quick) quick=1; shift ;;
+    --shape-only) shape_only=1; shift ;;
     --load) load=1; shift ;;
     --) shift; extra+=("$@"); break ;;
-    -h | --help) sed -n '2,32p' "$0"; exit 0 ;;
+    -h | --help) sed -n '2,33p' "$0"; exit 0 ;;
     *) echo "gate: unknown argument: $1" >&2; exit 2 ;;
   esac
 done
@@ -196,10 +199,16 @@ nextest_names_report() { # <logfile>
 }
 
 gate_body() {
+  if [ "$shape_only" = 1 ]; then
+    run_stage shape "$out/shape.log" bash "$root/scripts/shape.sh"
+    [ "$failed" = 0 ] && say "gate: shape ok" || say "gate: shape FAILED"
+    return
+  fi
   say "gate: $(git rev-parse --short HEAD) $(git log -1 --format=%s)"
   say "gate: $root  jobs=$jobs  log=$log"
 
   run_stage fmt "$out/fmt.log" cargo fmt --check
+  run_stage shape "$out/shape.log" bash "$root/scripts/shape.sh"
   # Severity comes from `Cargo.toml [lints]`; passing `-- -D warnings` here
   # would be applied after the table and undo its allow-list (#23).
   # The workspace lint table is authoritative; do not re-enable the pedantic

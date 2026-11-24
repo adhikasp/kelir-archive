@@ -474,7 +474,7 @@ mod tests {
     fn the_sweep_kills_a_setsid_process_that_carries_the_token() {
         use std::os::unix::process::CommandExt as _;
         let token = run_token();
-        let mut child = std::process::Command::new("sleep")
+        let mut child = crate::sys::runner::test_command_name("sleep")
             .arg("30")
             .env(RUN_ENV, &token)
             .process_group(0)

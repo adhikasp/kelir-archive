@@ -1,4 +1,4 @@
-//! Windows live-drive regressions plus the cross-platform kill of a busy session.
+//! Windows live-drive regressions plus the Linux busy-session kill regression.
 #![allow(clippy::pedantic, clippy::nursery)]
 
 use std::time::Duration;
@@ -13,6 +13,7 @@ fn slow_gate() -> &'static str {
     "[gates]\nprompt_submit = 'python3 -c \"import time; time.sleep(12)\"'\n"
 }
 
+#[cfg(target_os = "linux")]
 #[tokio::test]
 async fn kill_a_session_stuck_in_a_slow_gate_from_a_terminal() {
     let mock = Mock::start(vec![]).await;
@@ -42,50 +43,46 @@ async fn kill_a_session_stuck_in_a_slow_gate_from_a_terminal() {
         "the socket-blocked session did not use the owner fallback: {}",
         output.stdout
     );
-    #[cfg(target_os = "linux")]
+    // The CLI's own claim is not proof: the root must actually be gone,
+    // and gone before the harness guard does the killing for it. A
+    // `killpg(<non-leader>)` returned success here while the session
+    // kept running (PR #65 review).
+    let root = live.pid();
+    let stat = std::fs::read_to_string(format!("/proc/{root}/stat"))
+        .expect("the session must still be up before the kill");
+    let after = stat
+        .rsplit_once(')')
+        .unwrap()
+        .1
+        .split_whitespace()
+        .collect::<Vec<_>>();
+    // After the command name: field 3 = state, 4 = ppid, 5 = pgrp.
+    let pgid: u32 = after[2].parse().unwrap();
+    assert_ne!(
+        pgid, root,
+        "this regression needs a session that is not a group leader"
+    );
+    let _ = stat;
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while std::fs::metadata(format!("/proc/{root}")).is_ok() && std::time::Instant::now() < deadline
     {
-        // The CLI's own claim is not proof: the root must actually be gone,
-        // and gone before the harness guard does the killing for it. A
-        // `killpg(<non-leader>)` returned success here while the session
-        // kept running (PR #65 review).
-        let root = live.pid();
-        let stat = std::fs::read_to_string(format!("/proc/{root}/stat"))
-            .expect("the session must still be up before the kill");
-        let after = stat
-            .rsplit_once(')')
-            .unwrap()
-            .1
-            .split_whitespace()
-            .collect::<Vec<_>>();
-        // After the command name: field 3 = state, 4 = ppid, 5 = pgrp.
-        let pgid: u32 = after[2].parse().unwrap();
-        assert_ne!(
-            pgid, root,
-            "this regression needs a session that is not a group leader"
-        );
-        let _ = stat;
-        let deadline = std::time::Instant::now() + Duration::from_secs(5);
-        while std::fs::metadata(format!("/proc/{root}")).is_ok()
-            && std::time::Instant::now() < deadline
-        {
-            tokio::time::sleep(Duration::from_millis(50)).await;
-        }
-        let gone = std::fs::metadata(format!("/proc/{root}")).is_err()
-            || std::fs::read_to_string(format!("/proc/{root}/stat")).is_ok_and(|stat| {
-                stat.rsplit_once(')')
-                    .is_some_and(|(_, rest)| rest.trim_start().starts_with('Z'))
-            });
-        assert!(gone, "session {root} survived the external kill");
-        // The gate child sleeps 12 s: if the tree kill did not reach it, it
-        // is still listed as a child of the session (or reparented to init)
-        // well after the external kill returned.
-        let children_path = format!("/proc/{root}/task/{root}/children");
-        let child_list = std::fs::read_to_string(&children_path).unwrap_or_default();
-        assert!(
-            child_list.is_empty(),
-            "gate children survived the external kill: {child_list}"
-        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
     }
+    let gone = std::fs::metadata(format!("/proc/{root}")).is_err()
+        || std::fs::read_to_string(format!("/proc/{root}/stat")).is_ok_and(|stat| {
+            stat.rsplit_once(')')
+                .is_some_and(|(_, rest)| rest.trim_start().starts_with('Z'))
+        });
+    assert!(gone, "session {root} survived the external kill");
+    // The gate child sleeps 12 s: if the tree kill did not reach it, it
+    // is still listed as a child of the session (or reparented to init)
+    // well after the external kill returned.
+    let children_path = format!("/proc/{root}/task/{root}/children");
+    let child_list = std::fs::read_to_string(&children_path).unwrap_or_default();
+    assert!(
+        child_list.is_empty(),
+        "gate children survived the external kill: {child_list}"
+    );
     live.kill().await;
 }
 

@@ -1,7 +1,7 @@
 //! Windows live-drive regressions plus the Linux busy-session kill regression.
 #![allow(clippy::pedantic, clippy::nursery)]
 
-#[cfg(any(target_os = "linux", windows))]
+#[cfg(target_os = "linux")]
 use std::time::Duration;
 
 #[cfg(any(target_os = "linux", windows))]

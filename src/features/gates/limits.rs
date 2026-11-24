@@ -2,7 +2,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 /// Windows job names handed out by this process.
 #[cfg(windows)]
-static JOBS: AtomicU64 = AtomicU64::new(0);
+pub(super) static JOBS: AtomicU64 = AtomicU64::new(0);
 
 /// Gate runs started by this process (part of each run's `KELIR_GATE_RUN` token).
 static RUNS: AtomicU64 = AtomicU64::new(0);

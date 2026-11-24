@@ -6,8 +6,12 @@ use serde_json::{Value, json};
 
 use super::config::{DRAIN, STDERR_TAIL};
 use super::decision::split_answer;
+#[cfg(windows)]
+use super::limits::JOBS;
 use super::limits::{Slot, run_token};
 use super::*;
+#[cfg(windows)]
+use std::sync::atomic::Ordering;
 
 /// A built-in implemented in Rust. `run` is bounded by the gate timeout by the
 /// runner, just like an external gate.

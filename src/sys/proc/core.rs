@@ -1,4 +1,6 @@
 //! Tool-child process grouping and platform process-tree helpers.
+#[cfg(windows)]
+use crate::sys::proc::win;
 use std::collections::HashMap;
 #[cfg(windows)]
 use std::collections::HashSet;

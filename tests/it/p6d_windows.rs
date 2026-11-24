@@ -1,14 +1,17 @@
 //! Windows live-drive regressions plus the Linux busy-session kill regression.
 #![allow(clippy::pedantic, clippy::nursery)]
 
+#[cfg(any(target_os = "linux", windows))]
 use std::time::Duration;
 
+#[cfg(any(target_os = "linux", windows))]
 use crate::support::*;
 #[cfg(windows)]
 use serde_json::json;
 
 /// A gate script that holds the session's socket loop long enough that an
 /// external `kelir kill` cannot get an answer from it.
+#[cfg(target_os = "linux")]
 fn slow_gate() -> &'static str {
     "[gates]\nprompt_submit = 'python3 -c \"import time; time.sleep(12)\"'\n"
 }

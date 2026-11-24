@@ -23,3 +23,6 @@ mod hint_herdr_adversarial;
 
 #[path = "hint_memory_adversarial.rs"]
 mod hint_memory_adversarial;
+
+#[path = "hint_headers.rs"]
+mod hint_headers;

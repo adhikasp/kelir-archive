@@ -333,6 +333,7 @@ pub fn started_by_a_gate(marker: Option<&str>) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[allow(unused_imports)]
     use super::*;
     use crate::features::gates::*;
     use std::collections::BTreeMap;

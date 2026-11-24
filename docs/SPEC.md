@@ -90,8 +90,6 @@ A session owns one directory:
                           # "running", not "lost", between the kill and the status write)
 ```
 
-- **Session id:** `ses_<ulid>`. It is also the provider cache/session key (see *Prompt caching*).
-
 ### Process model
 
 - The **session process** is the foreground `kelir` (the TUI, or `kelir run` headless). It is the

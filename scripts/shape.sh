@@ -14,9 +14,10 @@
 #   7. CI's toolchain matches rust-toolchain.toml (unsuffixed; the whole pin
 #      lives in the file, not duplicated in the workflow).
 #
-# --self-test seeds each violation in a temporary copy of the tree (copying
-# only the files the checks read) and asserts that the check fails, then that
-# the real tree still passes. It never writes into the checkout.
+# --self-test seeds each violation in isolation in a temporary copy of the
+# tree (copying only the files the checks read), asserts that the specific
+# rule's failure message appears, then that the clean tree passes. It never
+# writes into the checkout.
 set -uo pipefail
 
 root="$(git -C "$(dirname "$0")/.." rev-parse --show-toplevel)" || exit 2
@@ -107,7 +108,7 @@ feature_allowed() {
     # unstable language features (issue #23 §4 Adopt)
     type_info|default_field_values|try_blocks|try_blocks_heterogeneous|gen_blocks|iter_macro|\
     return_type_notation|impl_trait_in_assoc_type|type_alias_impl_trait|async_trait_bounds|\
-    deref_patterns|postfix_match|super_let|exhaustive_patterns|never_patterns|trait_alias|\
+    deref_patterns|postfix_match|super_let|exhaustive_patterns|trait_alias|\
     derive_from|macro_metavar_expr|macro_metavar_expr_concat|macro_derive|macro_attr|decl_macro|\
     impl_restriction|mut_restriction|final_associated_functions|must_not_suspend|new_range|\
     type_changing_struct_update|import_trait_associated_functions|stmt_expr_attributes|\
@@ -204,11 +205,13 @@ check_all() {
   return "$failures"
 }
 
-# Mutation self-test: copy just the inputs the checks read into a scratch dir,
-# seed one violation at a time and require the check (and only that check) to
-# fail. Then require the real tree to be clean. No writes to the checkout.
+# Mutation self-test: copy just the inputs the checks read into a scratch
+# tree, then restore that pristine snapshot before every probe. Each probe
+# seeds one violation and must make `check_all` fail with the message of THAT
+# rule, so disabling any single rule fails its probe. The clean tree must pass
+# at the end. No writes to the checkout.
 self_test() {
-  local tmp check seeded result rc=0
+  local tmp pristine check seed message output rc=0
   tmp="$(mktemp -d)" || exit 2
   trap 'rm -rf "$tmp"' EXIT
   mkdir -p "$tmp/src/sys" "$tmp/src/tui" "$tmp/scripts" "$tmp/.github/workflows"
@@ -219,56 +222,69 @@ self_test() {
   cp "$allow" "$tmp/scripts/shape-allow.txt"
   cp Cargo.toml rust-toolchain.toml "$tmp/"
   cp .github/workflows/ci.yml "$tmp/.github/workflows/ci.yml"
+  pristine="$tmp/pristine"
+  mkdir -p "$pristine"
+  cp -R "$tmp/src" "$tmp/scripts" "$tmp/.github" "$tmp/Cargo.toml" \
+    "$tmp/rust-toolchain.toml" "$pristine/"
 
+  reset_tree() {
+    rm -rf "$tmp/src" "$tmp/scripts" "$tmp/.github" "$tmp/Cargo.toml" \
+      "$tmp/rust-toolchain.toml"
+    cp -R "$pristine/src" "$pristine/scripts" "$pristine/.github" \
+      "$pristine/Cargo.toml" "$pristine/rust-toolchain.toml" "$tmp/"
+  }
+
+  local status
   seed_and_expect_fail() {
-    check="$1" seeded="$2"
-    ( cd "$tmp" && "$seeded" >/dev/null 2>&1 && check_all >/dev/null 2>&1 ) && result=pass || result=fail
-    if [ "$result" = pass ]; then
-      echo "self-test: $check DID NOT FAIL on a seeded violation" >&2
+    check="$1" seed="$2" message="$3"
+    reset_tree
+    output="$( cd "$tmp" && "$seed" >/dev/null 2>&1 && check_all 2>&1 )"
+    status=$?
+    if [ "$status" -eq 0 ] || ! grep -Fq "$message" <<<"$output"; then
+      echo "self-test: $check did not report '$message'" >&2
+      echo "$output" | sed 's/^/self-test:   /' >&2
       rc=1
     else
-      echo "self-test: $check correctly failed on a seeded violation"
+      echo "self-test: $check correctly failed on its seeded violation"
     fi
   }
 
   seed_length() {
     awk '{ if ($0 == "#[cfg(test)]") { for (i = 0; i < 805; i++) print "// seeded line" } print }' \
-      "$root/$src_dir/tui/editor.rs" >"$tmp/src/tui/editor.rs"
+      "$pristine/src/tui/editor.rs" >"$tmp/src/tui/editor.rs"
   }
   seed_tag() { echo '// STEER-9 seeded violation' >>"$tmp/src/tui/editor.rs"; }
   seed_session() {
-    for i in $(seq 1 16); do echo "    pub(crate) extra_$i: u8," >>"$tmp/src/types.rs"; done
+    # Insert inside the Session struct, before its closing brace, so awk counts
+    # the extra fields in that struct rather than in a later one.
+    awk '/^}/ && inside { for (i = 1; i <= 16; i++) print "    pub(crate) extra_" i ": u8," } { print } \
+      /struct Session[[:space:]]*\{/ { inside=1 }' \
+      "$pristine/src/types.rs" >"$tmp/src/types.rs"
   }
   seed_command() { echo 'fn f() { let _ = Command::new("sh"); }' >>"$tmp/src/tui/editor.rs"; }
-  seed_feature() { echo '#![feature(not_on_the_adopt_list)]' >"$tmp/src/lib.rs"; }
+  # `never_patterns` is on #23's Watch list, not its Adopt list (R2): the
+  # rule must reject it, and this seed proves the name check is live.
+  seed_feature() { echo '#![feature(never_patterns)]' >"$tmp/src/lib.rs"; }
   seed_feature_place() { echo '#![feature(random)]' >"$tmp/src/tui/editor.rs"; }
   seed_rust_version() { echo 'rust-version = "1.88"' >>"$tmp/Cargo.toml"; }
   seed_ci() { echo '          toolchain: stable' >>"$tmp/.github/workflows/ci.yml"; }
 
-  seed_and_expect_fail length seed_length
-  seed_and_expect_fail tags seed_tag
-  seed_and_expect_fail session-fields seed_session
-  seed_and_expect_fail command-new seed_command
-  seed_and_expect_fail feature-name seed_feature
-  seed_and_expect_fail feature-place seed_feature_place
-  seed_and_expect_fail rust-version seed_rust_version
-  seed_and_expect_fail ci-toolchain seed_ci
+  seed_and_expect_fail length seed_length 'lines before #[cfg(test)]'
+  seed_and_expect_fail tags seed_tag 'milestone/review tags'
+  seed_and_expect_fail session-fields seed_session 'has 31 fields'
+  seed_and_expect_fail command-new seed_command 'Command::new outside'
+  seed_and_expect_fail feature-name seed_feature "feature 'never_patterns' is not on"
+  seed_and_expect_fail feature-place seed_feature_place '#![feature] outside'
+  seed_and_expect_fail rust-version seed_rust_version 'rust-version reappeared'
+  seed_and_expect_fail ci-toolchain seed_ci 'names a toolchain other than'
 
-  if ( cd "$tmp" && check_all >/dev/null 2>&1 ); then
-    echo "self-test: ERROR — probe tree passed after seeding" >&2
-    rc=1
-  fi
-  # Restore the real inputs and require a clean run.
-  cp "$src_dir/lib.rs" "$tmp/src/lib.rs"
-  cp "$src_dir/core/session/types.rs" "$tmp/src/types.rs"
-  cp "$src_dir/tui/editor.rs" "$tmp/src/tui/editor.rs"
-  cp .github/workflows/ci.yml "$tmp/.github/workflows/ci.yml"
-  cp Cargo.toml "$tmp/Cargo.toml"
+  # The clean tree (same snapshot every rule starts from) must be accepted.
+  reset_tree
   if ! ( cd "$tmp" && check_all >/dev/null 2>&1 ); then
-    echo "self-test: ERROR — restored tree failed" >&2
+    echo "self-test: ERROR — clean tree failed" >&2
     rc=1
   fi
-  [ "$rc" = 0 ] && echo "self-test: PASS (8 seeded violations detected, clean tree accepted)"
+  [ "$rc" = 0 ] && echo "self-test: PASS (8 isolated seeds, each rule's own failure asserted; clean tree accepted)"
   rm -rf "$tmp"
   trap - EXIT
   return "$rc"

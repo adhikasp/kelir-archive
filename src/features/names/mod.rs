@@ -250,13 +250,21 @@ pub fn release_owner(dir: &Path) {
     let _ = std::fs::remove_file(dir.join(OWNER_FILE));
 }
 
-/// The pid of the live process that owns the session in `dir`, if any. A pid
-/// whose start time no longer matches (reuse) is not an owner.
-pub fn holder(dir: &Path) -> Option<u32> {
+/// The owner of the session in `dir`, read once: the pid and the start time
+/// recorded when it took ownership. A pid whose start time no longer matches
+/// is not an owner (reuse).
+pub fn owner(dir: &Path) -> Option<(u32, Option<u64>)> {
     let text = std::fs::read_to_string(dir.join(OWNER_FILE)).ok()?;
     let value: serde_json::Value = serde_json::from_str(&text).ok()?;
     let pid = u32::try_from(value.get("pid")?.as_u64()?).ok()?;
     let start = value.get("start").and_then(|start| start.as_u64());
+    Some((pid, start))
+}
+
+/// The pid of the live process that owns the session in `dir`, if any. A pid
+/// whose start time no longer matches (reuse) is not an owner.
+pub fn holder(dir: &Path) -> Option<u32> {
+    let (pid, start) = owner(dir)?;
     crate::features::children::process_alive(pid, start).then_some(pid)
 }
 

@@ -35,6 +35,14 @@ ids, reviewer verdicts) is in `docs/PROGRESS.md`.
 - Every resumed session gets a date-change source: a source file edited on disk
   lands as a `source` event at the tail, without rewriting the frozen system
   prompt.
+- Windows resolves `shell = "bash"` to a Git for Windows `bash.exe`, never the
+  System32 WSL stub. The background shim gives the child writable stdout and
+  stderr handles, so a command that prints to either stream no longer settles
+  with exit 1 and no output. An external `kelir kill` signals a session that
+  cannot answer its socket because a gate is still running: the fallback walks
+  the registered process tree by pid and start time and reports failure if the
+  process is still alive when the grace period ends, so a non-leader session
+  is really killed and an unrelated process group is never signalled.
 
 ### Breaking — rewrite P4B CLI surface
 

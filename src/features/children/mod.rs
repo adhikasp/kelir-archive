@@ -461,25 +461,14 @@ pub fn process_alive(pid: u32, started_ms: Option<u64>) -> bool {
     }
 }
 
-/// Kill a registered child's process tree. The pid comes from the registry (the spawner
-/// reported it), never from a caller, and its start time must still match.
+/// Kill a registered process tree. The pid comes from the registry (the spawner
+/// reported it) or from a session's owner file, never from a caller's guess;
+/// its start time must still match. On Unix the registered child leads its own
+/// process group, but the tree is killed by pid + identity so a root session
+/// that inherited its parent's group is handled by the same path. Windows uses
+/// the same `terminate_tree` walk as the rest of kelir.
 pub fn kill_registered(pid: u32, started_ms: Option<u64>) -> bool {
-    if !process_alive(pid, started_ms) {
-        return false;
-    }
-    #[cfg(unix)]
-    {
-        // The child host leads its own process group (`ProcessGroup::configure`).
-        // SAFETY: a group this session's family created.
-        unsafe {
-            libc::killpg(pid as libc::pid_t, libc::SIGKILL);
-        }
-        true
-    }
-    #[cfg(windows)]
-    {
-        crate::sys::proc::terminate_tree(pid) > 0
-    }
+    crate::sys::proc::kill_tree(pid, started_ms)
 }
 
 // ----------------------------------------------------------------- hand-off

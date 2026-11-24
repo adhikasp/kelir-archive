@@ -191,9 +191,29 @@ async fn from_terminal(args: &KillArgs, mut body: Value) -> Result<Response, Str
     body["human"] = json!(true);
     let dir = crate::paths::session_dir(&root);
     let request = Request::new(children::VERB, body, "ctl");
-    ipc::request_with_token_file(&dir, &root, &request)
-        .await
-        .map_err(|error| format!("the root session {root} is not running ({error})"))
+    match ipc::request_with_token_file(&dir, &root, &request).await {
+        Ok(response) => Ok(response),
+        Err(error) => {
+            // A session inside a slow gate (or a blocked tool) cannot answer its
+            // socket. The owner file is written before the socket is live and
+            // names the process that holds the session; signal its tree so an
+            // external kill always works, on every OS.
+            let killed = crate::features::names::owner(&dir)
+                .is_some_and(|(pid, started)| children::kill_registered(pid, started));
+            if killed {
+                Ok(Response::ok(
+                    children::VERB,
+                    0,
+                    "now",
+                    json!({
+                        "message": format!("killed the root session {root} by owner pid")
+                    }),
+                ))
+            } else {
+                Err(format!("the root session {root} is not running ({error})"))
+            }
+        }
+    }
 }
 
 /// The root of `id` (following `parent` links on disk) and its depth.
@@ -576,5 +596,31 @@ mod tests {
         assert_eq!(select(&heads, Some("a"), false), vec!["d", "c", "a"]);
         assert_eq!(select(&heads, None, false).len(), 4);
         assert_eq!(select(&heads, None, true).len(), 4);
+    }
+
+    #[test]
+    fn an_owner_with_a_stale_start_time_is_not_killed() {
+        let dir = tempfile::tempdir().unwrap();
+        let body = json!({
+            "pid": std::process::id(),
+            "start": 1,
+        });
+        std::fs::write(
+            dir.path().join(crate::features::names::OWNER_FILE),
+            body.to_string(),
+        )
+        .unwrap();
+        let Some((pid, started)) = crate::features::names::owner(dir.path()) else {
+            panic!("the owner file is readable");
+        };
+        assert_eq!(pid, std::process::id());
+        assert!(
+            !crate::features::children::kill_registered(pid, started),
+            "a recycled pid was signalled"
+        );
+        assert!(
+            crate::features::names::holder(dir.path()).is_none(),
+            "a stale start time still names a holder"
+        );
     }
 }

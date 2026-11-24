@@ -44,6 +44,15 @@ ids, reviewer verdicts) is in `docs/PROGRESS.md`.
   process is still alive when the grace period ends, so a non-leader session
   is really killed and an unrelated process group is never signalled.
 
+### Fixed — rewrite P6 live drive
+
+- The hint scorer now sends the provider session header, so scoring uses the
+  same session as the live request (#64, found by the Linux live drive).
+- On a Windows PC, the background shim writes `bash` tool output to writable
+  stdout/stderr handles, `bg` sessions settle correctly, and `kelir kill` during
+  a running gate terminates a busy session without signalling an unrelated
+  process group (#65, found by the mock-provider drive).
+
 ### Breaking — rewrite P4B CLI surface
 
 - Three redundant subcommands are gone: `kelir ask` is `kelir run --ask`,

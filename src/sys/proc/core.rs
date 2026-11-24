@@ -560,6 +560,184 @@ pub fn group_members(_pgid: u32) -> Option<Vec<u32>> {
     None
 }
 
+/// Does the OS still report a process with this pid and recorded start time?
+/// A recycled pid never inherits its predecessor's start time. When the
+/// platform cannot tell, the caller must not claim identity it cannot prove.
+pub fn is_same_process(pid: u32, started_ms: Option<u64>) -> bool {
+    if pid == 0 {
+        return false;
+    }
+    match started_ms {
+        Some(was) => match crate::features::children::start_ms(pid) {
+            Some(now) => was.abs_diff(now) <= 2_000,
+            None => false,
+        },
+        // On macOS start time is unavailable: identity cannot be proved.
+        None => false,
+    }
+}
+
+/// Signal one process by pid, never by process group. `0` is never ours to
+/// signal: on Unix it would mean the caller's whole group.
+#[cfg(unix)]
+pub fn signal(pid: u32) -> bool {
+    if pid == 0 {
+        return false;
+    }
+    // SAFETY: a positive pid, identity checked by the caller. Never group 0.
+    unsafe { libc::kill(pid as libc::pid_t, libc::SIGKILL) == 0 }
+}
+
+/// Signal one process by pid (Windows: TerminateProcess). `0` is never ours.
+#[cfg(windows)]
+pub fn signal(pid: u32) -> bool {
+    if pid == 0 {
+        return false;
+    }
+    win::terminate(pid);
+    true
+}
+
+/// Wait until the root of a killed tree is gone, or the grace period ends.
+/// Zombies count as gone: they hold no resources and cannot signal anything.
+pub fn wait_gone(pid: u32, started_ms: Option<u64>, grace: std::time::Duration) -> bool {
+    let deadline = std::time::Instant::now() + grace;
+    loop {
+        #[cfg(target_os = "linux")]
+        let zombie = std::fs::read_to_string(format!("/proc/{pid}/stat"))
+            .ok()
+            .and_then(|stat| {
+                stat.rsplit_once(')')
+                    .and_then(|(_, rest)| rest.trim_start().chars().next())
+            })
+            == Some('Z');
+        #[cfg(not(target_os = "linux"))]
+        let zombie = false;
+        if zombie || !crate::features::children::process_alive(pid, started_ms) {
+            return true;
+        }
+        if std::time::Instant::now() >= deadline {
+            return false;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    }
+}
+
+/// Kill a registered tree by pid and start time, without assuming the root
+/// leads a process group: a session spawned from a terminal inherits its
+/// parent's group. On Unix the tree is found by parentage and every victim's
+/// start time is checked against the snapshot before it is signalled; on
+/// Windows the OS's own tree walk (or the call's Job Object) is used.
+/// Returns whether the root was actually gone after the grace period.
+pub fn kill_tree(pid: u32, started_ms: Option<u64>) -> bool {
+    if !crate::features::children::process_alive(pid, started_ms) {
+        return false;
+    }
+    #[cfg(target_os = "linux")]
+    {
+        // Never signal a pid whose identity the OS cannot confirm, even if
+        // the caller's recorded start time matched a moment ago.
+        if !is_same_process(pid, started_ms) {
+            return false;
+        }
+        let victims = tree_descendants(pid);
+        for (victim, start) in victims.iter().rev() {
+            // A pid recycled between the walk and the signal is never ours:
+            // re-read its own start time from /proc before signalling it.
+            if !is_same_process(*victim, *start) {
+                continue;
+            }
+            signal(*victim);
+        }
+    }
+    #[cfg(all(unix, not(target_os = "linux")))]
+    {
+        // macOS has no /proc tree to walk and no reliable start time; a
+        // registered child leads its own group (ProcessGroup::configure),
+        // and only that verified leader may be group-signalled here.
+        if group_leader(pid) {
+            // SAFETY: getpgid proved the pid leads the group we created.
+            unsafe {
+                libc::killpg(pid as libc::pid_t, libc::SIGKILL);
+            }
+        } else if !signal(pid) {
+            return false;
+        }
+    }
+    #[cfg(windows)]
+    {
+        // The Windows path is unchanged: terminate_tree walks pid + creation
+        // time, and the named Job Object holds each call's whole tree.
+        terminate_tree(pid);
+    }
+    wait_gone(pid, started_ms, std::time::Duration::from_secs(3))
+}
+
+/// Is `pid` the leader of its own process group? Only a group we created may
+/// ever be group-signalled; a root session inherits its parent's group.
+#[cfg(unix)]
+pub fn group_leader(pid: u32) -> bool {
+    if pid == 0 {
+        return false;
+    }
+    // SAFETY: querying a pid never changes it.
+    unsafe { libc::getpgid(pid as libc::pid_t) == pid as libc::pid_t }
+}
+
+/// Linux: the live descendants of `pid` (each with its own start time,
+/// converted to the same millisecond clock the owner file uses), `pid` first
+/// and deepest last, by parent links. No group id is involved, so a group the
+/// caller does not own is never touched.
+#[cfg(target_os = "linux")]
+fn tree_descendants(pid: u32) -> Vec<(u32, Option<u64>)> {
+    let mut children: std::collections::HashMap<u32, Vec<(u32, Option<u64>)>> =
+        std::collections::HashMap::new();
+    for entry in std::fs::read_dir("/proc").into_iter().flatten().flatten() {
+        let Some(child) = entry
+            .file_name()
+            .to_str()
+            .and_then(|name| name.parse::<u32>().ok())
+        else {
+            continue;
+        };
+        let Ok(stat) = std::fs::read_to_string(entry.path().join("stat")) else {
+            continue;
+        };
+        let Some(after) = stat.rsplit_once(')').map(|(_, rest)| rest) else {
+            continue;
+        };
+        // `after` starts at field 3 (state); field 4 is the parent pid.
+        let parent = after
+            .split_whitespace()
+            .nth(1)
+            .and_then(|field| field.parse::<u32>().ok());
+        if let Some(parent) = parent {
+            children
+                .entry(parent)
+                .or_default()
+                .push((child, crate::features::children::start_ms(child)));
+        }
+    }
+    let me = std::process::id();
+    let mut order = vec![(pid, crate::features::children::start_ms(pid))];
+    let mut seen = std::collections::HashSet::from([pid]);
+    let mut at = 0;
+    while at < order.len() {
+        let parent = order[at].0;
+        at += 1;
+        let Some(kids) = children.get(&parent) else {
+            continue;
+        };
+        for (kid, start) in kids {
+            if *kid == me || !seen.insert(*kid) {
+                continue;
+            }
+            order.push((*kid, *start));
+        }
+    }
+    order
+}
+
 /// Kill `pid` and every process the OS still reports as its descendant, deepest first.
 /// Returns how many were signalled.
 #[cfg(windows)]

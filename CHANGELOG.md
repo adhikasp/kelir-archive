@@ -39,7 +39,10 @@ ids, reviewer verdicts) is in `docs/PROGRESS.md`.
   System32 WSL stub. The background shim gives the child writable stdout and
   stderr handles, so a command that prints to either stream no longer settles
   with exit 1 and no output. An external `kelir kill` signals a session that
-  cannot answer its socket because a gate is still running.
+  cannot answer its socket because a gate is still running: the fallback walks
+  the registered process tree by pid and start time and reports failure if the
+  process is still alive when the grace period ends, so a non-leader session
+  is really killed and an unrelated process group is never signalled.
 
 ### Breaking — rewrite P4B CLI surface
 

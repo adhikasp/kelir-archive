@@ -38,10 +38,100 @@ async fn kill_a_session_stuck_in_a_slow_gate_from_a_terminal() {
         output.stdout, output.stderr
     );
     assert!(
-        output.stdout.contains("owner pid") || output.stdout.contains("done"),
-        "unexpected kill answer: {}",
+        output.stdout.contains("owner pid"),
+        "the socket-blocked session did not use the owner fallback: {}",
         output.stdout
     );
+    #[cfg(target_os = "linux")]
+    {
+        // The CLI's own claim is not proof: the root must actually be gone,
+        // and gone before the harness guard does the killing for it. A
+        // `killpg(<non-leader>)` returned success here while the session
+        // kept running (PR #65 review).
+        let root = live.pid();
+        let stat = std::fs::read_to_string(format!("/proc/{root}/stat"))
+            .expect("the session must still be up before the kill");
+        let after = stat
+            .rsplit_once(')')
+            .unwrap()
+            .1
+            .split_whitespace()
+            .collect::<Vec<_>>();
+        // After the command name: field 3 = state, 4 = ppid, 5 = pgrp.
+        let pgid: u32 = after[2].parse().unwrap();
+        assert_ne!(
+            pgid, root,
+            "this regression needs a session that is not a group leader"
+        );
+        let _ = stat;
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while std::fs::metadata(format!("/proc/{root}")).is_ok()
+            && std::time::Instant::now() < deadline
+        {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        let gone = std::fs::metadata(format!("/proc/{root}")).is_err()
+            || std::fs::read_to_string(format!("/proc/{root}/stat")).is_ok_and(|stat| {
+                stat.rsplit_once(')')
+                    .is_some_and(|(_, rest)| rest.trim_start().starts_with('Z'))
+            });
+        assert!(gone, "session {root} survived the external kill");
+        // The gate child sleeps 12 s: if the tree kill did not reach it, it
+        // is still listed as a child of the session (or reparented to init)
+        // well after the external kill returned.
+        let children_path = format!("/proc/{root}/task/{root}/children");
+        let child_list = std::fs::read_to_string(&children_path).unwrap_or_default();
+        assert!(
+            child_list.is_empty(),
+            "gate children survived the external kill: {child_list}"
+        );
+    }
+    live.kill().await;
+}
+
+/// A forged owner file (a live but unrelated pid with the wrong start time)
+/// must never signal that pid: the owner fallback verifies identity before it
+/// kills, and reports failure instead.
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn external_kill_refuses_a_pid_that_is_not_the_owner() {
+    let mock = Mock::start(vec![]).await;
+    let live = LiveSession::start(&mock, &["run", "--json", "HELLO"], slow_gate()).await;
+    // Wait until the slow gate actually holds the socket: the fallback must
+    // be reached, or the test proves nothing about the owner file.
+    tokio::time::sleep(Duration::from_millis(700)).await;
+    let victim = live.pid();
+    let owner = live.session_dir.join("owner");
+    let original = std::fs::read_to_string(&owner).expect("an owner file");
+    let forged = format!("{{\"pid\":{victim},\"start\":1}}\n");
+    std::fs::write(&owner, &forged).unwrap();
+
+    let second = Sandbox::from_live(&live);
+    let output = second
+        .kelir_with_ceiling(
+            &mock.base_url(),
+            &["kill", &live.id],
+            &[],
+            Duration::from_secs(25),
+        )
+        .await;
+    std::fs::write(&owner, &original).unwrap();
+    assert!(
+        output.stderr.contains("owner") || output.stderr.contains("not running"),
+        "the fallback was not reached: {} / {}",
+        output.stdout,
+        output.stderr
+    );
+    assert_ne!(
+        output.code, 0,
+        "a recycled pid was signalled: {}",
+        output.stdout
+    );
+    assert!(
+        std::fs::metadata(format!("/proc/{victim}")).is_ok(),
+        "the unrelated process was killed"
+    );
+    let mut live = live;
     live.kill().await;
 }
 

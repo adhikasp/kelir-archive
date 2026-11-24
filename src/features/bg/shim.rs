@@ -458,14 +458,12 @@ mod tests {
 
     #[test]
     fn output_handles_are_writable_by_both_streams() {
-        let dir = std::env::temp_dir().join(format!("kelir-shim-out-{}", ulid::Ulid::generate()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("out");
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("out");
         let (mut stdout, mut stderr) = output_handles(&path).unwrap();
         stdout.write_all(b"out\n").unwrap();
         stderr.write_all(b"err\n").unwrap();
         drop((stdout, stderr));
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "out\nerr\n");
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

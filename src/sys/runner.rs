@@ -393,6 +393,20 @@ pub fn std_command(path: &std::path::Path) -> std::process::Command {
 pub fn std_command_name(program: &str) -> std::process::Command {
     std::process::Command::new(program)
 }
+
+/// A `ps` command for the macOS process-group probe. Keeps command construction
+/// in this module; the probe only reads the output.
+#[cfg(target_os = "macos")]
+pub fn ps_command() -> std::process::Command {
+    std::process::Command::new("ps")
+}
+
+/// A command for a test that only checks shell spellings. Keeps every
+/// `Command::new` in one module, so the shape gate can enforce it.
+#[cfg(test)]
+pub fn test_command_name(program: &str) -> std::process::Command {
+    std::process::Command::new(program)
+}
 pub fn start_std(
     command: &mut std::process::Command,
     group: &crate::sys::proc::StdGroup,

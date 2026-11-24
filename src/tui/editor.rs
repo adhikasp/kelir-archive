@@ -86,17 +86,17 @@ impl Chip {
 
 #[derive(Debug, Clone)]
 pub struct Editor {
-    lines: Vec<String>,
-    chips: Vec<Chip>,
-    row: usize,
+    pub(super) lines: Vec<String>,
+    pub(super) chips: Vec<Chip>,
+    pub(super) row: usize,
     /// Cursor column, in `char`s, never past the end of the line.
-    col: usize,
-    history: Vec<String>,
+    pub(super) col: usize,
+    pub(super) history: Vec<String>,
     /// Where in `history` the buffer is, while browsing.
-    browsing: Option<usize>,
+    pub(super) browsing: Option<usize>,
     /// The buffer as it was before browsing started.
-    draft: Option<Vec<String>>,
-    width: usize,
+    pub(super) draft: Option<Vec<String>>,
+    pub(super) width: usize,
 }
 
 /// One painted row of the editor. `logical` is the buffer line it came from; `start..end` is
@@ -792,9 +792,7 @@ impl Editor {
     }
 
     fn load(&mut self, text: &str) {
-        self.lines = text.split('\n').map(str::to_string).collect();
-        self.row = self.lines.len() - 1;
-        self.col = self.lines[self.row].chars().count();
+        crate::tui::editor_impl::load(self, text);
     }
 }
 

@@ -6,6 +6,7 @@ pub mod activity;
 mod app;
 pub mod commands;
 pub mod editor;
+mod editor_impl;
 mod keys;
 pub mod markdown;
 pub mod scrollback;

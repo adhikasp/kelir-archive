@@ -26,7 +26,56 @@ one `KELIR_TEST_*` prefix. See `docs/reference/config.md` and `docs/reference/en
 ## Architecture
 
 **One session = one OS process + one append-only event log.** Every harness capability is a verb
-that appends an event; the loop applies verbs at named boundaries.
+that appends an event; the loop applies verbs at named boundaries. The code is organised by
+subject: `core/` owns the loop and knows no feature by name, and `features/` plug into its
+boundary trait. `log/` owns event v1 and the fold; `provider/` owns requests, streams, keys and
+the governor; `sys/` owns the one child runner and the OS primitives; `ipc/` owns the live
+session socket; `tui/` owns the full-screen face; `tools/` owns the three native calls.
+`docs/reference/source-map.md` names the file that owns each subject.
+
+### Core and features
+
+- **The core** (`src/core/`) is the loop: `session.rs` holds `Session` (**at most 15 fields**)
+  and the run/idle loop; `turn.rs`-equivalent halves live in `core/session/{turnloop,toolloop,
+  verbloop,compactloop}.rs`; `core/verbs.rs` parses, schedules and applies verbs; `core/boundary.rs`
+  defines the `Feature` trait and the narrow context (`Cx`) a feature may use. Features never
+  hold the log writer: every append goes through the core's single writer, `Cx::record`.
+- **A feature** (`src/features/`) implements `Feature` (`before_step`, `check_sources`, `status`).
+  Adding one means a new impl and a new directory, not a new `Session` field or a new case in the
+  loop. The registry (`features/mod.rs`) is the only place that names features; it dispatches
+  them in a fixed order. Kept features: MCP, channel mode, children, compaction, bg promotion,
+  attachments, governor, `[notify]`, named sessions, herdr status, sources and skills.
+- **Shape rules** keep it that way: ≤800 production lines per `src/` file (up to the first
+  `#[cfg(test)]`), no milestone/review tags in `src/`, `Command::new` only in `sys/runner.rs`
+  and the bg shim, `#![feature]` only in `src/lib.rs` on issue #23's Adopt list, and no
+  `rust-version` competing with `rust-toolchain.toml`. `scripts/shape.sh` enforces all of them
+  in the gate and CI; its `--self-test` seeds a violation for each rule.
+
+### Boundary order
+
+Per step: `fold` → request → stream → log → run tool calls (in parallel) → apply boundaries.
+Boundaries are applied by name in one `select!` arm, in this order:
+
+1. `before_step` — models and MCP apply work that landed since the last step.
+2. tool results settle (a call and its result are never separated by a boundary).
+3. verbs — parse, schedule, then apply at the boundary; `say --now` mid-batch stops the running
+   calls, gives each a `stopped`/`skipped` result, and only then injects the message.
+4. `check_sources` — after compaction, before the request, so an on-disk `source` change lands
+   at the tail and is never folded into a summary.
+5. gates — external scripts and built-ins decide at `session_start`, `before_step` etc.; a
+   veto is an event like any other.
+6. `after_tools` / `after_step` — children, bg, notify and status are settled before the next
+   request is built.
+
+`before_step`, `after_tools` and `after_step` are boundary *names* on the loop, not a per-feature
+hook list: the core applies them without knowing which feature is present.
+
+- **Session id:** `ses_<ulid>`. It is also the provider cache/session key (see *Prompt caching*).
+- **State dir:** `~/.local/state/kelir` (Linux, honours `$XDG_STATE_HOME`),
+  `~/Library/Application Support/kelir` (macOS), `%LOCALAPPDATA%\kelir` (Windows). Config:
+  `~/.config/kelir` (Linux, macOS), `%APPDATA%\kelir` (Windows), then `.kelir/` in the project.
+
+A session owns one directory:
 
 ```
 <state>/sessions/<id>/
@@ -42,9 +91,6 @@ that appends an event; the loop applies verbs at named boundaries.
 ```
 
 - **Session id:** `ses_<ulid>`. It is also the provider cache/session key (see *Prompt caching*).
-- **State dir:** `~/.local/state/kelir` (Linux, honours `$XDG_STATE_HOME`),
-  `~/Library/Application Support/kelir` (macOS), `%LOCALAPPDATA%\kelir` (Windows). Config:
-  `~/.config/kelir` (Linux, macOS), `%APPDATA%\kelir` (Windows), then `.kelir/` in the project.
 
 ### Process model
 

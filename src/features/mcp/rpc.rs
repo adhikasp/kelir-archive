@@ -605,7 +605,7 @@ async fn read_loop(state: ReadLoop) {
 #[cfg(all(unix, test))]
 mod guard_tests {
     use super::UNIX_GUARD;
-    use std::process::Command;
+    use crate::sys::runner::test_command_name;
 
     /// The watcher never uses `/proc` (absent on macOS) and uses `ps` state, not `kill -0`, to
     /// decide whether a pid is gone: a zombie still answers `kill -0` until its parent reaps it.
@@ -636,7 +636,7 @@ mod guard_tests {
              for p in 1 999 998 997 996; do alive $p && echo $p-live || echo $p-gone; done; \
              [ \"$1\" = keep-me ] && echo args-kept || echo args-lost"
         );
-        let out = Command::new("sh")
+        let out = test_command_name("sh")
             .args(["-c", &script, "sh", "keep-me"]) // $0, $1 for the embedded script
             .output();
         let Ok(out) = out else {
@@ -663,7 +663,7 @@ mod guard_tests {
     /// which runs the generated guard on every OS in CI.
     #[test]
     fn the_portable_group_kill_spelling_is_accepted_by_sh() {
-        let out = Command::new("sh")
+        let out = test_command_name("sh")
             .args(["-c", "kill -s KILL -- -999999 2>/dev/null; echo ok"])
             .output();
         if let Ok(out) = out {

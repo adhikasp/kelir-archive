@@ -532,7 +532,7 @@ pub fn group_members(pgid: u32) -> Option<Vec<u32>> {
     if pgid == 0 {
         return None;
     }
-    let output = std::process::Command::new("ps")
+    let output = crate::sys::runner::ps_command()
         .args(["-ax", "-o", "pid=,pgid="])
         .output()
         .ok()?;

@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use crate::support::*;
 #[cfg(windows)]
-use serde_json::{Value, json};
+use serde_json::json;
 
 /// A gate script that holds the session's socket loop long enough that an
 /// external `kelir kill` cannot get an answer from it.
@@ -48,31 +48,13 @@ async fn kill_a_session_stuck_in_a_slow_gate_from_a_terminal() {
 #[cfg(windows)]
 #[tokio::test]
 async fn bash_tool_writes_its_output_through_the_shim() {
-    fn tool_turn(id: &str, name: &str, args: &Value) -> String {
-        json!({
-            "choices": [{"index": 0, "delta": {"tool_calls": [{"id": id, "type": "function",
-                "function": {"name": name, "arguments": args.to_string()}}]}, "finish_reason": null}]
-        })
-        .to_string()
-    }
-    fn text_turn(text: &str) -> String {
-        json!({
-            "choices": [{"index": 0, "delta": {"content": text}, "finish_reason": "stop"}],
-            "usage": {"prompt_tokens": 1, "completion_tokens": 1}
-        })
-        .to_string()
-    }
-    fn sse(data: &str) -> String {
-        format!("data: {data}\n\ndata: [DONE]\n\n")
-    }
-
     let mock = Mock::start(vec![
         Reply::Sse(sse(&tool_turn(
             "c1",
             "bash",
             &json!({"command": "echo BASH-PATH-OK"}),
         ))),
-        Reply::Sse(sse(&text_turn("done"))),
+        Reply::Sse(sse(&text_turn("done", 0))),
     ])
     .await;
     let sandbox = Sandbox::new("");

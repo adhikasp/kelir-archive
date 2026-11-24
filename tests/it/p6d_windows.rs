@@ -81,11 +81,10 @@ async fn bash_tool_writes_its_output_through_the_shim() {
         .await;
     assert_eq!(out.code, 0, "{}", out.stderr);
     let event = out
-        .events_of("call_settled")
+        .json_lines()
         .into_iter()
-        .find(|event| event["info"]["name"] == "bash")
-        .expect("a settled bash call")
-        .clone();
+        .find(|event| event["type"] == "call_settled" && event["info"]["name"] == "bash")
+        .expect("a settled bash call");
     assert_eq!(event["info"]["exit_code"], json!(0), "{event}");
     let text = event["info"]["result"].as_str().unwrap_or("");
     assert!(text.contains("BASH-PATH-OK"), "{event}");

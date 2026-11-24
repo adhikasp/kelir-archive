@@ -729,7 +729,7 @@ pub(super) fn run_example(name: &str, stdin: &Value, env: &[(&str, &str)]) -> Va
         String::from_utf8_lossy(&out.stderr)
     );
     let text = String::from_utf8_lossy(&out.stdout);
-    kelir::gates::parse_decision(&text).unwrap_or_else(|e| panic!("{name}: {e}: {text}"));
+    kelir::features::gates::parse_decision(&text).unwrap_or_else(|e| panic!("{name}: {e}: {text}"));
     serde_json::from_str(text.trim()).unwrap_or(Value::Null)
 }
 

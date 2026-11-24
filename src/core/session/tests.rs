@@ -20,8 +20,11 @@ fn gate_ctx_offers_the_machine_config_dir() {
     let session = test_session("test/model");
     let ctx = session.gate_ctx();
     assert_eq!(ctx.config_dir, Some(crate::paths::config_dir().as_path()));
-    let places =
-        crate::sources::places(ctx.cwd, ctx.skills_dirs, ctx.config_dir.map(PathBuf::from));
+    let places = crate::features::sources::source::places(
+        ctx.cwd,
+        ctx.skills_dirs,
+        ctx.config_dir.map(PathBuf::from),
+    );
     assert!(
         places
             .skills_directories()
@@ -146,21 +149,21 @@ fn test_session(model: &str) -> Session {
             compact_keep: 0,
             memory_dir: None,
             promote_after: std::time::Duration::from_secs(0),
-            retry: crate::retry::Policy::default(),
-            warn_prompt_tokens: Some(crate::usage::DEFAULT_WARN_PROMPT_TOKENS),
+            retry: crate::provider::retry::Policy::default(),
+            warn_prompt_tokens: Some(crate::provider::usage::DEFAULT_WARN_PROMPT_TOKENS),
             children: Default::default(),
             gates: Vec::new(),
             project_gates: Vec::new(),
             trusted_projects: Vec::new(),
             mcp: std::collections::BTreeMap::new(),
-            channel: crate::channel::Config {
+            channel: crate::features::channel::Config {
                 max_active: 4,
                 per_conversation_rpm: 20,
                 global_rpm: 120,
                 fallback: String::new(),
                 spool_limit: 1024,
             },
-            notify: crate::notify::Config::default(),
+            notify: crate::features::notify::Config::default(),
         },
         ctx: Ctx::new(dir, std::env::temp_dir(), vec![], 0, String::new()),
         inbox: None,
@@ -168,7 +171,7 @@ fn test_session(model: &str) -> Session {
         features: crate::features::Features {
             models: models::Models::new(1_000, "default", None, None, None, model),
             mcp: Some(crate::features::mcp::Mcp::new(
-                crate::mcp::broker::Broker::with_servers(
+                crate::features::mcp::broker::Broker::with_servers(
                     Default::default(),
                     None,
                     std::env::temp_dir(),
@@ -177,11 +180,16 @@ fn test_session(model: &str) -> Session {
                 ),
             )),
             gates: Some(crate::features::gates::Gates::new()),
-            sources: crate::features::sources::Sources::new(crate::sources::Watch::default()),
+            sources: crate::features::sources::Sources::new(
+                crate::features::sources::source::Watch::default(),
+            ),
         },
         // A throwaway trust state in the same temp dir: no socket here, and
         // nothing in these tests sends a `bg` or `cancel` verb.
-        trust: std::sync::Arc::new(crate::trust::Trust::new(dir_for_trust(), String::new())),
+        trust: std::sync::Arc::new(crate::sys::trust::Trust::new(
+            dir_for_trust(),
+            String::new(),
+        )),
         tally: Default::default(),
         retry_wait: Default::default(),
         kids: crate::features::children::Kids::new("ses_1", Default::default(), None),
@@ -196,15 +204,17 @@ fn dir_for_trust() -> std::path::PathBuf {
 
 #[test]
 fn system_prompt_has_a_date_and_no_time() {
-    let system = crate::sources::render_system(&crate::sources::Inputs {
-        herdr: None,
-        base: "base",
-        base_path: None,
-        places: &crate::sources::Places::default(),
-        cwd: Path::new("work"),
-        date: "2026-11-19",
-        session_id: Some("ses_test"),
-    });
+    let system = crate::features::sources::source::render_system(
+        &crate::features::sources::source::Inputs {
+            herdr: None,
+            base: "base",
+            base_path: None,
+            places: &crate::features::sources::source::Places::default(),
+            cwd: Path::new("work"),
+            date: "2026-11-19",
+            session_id: Some("ses_test"),
+        },
+    );
     let text = system.text;
     assert!(text.starts_with("base\n"), "{text}");
     assert!(text.contains("cwd: work"), "{text}");
@@ -229,27 +239,27 @@ fn system_prompt_is_stable_within_a_run() {
         window: None,
         model_windows: Default::default(),
         auto_compact_at: 0.8,
-        compact_at_tokens: crate::compact::DEFAULT_SOFT_TARGET,
+        compact_at_tokens: crate::core::compact::DEFAULT_SOFT_TARGET,
         compact_prompt: String::new(),
         skills_dirs: vec![],
         compact_keep: 0,
         memory_dir: None,
         promote_after: std::time::Duration::from_secs(0),
-        retry: crate::retry::Policy::default(),
-        warn_prompt_tokens: Some(crate::usage::DEFAULT_WARN_PROMPT_TOKENS),
+        retry: crate::provider::retry::Policy::default(),
+        warn_prompt_tokens: Some(crate::provider::usage::DEFAULT_WARN_PROMPT_TOKENS),
         children: Default::default(),
         gates: Vec::new(),
         project_gates: Vec::new(),
         trusted_projects: Vec::new(),
         mcp: std::collections::BTreeMap::new(),
-        channel: crate::channel::Config {
+        channel: crate::features::channel::Config {
             max_active: 4,
             per_conversation_rpm: 20,
             global_rpm: 120,
             fallback: String::new(),
             spool_limit: 1024,
         },
-        notify: crate::notify::Config::default(),
+        notify: crate::features::notify::Config::default(),
     };
     let a = render_system(&cfg, Path::new("tmp"), None, "ses_a");
     let b = render_system(&cfg, Path::new("tmp"), None, "ses_a");
@@ -341,10 +351,10 @@ fn a_window_that_changes_after_a_swap_is_announced_once() {
     session.features.models.window_source = "default";
     let (tx, mut rx) = mpsc::unbounded_channel();
     session.out.ui = Some(tx);
-    let mut cache = crate::models::Cache::new(
+    let mut cache = crate::provider::models::Cache::new(
         "openrouter",
         "https://example.invalid/v1",
-        vec![crate::models::ModelInfo {
+        vec![crate::provider::models::ModelInfo {
             id: "second/model".into(),
             context: Some(262_144),
             tools: None,
@@ -354,7 +364,7 @@ fn a_window_that_changes_after_a_swap_is_announced_once() {
         }],
         0,
     );
-    cache.fetched_at_ms = crate::models::now_ms();
+    cache.fetched_at_ms = crate::provider::models::now_ms();
     let Session {
         log:
             Log {
@@ -409,7 +419,7 @@ fn a_window_that_changes_after_a_swap_is_announced_once() {
     let announced: Vec<String> = std::iter::from_fn(|| rx.try_recv().ok())
         .filter_map(|event| match event {
             crate::tui::View::Log(event) => match event.body {
-                crate::event::EventBody::Note(note) => Some(note.text),
+                crate::log::event::EventBody::Note(note) => Some(note.text),
                 _ => None,
             },
             _ => None,

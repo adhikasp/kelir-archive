@@ -2,12 +2,12 @@
 #![allow(clippy::pedantic, clippy::nursery)]
 
 use crate::support::{ApplyEv as _, Ev, Mock, run_task};
-use kelir::commands::{self, Action, Parsed};
+use kelir::tui::commands::{self, Action, Parsed};
 use kelir::tui::{self, App, Phase};
 
 /// Full-screen height the snapshot tests render at.
 pub(super) const SCREEN: u16 = 20;
-use kelir::verbs;
+use kelir::core::verbs;
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use ratatui::layout::Rect;
@@ -296,7 +296,7 @@ fn snapshot_the_output_tail_view() {
 fn snapshot_a_long_editor_line_wraps_across_its_rows() {
     let mut app = new_app();
     for c in "x".repeat(80).chars() {
-        app.press(tui::Press::Edit(kelir::editor::Key::Char(c)));
+        app.press(tui::Press::Edit(kelir::tui::editor::Key::Char(c)));
     }
     let screen = snapshot(&mut app);
     let rows: Vec<&str> = screen.lines().collect();
@@ -347,7 +347,7 @@ fn snapshot_narrow_panes_keep_every_row_inside_its_width() {
         let screen = render_at(&mut app, width);
         for (index, row) in screen.lines().enumerate() {
             assert!(
-                kelir::scrollback::display_width(row) <= width as usize,
+                kelir::tui::scrollback::display_width(row) <= width as usize,
                 "width {width}, row {index}: {row:?}"
             );
         }

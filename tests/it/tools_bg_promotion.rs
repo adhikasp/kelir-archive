@@ -95,7 +95,7 @@ async fn r15_garbage_in_the_bg_directory_is_survivable() {
         ("wrongtype", &b"[1,2,3]"[..]),
         ("nulls", &b"{\"id\":null,\"state\":5}"[..]),
     ] {
-        let path = kelir::bg::status_path(&bg, id);
+        let path = kelir::features::bg::status_path(&bg, id);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, bytes).unwrap();
     }
@@ -103,22 +103,22 @@ async fn r15_garbage_in_the_bg_directory_is_survivable() {
     // skipped without the parser ever seeing it, and this test would prove nothing.
     for id in ["torn", "empty", "binary", "wrongtype", "nulls"] {
         assert!(
-            kelir::bg::status_path(&bg, id).is_file(),
+            kelir::features::bg::status_path(&bg, id).is_file(),
             "the {id} fixture is not at a path the reader opens"
         );
     }
     // One well-formed job beside the garbage: `list` must see exactly that one.
-    let good = kelir::bg::Status::new(
+    let good = kelir::features::bg::Status::new(
         "bg_good",
-        kelir::bg::KIND_JOB,
+        kelir::features::bg::KIND_JOB,
         "echo ok",
-        &kelir::bg::out_path(&bg, "bg_good"),
+        &kelir::features::bg::out_path(&bg, "bg_good"),
     );
-    let good_path = kelir::bg::status_path(&bg, "bg_good");
+    let good_path = kelir::features::bg::status_path(&bg, "bg_good");
     std::fs::create_dir_all(good_path.parent().unwrap()).unwrap();
     good.write(&good_path).unwrap();
     assert_eq!(
-        kelir::bg::list(&bg)
+        kelir::features::bg::list(&bg)
             .iter()
             .map(|s| s.id.as_str())
             .collect::<Vec<_>>(),

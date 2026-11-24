@@ -7,7 +7,7 @@ use super::*;
 impl Session {
     pub(crate) fn open(
         prepared: Prepared,
-        trust: std::sync::Arc<crate::trust::Trust>,
+        trust: std::sync::Arc<crate::sys::trust::Trust>,
     ) -> Result<Self, String> {
         let mut prepared = prepared;
         let events_path = prepared.dir.join("events.jsonl");
@@ -109,7 +109,7 @@ impl Session {
                     &prepared.model,
                 ),
                 mcp: Some(crate::features::mcp::Mcp::new(
-                    crate::mcp::broker::Broker::new(
+                    crate::features::mcp::broker::Broker::new(
                         prepared.cwd.clone(),
                         prepared.dir.clone(),
                         prepared.id.clone(),
@@ -117,10 +117,12 @@ impl Session {
                     ),
                 )),
                 gates: Some(crate::features::gates::Gates::new()),
-                sources: crate::features::sources::Sources::new(crate::sources::Watch::default()),
+                sources: crate::features::sources::Sources::new(
+                    crate::features::sources::source::Watch::default(),
+                ),
             },
             trust,
-            tally: crate::usage::Tally::default(),
+            tally: crate::provider::usage::Tally::default(),
             kids: crate::features::children::Kids::new(
                 &prepared.id,
                 prepared.cfg.children,
@@ -129,16 +131,17 @@ impl Session {
             retry_wait: std::cell::Cell::new(None),
         };
         if session.kids.root.is_some() {
-            crate::gates::limit_for_child();
+            crate::features::gates::limit_for_child();
         }
         session.gates_do(|gates, session| gates.build(session));
-        crate::child::set_lineage(session.kids.lineage.clone());
-        session.tally = crate::usage::Tally::from_events(&session.log.events, session.warn());
+        crate::features::children::set_lineage(session.kids.lineage.clone());
+        session.tally =
+            crate::provider::usage::Tally::from_events(&session.log.events, session.warn());
         // The watcher re-checks the sources the frozen system was rendered from; on a resume it is rebuilt
         // from the log's `sources[]` *and* the `source` events it already carries, so a source the verb added
         if let Some(read) = prepared.resume {
             session.features.sources = crate::features::sources::Sources::new(
-                crate::sources::Watch::rebuild(&read.events, &session.log.dir),
+                crate::features::sources::source::Watch::rebuild(&read.events, &session.log.dir),
             );
             // A turn that was in flight continues without a new task.
             session.run.has_task |= read.in_flight;
@@ -147,7 +150,7 @@ impl Session {
             return Ok(session);
         }
         session.features.sources = crate::features::sources::Sources::new(
-            crate::sources::Watch::from_rendered(&prepared.system),
+            crate::features::sources::source::Watch::from_rendered(&prepared.system),
         );
         session.record(EventBody::SessionStarted {
             id: prepared.id.clone(),
@@ -234,11 +237,11 @@ impl Session {
                     .map(|(path, bytes, lines)| (path.as_str(), *bytes, *lines)),
             );
             let (out_path, bytes, lines) = partial.unwrap_or_default();
-            self.record(crate::event::call_settle(
+            self.record(crate::log::event::call_settle(
                 &call.call_id,
                 "tool",
                 "unknown",
-                crate::event::CallSettle::default()
+                crate::log::event::CallSettle::default()
                     .bytes(bytes)
                     .lines(lines)
                     .out_path(out_path)
@@ -271,12 +274,12 @@ impl Session {
             })
             .collect();
         for mcp_id in orphans {
-            self.record(crate::event::call_settle(
+            self.record(crate::log::event::call_settle(
                 mcp_id,
                 "mcp",
                 "unknown",
-                crate::event::CallSettle::default()
-                    .exit_code(Some(crate::mcp::render::EXIT_TIMEOUT)),
+                crate::log::event::CallSettle::default()
+                    .exit_code(Some(crate::features::mcp::render::EXIT_TIMEOUT)),
             ))?;
             unknown += 1;
         }
@@ -312,7 +315,7 @@ impl Session {
             }
         }
         let mut woke = false;
-        for status in crate::bg::list(&crate::paths::calls_dir(&self.log.dir)) {
+        for status in crate::features::bg::list(&crate::paths::calls_dir(&self.log.dir)) {
             if !status.is_job() {
                 continue;
             }

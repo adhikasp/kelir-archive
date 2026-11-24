@@ -65,7 +65,7 @@ fn quiet(command: &mut Command) {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt as _;
-        command.creation_flags(kelir::proc::win::CREATE_NO_WINDOW | 0x0000_0200);
+        command.creation_flags(kelir::sys::proc::win::CREATE_NO_WINDOW | 0x0000_0200);
     }
 }
 

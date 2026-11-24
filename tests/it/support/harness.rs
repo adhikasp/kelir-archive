@@ -29,7 +29,7 @@ pub struct Sandbox {
 pub struct TreeGuard {
     label: String,
     #[cfg(windows)]
-    job: kelir::proc::win::Job,
+    job: kelir::sys::proc::win::Job,
     #[cfg(not(windows))]
     _private: (),
 }
@@ -38,8 +38,12 @@ impl TreeGuard {
     pub fn new(label: &str) -> TreeGuard {
         #[cfg(windows)]
         {
-            let name = format!("kelir-test-{}-{}", std::process::id(), kelir::bg::new_id());
-            let job = kelir::proc::win::Job::create_named(&name, true)
+            let name = format!(
+                "kelir-test-{}-{}",
+                std::process::id(),
+                kelir::features::bg::new_id()
+            );
+            let job = kelir::sys::proc::win::Job::create_named(&name, true)
                 .unwrap_or_else(|| panic!("cannot create the test's job object {name}"));
             TreeGuard {
                 label: label.to_string(),
@@ -75,7 +79,7 @@ impl TreeGuard {
             use std::os::windows::process::CommandExt as _;
             command
                 .as_std_mut()
-                .creation_flags(extra | kelir::proc::win::CREATE_SUSPENDED);
+                .creation_flags(extra | kelir::sys::proc::win::CREATE_SUSPENDED);
             let child = command.spawn()?;
             if let Some(pid) = child.id() {
                 self.adopt(pid);
@@ -107,7 +111,7 @@ impl TreeGuard {
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt as _;
-            command.creation_flags(extra | kelir::proc::win::CREATE_SUSPENDED);
+            command.creation_flags(extra | kelir::sys::proc::win::CREATE_SUSPENDED);
             let child = command.spawn()?;
             self.adopt(child.id());
             Ok(child)
@@ -138,7 +142,7 @@ impl TreeGuard {
         match self
             .job
             .assign(pid)
-            .and_then(|()| kelir::proc::win::resume(pid).map_err(|error| error.to_string()))
+            .and_then(|()| kelir::sys::proc::win::resume(pid).map_err(|error| error.to_string()))
         {
             Ok(()) => {}
             Err(error) => {
@@ -146,7 +150,7 @@ impl TreeGuard {
                     "test harness: cannot contain pid {pid} in {}: {error}",
                     self.label
                 );
-                let _ = kelir::proc::win::resume(pid);
+                let _ = kelir::sys::proc::win::resume(pid);
             }
         }
     }

@@ -7,7 +7,7 @@
 use std::time::{Duration, Instant};
 
 use crate::support::{ApplyEv as _, Ev};
-use kelir::markdown::{self, Layout, Stream};
+use kelir::tui::markdown::{self, Layout, Stream};
 use kelir::tui::{App, render};
 use ratatui::layout::Rect;
 use serde_json::json;
@@ -586,8 +586,8 @@ fn the_media_type_follows_the_bytes_not_the_extension() {
         b"GIF89a\x01\x00\x01\x00\x80\x00\x00\xff\xff\xff\x00\x00\x00;",
     )
     .unwrap();
-    let sniffed = kelir::attachments::sniff(&path).unwrap();
-    let mime = kelir::attachments::mime_of(&path);
+    let sniffed = kelir::features::attachments::sniff(&path).unwrap();
+    let mime = kelir::features::attachments::mime_of(&path);
     let _ = std::fs::remove_dir_all(&dir);
     assert_eq!(sniffed.map(|(format, _)| format), Some("gif"));
     assert_eq!(mime, "image/gif", "declared type must follow the bytes");
@@ -635,10 +635,10 @@ fn two_queued_echoes_match_by_text_not_by_position() {
     app.push_user("FIRST_ECHO");
     app.push_user("SECOND_ECHO");
     let user = |text: &str| {
-        kelir::tui::View::Log(kelir::event::LogEvent::new(
+        kelir::tui::View::Log(kelir::log::event::LogEvent::new(
             1,
-            kelir::event::EventBody::User {
-                text: kelir::event::Payload::text(text),
+            kelir::log::event::EventBody::User {
+                text: kelir::log::event::Payload::text(text),
                 from: "test".into(),
                 delivery: "test".into(),
                 attachments: Vec::new(),

@@ -10,10 +10,10 @@ use tokio::fs::File;
 use tokio::io::AsyncReadExt;
 use tokio::time::Instant;
 
-use crate::bg;
-use crate::proc::ProcessGroup;
-use crate::shellcmd;
-use crate::spill::Capture;
+use crate::features::bg;
+use crate::log::spill::Capture;
+use crate::sys::proc::ProcessGroup;
+use crate::sys::shell;
 use crate::tools::{Ctx, ToolOutcome};
 
 pub async fn run(command: &str, ctx: &Ctx, dir: &str, call_id: &str) -> ToolOutcome {
@@ -31,9 +31,9 @@ pub async fn run(command: &str, ctx: &Ctx, dir: &str, call_id: &str) -> ToolOutc
     // The command goes to a file *here*, before the shim exists (on Windows always, on Unix when it is
     // long): the file is what the shell runs (`cmd.sh`), it keeps a 40 KB command off the shim's own
     let shell_args: Vec<String> = ctx.shell.iter().skip(1).cloned().collect();
-    let cmd_file = match shellcmd::input(command, &shell_args, &call_dir, "") {
-        Ok(shellcmd::ShellInput::Argument(_)) => None,
-        Ok(shellcmd::ShellInput::Script { path, .. }) => Some(path),
+    let cmd_file = match shell::input(command, &shell_args, &call_dir, "") {
+        Ok(shell::ShellInput::Argument(_)) => None,
+        Ok(shell::ShellInput::Script { path, .. }) => Some(path),
         Err(error) => return ToolOutcome::error(error),
     };
     let launch = bg::Launch {
@@ -63,7 +63,7 @@ pub async fn run(command: &str, ctx: &Ctx, dir: &str, call_id: &str) -> ToolOutc
     let group = ProcessGroup::new();
     #[cfg(windows)]
     let group = {
-        use crate::proc::win::Job;
+        use crate::sys::proc::win::Job;
         // Kill-on-close: a session that is killed outright still takes this
         // call's tree with it, including a child the command left behind. Promotion clears the flag before the session lets go.
         match Job::create_named(launch.job.as_deref().unwrap_or_default(), true) {

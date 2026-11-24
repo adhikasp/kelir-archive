@@ -185,7 +185,7 @@ async fn r15_two_new_conversations_get_distinct_sessions_and_both_answer() {
 
 #[test]
 fn r17_torn_multibyte_tail_keeps_every_good_byte_and_the_exact_torn_suffix() {
-    use kelir::channel::{Message, Spool};
+    use kelir::features::channel::{Message, Spool};
     let dir = std::env::temp_dir().join(format!(
         "kelir-m10fix-torn-{}",
         ulid::Ulid::generate().to_string().to_lowercase()

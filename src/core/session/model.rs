@@ -22,7 +22,7 @@ impl Session {
     /// Whether the loop may ask this model for several tool calls in one message: the provider's list when
     /// it has an entry, else the built-in family table, so a first session (cold or slow list) still asks a
     pub(crate) fn parallel_calls(&self) -> bool {
-        crate::models::parallel_calls(
+        crate::provider::models::parallel_calls(
             self.features
                 .models
                 .models
@@ -40,7 +40,7 @@ impl Session {
             .provider(&self.provider.provider_name)
             .map(|provider| provider.reasoning_effort_explicit)
             .unwrap_or(false);
-        crate::models::reasoning_effort_allowed(
+        crate::provider::models::reasoning_effort_allowed(
             self.features
                 .models
                 .models
@@ -54,7 +54,7 @@ impl Session {
     /// The request for one step, with the two capability decisions applied.
     pub(crate) fn step_request(
         &self,
-        messages: &[crate::chat::ChatMessage],
+        messages: &[crate::provider::chat::ChatMessage],
     ) -> provider::BuiltRequest {
         self.capabilities(self.provider.client.build_with(
             &self.provider.model,

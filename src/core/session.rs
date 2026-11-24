@@ -18,24 +18,24 @@ use tokio::io::AsyncReadExt as _;
 use tokio::sync::{mpsc, oneshot};
 
 use crate::VERSION;
-use crate::chat::ToolCall;
-use crate::cli::{CommonArgs, RunArgs};
-use crate::compact;
 use crate::config::{self, Config};
 use crate::core::boundary::Cx;
-use crate::credentials;
-use crate::event::{
+use crate::core::compact;
+use crate::core::verbs::{self, Boundary, Pending, Scheduler, Verb};
+use crate::features::herdr::{Herdr, State as HerdrState};
+use crate::features::models::{self, Fetch, begin_models};
+use crate::ipc::{self, Incoming, Request, Response};
+use crate::log::event::{
     Blobs, EventBody, EventLog, LogEvent, LoggedToolCall, Payload, SystemInfo, read_events,
     spill_payloads,
 };
-use crate::features::models::{self, Fetch, begin_models};
-use crate::herdr::{Herdr, State as HerdrState};
-use crate::ipc::{self, Incoming, Request, Response};
+use crate::log::resume::{self, UnsettledCall};
+use crate::main_cli::{CommonArgs, RunArgs};
+use crate::provider::chat::ToolCall;
+use crate::provider::keys;
 use crate::provider::{self, Client};
-use crate::resume::{self, UnsettledCall};
 use crate::tools::{self, Ctx, ToolOutcome};
 use crate::tui::{self};
-use crate::verbs::{self, Boundary, Pending, Scheduler, Verb};
 
 /// How long a stopped call may take to report back before the session settles it on the
 /// user's behalf. The kill is immediate; this is for the process tree to unwind.
@@ -81,7 +81,7 @@ pub async fn run(args: RunArgs) -> u8 {
     // session it is just a run (and `--background` has nothing to wake).
     if args.child {
         if crate::envs::var_os("KELIR_SOCK").is_some() {
-            return crate::childcli::run(args).await;
+            return crate::features::children::cli::run(args).await;
         }
         if args.background {
             eprintln!(
@@ -93,14 +93,14 @@ pub async fn run(args: RunArgs) -> u8 {
     }
     let single = args.single_flight || args.timeout.is_some() || args.fresh;
     if single {
-        return crate::namedrun::run(args).await;
+        return crate::features::names::namedrun::run(args).await;
     }
     let mut resume = args.resume;
     let mut bound_id = None;
     if let Some(name) = &args.name {
-        match crate::names::resolve_for_run(name) {
-            Ok(crate::names::Target::Resume(id)) => resume = Some(id),
-            Ok(crate::names::Target::New(id)) => bound_id = Some(id),
+        match crate::features::names::resolve_for_run(name) {
+            Ok(crate::features::names::Target::Resume(id)) => resume = Some(id),
+            Ok(crate::features::names::Target::New(id)) => bound_id = Some(id),
             Err(message) => {
                 eprintln!("kelir: {message}");
                 return 1;
@@ -134,7 +134,7 @@ pub struct RunRequest {
 /// explicitly (no process-wide plan or mutable static).
 pub async fn run_with_options(
     request: RunRequest,
-    options: crate::namedrun::RunOptions,
+    options: crate::features::names::namedrun::RunOptions,
     resume: Option<String>,
     sources: Vec<(String, EventBody)>,
 ) -> u8 {
@@ -154,7 +154,7 @@ pub async fn run_with_options(
 }
 
 /// `kelir` with no subcommand, or `kelir tui`: the interactive session.
-pub async fn tui(args: crate::cli::TuiArgs) -> u8 {
+pub async fn tui(args: crate::main_cli::TuiArgs) -> u8 {
     if !std::io::stdout().is_terminal() {
         eprintln!(
             "kelir: no terminal: `kelir` is the interactive session and needs a TTY \
@@ -183,14 +183,14 @@ pub async fn tui(args: crate::cli::TuiArgs) -> u8 {
 
 /// `kelir child-host`: a child session's process.
 pub async fn child_host() -> u8 {
-    let handoff = match crate::child::read_handoff() {
+    let handoff = match crate::features::children::read_handoff() {
         Ok(handoff) => handoff,
         Err(message) => {
             eprintln!("kelir: {message}");
             return 2;
         }
     };
-    let brief = handoff.kind == crate::child::KIND_BRIEF;
+    let brief = handoff.kind == crate::features::children::KIND_BRIEF;
     drive(Options {
         json: false,
         // The parent wants the answer on stdout, nothing else.
@@ -216,7 +216,7 @@ pub async fn child_host() -> u8 {
 }
 
 /// `kelir view <path>`: queue an image for the model's next message.
-pub async fn view(args: crate::cli::ViewArgs) -> u8 {
+pub async fn view(args: crate::main_cli::ViewArgs) -> u8 {
     let Some(address) =
         crate::envs::var_os("KELIR_SOCK").map(|value| value.to_string_lossy().into_owned())
     else {
@@ -259,7 +259,7 @@ impl crate::features::mcp::McpCore for Session {
     fn turn(&self) -> u32 {
         self.run.turn
     }
-    fn gates(&self) -> Option<Arc<crate::gates::Runner>> {
+    fn gates(&self) -> Option<Arc<crate::features::gates::Runner>> {
         self.features.gates.as_ref().and_then(|g| g.runner())
     }
     fn inbox(&self) -> Option<mpsc::UnboundedSender<Incoming>> {
@@ -286,7 +286,7 @@ impl crate::features::gates::GatesCore for Session {
     fn task_from(&self) -> &'static str {
         Session::task_from(self)
     }
-    fn gate_ctx(&self) -> crate::gates::GateCtx<'_> {
+    fn gate_ctx(&self) -> crate::features::gates::GateCtx<'_> {
         Session::gate_ctx(self)
     }
     fn gates_config(&self) -> crate::features::gates::GatesConfig<'_> {
@@ -348,10 +348,10 @@ impl Session {
 
     pub(crate) async fn gates_call(
         &mut self,
-        event: crate::gates::Event,
+        event: crate::features::gates::Event,
         tool: Option<&str>,
         payload: Value,
-    ) -> Result<crate::gates::Verdict, String> {
+    ) -> Result<crate::features::gates::Verdict, String> {
         let mut gates = self.features.gates.take().expect("gates feature");
         let result = gates.gate(self, event, tool, payload).await;
         self.features.gates = Some(gates);
@@ -403,7 +403,7 @@ impl Session {
         let mut sources: Vec<EventBody> = Vec::new();
         if resumed
             && self.kids.root.is_none()
-            && let Some(clock) = crate::namedrun::clock_source_from(
+            && let Some(clock) = crate::features::names::namedrun::clock_source_from(
                 &self.log.events,
                 &today(),
                 self.rendered_date().as_deref(),

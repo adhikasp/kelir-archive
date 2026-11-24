@@ -298,20 +298,20 @@ async fn b4_cancel_does_not_kill_a_pid_recycled_within_the_tolerance() {
         .format(&time::format_description::well_known::Rfc3339)
         .unwrap();
     let bg = global_job_root(&sandbox.state);
-    let status = kelir::bg::status_path(&bg, "bg_stale45");
+    let status = kelir::features::bg::status_path(&bg, "bg_stale45");
     std::fs::create_dir_all(status.parent().unwrap()).unwrap();
     let stale = json!({
         "id": "bg_stale45", "state": "running", "pid": pid, "shim": pid,
         "started": started, "cmd": "long gone",
-        "out": kelir::bg::out_path(&bg, "bg_stale45").to_str().unwrap().replace('\\', "/"),
+        "out": kelir::features::bg::out_path(&bg, "bg_stale45").to_str().unwrap().replace('\\', "/"),
         "kind": "job"
     });
     std::fs::write(&status, stale.to_string()).unwrap();
     // A fixture the reader cannot see would make this guard vacuous.
     assert!(
-        status == kelir::bg::status_path(&bg, "bg_stale45")
+        status == kelir::features::bg::status_path(&bg, "bg_stale45")
             && status.is_file()
-            && kelir::bg::Status::read(&status)
+            && kelir::features::bg::Status::read(&status)
                 .is_some_and(|s| s.id == "bg_stale45" && !s.settled()),
         "the cancel path cannot see the fixture; its guard would be vacuous"
     );

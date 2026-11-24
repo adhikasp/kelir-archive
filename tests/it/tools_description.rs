@@ -9,7 +9,7 @@
 #![allow(clippy::pedantic, clippy::nursery)]
 
 use crate::support::*;
-use kelir::tools_view::CallLine;
+use kelir::tui::tools_view::CallLine;
 use serde_json::json;
 
 const COMMAND: &str = "printf 'audit ok\\n'";
@@ -101,7 +101,7 @@ async fn a_description_reaches_the_ndjson_tool_started_event() {
 
 #[test]
 fn edit_and_compact_descriptions_are_the_head_in_every_view() {
-    let theme = kelir::theme::Theme::plain();
+    let theme = kelir::tui::theme::Theme::plain();
     for (name, args, desc) in [
         (
             "edit",
@@ -118,7 +118,10 @@ fn edit_and_compact_descriptions_are_the_head_in_every_view() {
         assert_eq!(head, desc, "{name} settled head");
         assert_eq!(kelir::tui::call_label(name, &args), desc, "{name} live row");
         // The headless renderer prefers the same description.
-        assert_eq!(kelir::tools_view::description(&args).as_deref(), Some(desc));
+        assert_eq!(
+            kelir::tui::tools_view::description(&args).as_deref(),
+            Some(desc)
+        );
 
         let call = CallLine {
             ordinal: 1,
@@ -149,7 +152,7 @@ fn edit_and_compact_descriptions_are_the_head_in_every_view() {
 fn a_description_reaches_the_tui_settled_line_and_live_row() {
     use ratatui::style::Color;
 
-    let theme = kelir::theme::Theme::plain();
+    let theme = kelir::tui::theme::Theme::plain();
     let input = json!({"command": "printf 'audit ok\\n'", "description": DESC});
     let head = kelir::tui::call_head("bash", &input);
     assert_eq!(head, DESC);
@@ -181,7 +184,7 @@ fn a_description_reaches_the_tui_settled_line_and_live_row() {
 
     // The label is dim, never prose weight; the verdict is still right-aligned.
     assert_eq!(
-        kelir::scrollback::display_width(&rendered),
+        kelir::tui::scrollback::display_width(&rendered),
         60,
         "{rendered:?}"
     );

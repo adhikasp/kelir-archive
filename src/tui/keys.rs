@@ -8,7 +8,7 @@ use ratatui::crossterm::event::{
     PushKeyboardEnhancementFlags,
 };
 
-use crate::editor::Key;
+use crate::tui::editor::Key;
 
 /// A key press the TUI acts on (already translated from a terminal event).
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -1,7 +1,7 @@
 use clap::Parser;
 use std::process::ExitCode;
 
-use kelir::cli::{Cli, Command, LsArgs};
+use kelir::main_cli::{Cli, Command, LsArgs};
 
 /// Windows: stop children (and their children) from inheriting this process's own
 /// stdout/stderr handles.
@@ -31,22 +31,28 @@ async fn main() -> ExitCode {
     close_handle_inheritance();
     let cli = Cli::parse();
     let code = match cli.command {
-        Some(Command::Run(args)) => kelir::session::run(args).await,
+        Some(Command::Run(args)) => kelir::core::session::run(args).await,
         // Flags before the subcommand fill in what it did not set.
-        Some(Command::Tui(args)) => kelir::session::tui(args.with_fallback(cli.tui)).await,
-        Some(Command::Ctl(args)) => kelir::ctl::ctl(args).await,
-        Some(Command::Attach(args)) => kelir::attach::run(args).await,
-        Some(Command::View(args)) => kelir::session::view(args).await,
-        Some(Command::Observe(args)) => kelir::observe::cli(&args),
-        Some(Command::Bg(args)) => kelir::bg::cli(args.command).await,
-        Some(Command::Mcp(args)) => kelir::mcp::cli::run(args.words).await,
-        Some(Command::Brief(args)) => kelir::childcli::brief(args).await,
+        Some(Command::Tui(args)) => kelir::core::session::tui(args.with_fallback(cli.tui)).await,
+        Some(Command::Ctl(args)) => kelir::ipc::ctl::ctl(args).await,
+        Some(Command::Attach(args)) => kelir::ipc::attach::run(args).await,
+        Some(Command::View(args)) => kelir::core::session::view(args).await,
+        Some(Command::Observe(args)) => kelir::ipc::observe::cli(&args),
+        Some(Command::Bg(args)) => kelir::features::bg::cli(args.command).await,
+        Some(Command::Mcp(args)) => kelir::features::mcp::cli::run(args.words).await,
+        Some(Command::Brief(args)) => kelir::features::children::cli::brief(args).await,
         Some(Command::Ls(LsArgs { command, json, all })) => match command {
-            Some(kelir::cli::LsCommand::Sessions(a)) => kelir::names::sessions_ls(&a),
-            Some(kelir::cli::LsCommand::Rename(a)) => kelir::names::sessions_rename(&a),
-            Some(kelir::cli::LsCommand::Forget(a)) => kelir::names::sessions_forget(&a),
+            Some(kelir::main_cli::LsCommand::Sessions(a)) => {
+                kelir::features::names::sessions_ls(&a)
+            }
+            Some(kelir::main_cli::LsCommand::Rename(a)) => {
+                kelir::features::names::sessions_rename(&a)
+            }
+            Some(kelir::main_cli::LsCommand::Forget(a)) => {
+                kelir::features::names::sessions_forget(&a)
+            }
             None => {
-                kelir::childcli::ls(kelir::cli::LsArgs {
+                kelir::features::children::cli::ls(kelir::main_cli::LsArgs {
                     command: None,
                     json,
                     all,
@@ -54,20 +60,20 @@ async fn main() -> ExitCode {
                 .await
             }
         },
-        Some(Command::Kill(args)) => kelir::childcli::kill(args).await,
-        Some(Command::Channel(args)) => kelir::channel::run(args).await,
-        Some(Command::ChildHost) => kelir::session::child_host().await,
-        Some(Command::Doctor(args)) => kelir::doctor::doctor(args),
+        Some(Command::Kill(args)) => kelir::features::children::cli::kill(args).await,
+        Some(Command::Channel(args)) => kelir::features::channel::run(args).await,
+        Some(Command::ChildHost) => kelir::core::session::child_host().await,
+        Some(Command::Doctor(args)) => kelir::ipc::doctor::doctor(args),
         Some(Command::Docs(args)) => kelir::docs::cli(&args),
-        Some(Command::BgShim(args)) => kelir::bg::shim_main(args).await,
+        Some(Command::BgShim(args)) => kelir::features::bg::shim_main(args).await,
         #[cfg(unix)]
         Some(Command::GateGuard(args)) => {
-            kelir::gates::reap::guard_main(args.parent, args.group, &args.token, args.ttl)
+            kelir::features::gates::reap::guard_main(args.parent, args.group, &args.token, args.ttl)
         }
         #[cfg(not(unix))]
         Some(Command::GateGuard(_)) => 0,
         // `kelir` with no subcommand is the interactive session.
-        None => kelir::session::tui(cli.tui).await,
+        None => kelir::core::session::tui(cli.tui).await,
     };
     ExitCode::from(code)
 }

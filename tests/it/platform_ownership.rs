@@ -54,7 +54,7 @@ async fn a_child_cannot_invent_a_job_by_making_a_commands_dir() {
     let mock = Mock::start(vec![Reply::Sse(sse(&text_turn("ok", 0)))]).await;
     let mut session = LiveSession::start(&mock, &["run", "--keep", "--json", "go"], "").await;
     session.wait_for("turn_ended").await;
-    let token = kelir::trust::read_token(&session.session_dir).unwrap();
+    let token = kelir::sys::trust::read_token(&session.session_dir).unwrap();
     let dir = session.session_dir.join("calls").join("bg_fake_by_child");
     std::fs::create_dir_all(&dir).unwrap();
     let _ = raw(
@@ -77,14 +77,14 @@ async fn a_child_cannot_invent_a_job_by_dropping_a_status_file() {
     let mock = Mock::start(vec![Reply::Sse(sse(&text_turn("ok", 0)))]).await;
     let mut session = LiveSession::start(&mock, &["run", "--keep", "--json", "go"], "").await;
     session.wait_for("turn_ended").await;
-    let token = kelir::trust::read_token(&session.session_dir).unwrap();
+    let token = kelir::sys::trust::read_token(&session.session_dir).unwrap();
     let bg = job_root(&session.session_dir);
     let out = job_out_path(&session.session_dir, "bg_fake_status");
     std::fs::create_dir_all(out.parent().unwrap()).unwrap();
     let status = json!({"id": "bg_fake_status", "state": "exited", "exit_code": 7,
         "started": "2026-01-01T00:00:00Z", "finished": "2026-01-01T00:00:01Z", "cmd": "forged",
         "out": kelir::util::path_string(&out), "kind": "job"});
-    let path = kelir::bg::status_path(&bg, "bg_fake_status");
+    let path = kelir::features::bg::status_path(&bg, "bg_fake_status");
     std::fs::write(&path, status.to_string()).unwrap();
     // The watcher reads `calls/<id>/<id>.status`; a flat fixture would test nothing.
     assert!(

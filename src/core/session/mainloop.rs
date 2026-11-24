@@ -186,7 +186,7 @@ impl Session {
         self.gates_end(&reason).await;
         // Give detached notify hooks a short grace period before a one-shot process exits: otherwise
         // the runtime is dropped with the hook task still queued and `turn_done` never fires.
-        crate::notify::wait_outstanding(Duration::from_secs(5)).await;
+        crate::features::notify::wait_outstanding(Duration::from_secs(5)).await;
         let _ = self.record(EventBody::SessionEnded { reason });
         self.sync();
         // The session is ending: the token it minted is no longer served by anything, so it must not stay on

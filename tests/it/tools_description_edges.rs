@@ -7,7 +7,7 @@
 #![allow(clippy::pedantic, clippy::nursery)]
 
 use crate::support::*;
-use kelir::tools_view::description;
+use kelir::tui::tools_view::description;
 use serde_json::json;
 
 const SIMPLE: &str = "printf 'hello\\n'";

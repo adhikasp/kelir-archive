@@ -9,13 +9,13 @@ use crate::tui::note_event;
 
 /// The provider's model list and how this process came by it.
 pub struct ModelList {
-    pub cache: Option<crate::models::Cache>,
+    pub cache: Option<crate::provider::models::Cache>,
     pub fetched: bool,
     pub why: Option<String>,
 }
 
 impl ModelList {
-    pub fn from_cache(cache: Option<crate::models::Cache>) -> Self {
+    pub fn from_cache(cache: Option<crate::provider::models::Cache>) -> Self {
         Self {
             cache,
             fetched: false,
@@ -87,8 +87,8 @@ impl Fetch {
 
 /// Spawn the fetch, unless the cache on disk already answers.
 pub fn start_fetch(client: &Client, provider: &str, endpoint: &str) -> Fetch {
-    let now = crate::models::now_ms();
-    let cached = crate::models::load(endpoint);
+    let now = crate::provider::models::now_ms();
+    let cached = crate::provider::models::load(endpoint);
     if let Some(cache) = &cached
         && (cache.is_fresh(now) || cache.in_backoff(now))
     {
@@ -112,14 +112,14 @@ async fn fetch_models(
     client: &Client,
     provider: &str,
     endpoint: &str,
-    cached: Option<crate::models::Cache>,
+    cached: Option<crate::provider::models::Cache>,
 ) -> ModelList {
-    let now = crate::models::now_ms();
+    let now = crate::provider::models::now_ms();
     let base_url = client.base_url();
-    match tokio::time::timeout(crate::models::FETCH_TIMEOUT, client.models()).await {
+    match tokio::time::timeout(crate::provider::models::FETCH_TIMEOUT, client.models()).await {
         Ok(Ok(models)) => {
-            let cache = crate::models::Cache::new(provider, &base_url, models, now);
-            let _ = crate::models::store(&cache);
+            let cache = crate::provider::models::Cache::new(provider, &base_url, models, now);
+            let _ = crate::provider::models::store(&cache);
             ModelList {
                 cache: Some(cache),
                 fetched: true,
@@ -127,12 +127,13 @@ async fn fetch_models(
             }
         }
         Ok(Err(reason)) => {
-            let mut cache = cached
-                .unwrap_or_else(|| crate::models::Cache::new(provider, &base_url, Vec::new(), 0));
+            let mut cache = cached.unwrap_or_else(|| {
+                crate::provider::models::Cache::new(provider, &base_url, Vec::new(), 0)
+            });
             cache.endpoint = endpoint.to_string();
             cache.failed_at_ms = Some(now);
             cache.error = Some(reason.clone());
-            let _ = crate::models::store(&cache);
+            let _ = crate::provider::models::store(&cache);
             ModelList {
                 cache: Some(cache),
                 fetched: false,
@@ -148,8 +149,8 @@ async fn fetch_models(
 /// What a start uses before the fetch lands: the cached list (stale numbers
 /// beat the default) and the reason `state` gives for it.
 fn cached_list(provider: &str, base_url: &str) -> ModelList {
-    let endpoint = crate::models::endpoint_id(provider, base_url);
-    let flushed = crate::models::load(&endpoint);
+    let endpoint = crate::provider::models::endpoint_id(provider, base_url);
+    let flushed = crate::provider::models::load(&endpoint);
     let why = flushed
         .as_ref()
         .and_then(|cache| cache.error.clone())
@@ -159,16 +160,16 @@ fn cached_list(provider: &str, base_url: &str) -> ModelList {
 
 /// The list to start with, and the fetch still running for the rest.
 pub async fn begin_models(client: &Client, provider: &str, base_url: &str) -> (ModelList, Fetch) {
-    let endpoint = crate::models::endpoint_id(provider, base_url);
+    let endpoint = crate::provider::models::endpoint_id(provider, base_url);
     let mut fetch = start_fetch(client, provider, &endpoint);
     if !fetch.is_running() {
         // Fresh (or a failure still inside its backoff): read from disk.
-        let list = ModelList::from_cache(crate::models::load(&endpoint));
+        let list = ModelList::from_cache(crate::provider::models::load(&endpoint));
         let why = list.cache.as_ref().and_then(|cache| cache.error.clone());
         return (list.with_why(why), fetch);
     }
     let early = cached_list(provider, base_url);
-    match fetch.wait(crate::models::START_GRACE).await {
+    match fetch.wait(crate::provider::models::START_GRACE).await {
         Some(list) => (list, fetch),
         // Not a failure, a slow endpoint: use what is cached and let the fetch
         // finish beside the session.
@@ -182,7 +183,7 @@ pub struct Models {
     pub window_source: &'static str,
     pub window_note: Option<String>,
     pub window_model: Option<String>,
-    pub models: Option<crate::models::Cache>,
+    pub models: Option<crate::provider::models::Cache>,
     pub fetch: Option<Fetch>,
 }
 
@@ -191,7 +192,7 @@ impl Models {
         window: u64,
         window_source: &'static str,
         window_note: Option<String>,
-        models: Option<crate::models::Cache>,
+        models: Option<crate::provider::models::Cache>,
         fetch: Option<Fetch>,
         model: &str,
     ) -> Self {
@@ -251,7 +252,7 @@ impl Models {
         }
         let over = cx.cfg.override_window(cx.model);
         let (window, source) =
-            crate::models::resolve(over, self.models.as_ref(), list.fetched, cx.model);
+            crate::provider::models::resolve(over, self.models.as_ref(), list.fetched, cx.model);
         // The startup answer is silent: the banner no longer carries the window. Two cases
         // are not silent, and both are one dim line:
         let note = window_note(over, list.why.as_deref(), source);
@@ -295,7 +296,7 @@ impl Models {
                 .cfg
                 .provider(&provider)
                 .map_err(|error| error.to_string())?;
-            crate::credentials::resolve(&mut provider_cfg)?;
+            crate::provider::keys::resolve(&mut provider_cfg)?;
             provider_cfg
         };
         // The governor belongs to the provider a request goes to.
@@ -309,11 +310,12 @@ impl Models {
         // Another model, possibly another provider: resolve from that endpoint's cache (never the network mid-
         // turn) and start a fetch beside the session when it is stale.
         let base_url = cx.client.base_url();
-        let endpoint = crate::models::endpoint_id(&provider, &base_url);
-        self.models = crate::models::load(&endpoint);
+        let endpoint = crate::provider::models::endpoint_id(&provider, &base_url);
+        self.models = crate::provider::models::load(&endpoint);
         self.fetch = Some(start_fetch(cx.client, &provider, &endpoint));
         let over = cx.cfg.override_window(&model);
-        let (window, source) = crate::models::resolve(over, self.models.as_ref(), false, &model);
+        let (window, source) =
+            crate::provider::models::resolve(over, self.models.as_ref(), false, &model);
         // A swap is the one moment a person must be told the window changed.
         if window != self.window || source != self.window_source {
             cx.emit(crate::tui::View::Log(note_event(format!(
@@ -370,9 +372,14 @@ fn split_model_target<'a>(
 }
 
 /// The opt-in governor for one provider config.
-fn governor_for(provider: &crate::config::ProviderConfig) -> Option<crate::governor::Governor> {
+fn governor_for(
+    provider: &crate::config::ProviderConfig,
+) -> Option<crate::provider::governor::Governor> {
     provider.max_concurrent_requests.map(|slots| {
-        crate::governor::Governor::new(&crate::session::provider_base(provider), slots)
+        crate::provider::governor::Governor::new(
+            &crate::core::session::provider_base(provider),
+            slots,
+        )
     })
 }
 

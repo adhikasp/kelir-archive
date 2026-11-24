@@ -73,7 +73,7 @@ age_link_hours() {{
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt as _;
-        cmd.creation_flags(kelir::proc::win::CREATE_NO_WINDOW | 0x0000_0200);
+        cmd.creation_flags(kelir::sys::proc::win::CREATE_NO_WINDOW | 0x0000_0200);
     }
     cmd.output().expect("bash runs")
 }

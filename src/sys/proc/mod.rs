@@ -8,8 +8,6 @@ pub mod core;
 pub mod win;
 
 pub use core::*;
-#[cfg(windows)]
-pub use win::*;
 
 #[cfg(test)]
 mod tests {

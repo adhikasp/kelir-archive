@@ -365,8 +365,11 @@ pub fn default_shell() -> Vec<String> {
                 return vec![candidate.to_string(), "-c".into()];
             }
         }
-        if on_path("bash") {
-            return vec!["bash".into(), "-c".into()];
+        // `C:\Windows\System32\bash.exe` is the WSL launcher, not a POSIX shell:
+        // it translates a Windows script path and fails before running it. Only
+        // take a bash from PATH when a real Git bash.exe is found there.
+        if let Some(bash) = git_bash_on_path() {
+            return vec![bash, "-c".into()];
         }
         vec!["cmd.exe".into(), "/C".into()]
     } else {
@@ -378,6 +381,59 @@ pub fn default_shell() -> Vec<String> {
         }
         vec!["sh".into(), "-c".into()]
     }
+}
+
+/// Resolve a configured shell. A bare `bash` on Windows is the System32 WSL
+/// stub on most machines; use a real Git bash.exe when one is available and
+/// refuse the stub instead of starting a shell that cannot run a cmd.sh.
+pub(super) fn resolve_shell(spec: Option<ShellSpec>) -> Result<Vec<String>, ConfigError> {
+    match spec {
+        Some(ShellSpec::One(shell)) => {
+            if cfg!(windows) && (shell == "bash" || shell == "bash.exe") {
+                let resolved = git_bash_on_path()
+                    .or_else(|| default_shell().into_iter().next())
+                    .ok_or_else(|| {
+                        ConfigError(
+                            "shell = \"bash\" resolves to the WSL stub on Windows; \
+                             set shell to a Git for Windows bash.exe path"
+                                .into(),
+                        )
+                    })?;
+                Ok(vec![resolved, "-c".into()])
+            } else {
+                Ok(vec![shell, "-c".into()])
+            }
+        }
+        Some(ShellSpec::Many(argv)) if !argv.is_empty() => Ok(argv),
+        _ => Ok(default_shell()),
+    }
+}
+
+/// The first real Git `bash.exe` on PATH. A bare `bash` on Windows is usually
+/// the System32 WSL stub, which cannot run a cmd.sh: it must never be chosen.
+/// A Git bash lives in a directory whose path contains `Git` and has the
+/// companion `sh.exe` next to it, so the check is a property of the file, not
+/// of the current machine; `git_bash_in` is testable with any PATH.
+pub(super) fn git_bash_on_path() -> Option<String> {
+    let path = crate::envs::var_os("PATH")?;
+    git_bash_in(&path)
+}
+
+fn git_bash_in(path: &std::ffi::OsStr) -> Option<String> {
+    for dir in std::env::split_paths(path) {
+        let exe = dir.join("bash.exe");
+        if !exe.is_file() {
+            continue;
+        }
+        // Git for Windows installs `sh.exe` beside `bash.exe`; the WSL stub in
+        // System32 does not. This distinguishes them on the real machine and
+        // in a test fixture.
+        if !dir.join("sh.exe").is_file() {
+            continue;
+        }
+        return Some(exe.to_string_lossy().into_owned());
+    }
+    None
 }
 
 pub(super) fn on_path(program: &str) -> bool {
@@ -393,4 +449,35 @@ pub(super) fn on_path(program: &str) -> bool {
         }
     }
     false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn empty_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "kelir-shell-resolve-{}-{name}",
+            ulid::Ulid::generate()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn a_bash_without_its_companion_sh_is_not_a_git_shell() {
+        let stub = empty_dir("stub");
+        std::fs::write(stub.join("bash.exe"), b"").unwrap();
+        let git = empty_dir("git");
+        std::fs::write(git.join("bash.exe"), b"").unwrap();
+        std::fs::write(git.join("sh.exe"), b"").unwrap();
+        let path = std::env::join_paths([stub.as_os_str(), git.as_os_str()]).unwrap();
+        assert_eq!(
+            git_bash_in(&path).as_deref(),
+            Some(git.join("bash.exe").to_str().unwrap()),
+            "the WSL stub has no sh.exe beside it"
+        );
+        let only_stub = std::env::join_paths([stub.as_os_str()]).unwrap();
+        assert_eq!(git_bash_in(&only_stub), None);
+    }
 }

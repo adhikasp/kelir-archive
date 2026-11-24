@@ -191,9 +191,37 @@ async fn from_terminal(args: &KillArgs, mut body: Value) -> Result<Response, Str
     body["human"] = json!(true);
     let dir = crate::paths::session_dir(&root);
     let request = Request::new(children::VERB, body, "ctl");
-    ipc::request_with_token_file(&dir, &root, &request)
-        .await
-        .map_err(|error| format!("the root session {root} is not running ({error})"))
+    match ipc::request_with_token_file(&dir, &root, &request).await {
+        Ok(response) => Ok(response),
+        Err(error) => {
+            // A session inside a slow gate (or a blocked tool) cannot answer its
+            // socket. The owner file is written before the socket is live and
+            // names the process that holds the session; signal its tree so an
+            // external kill always works, on every OS.
+            let started = owner_start_ms(&dir);
+            match crate::features::names::holder(&dir)
+                .filter(|pid| crate::features::children::kill_registered(*pid, started))
+            {
+                Some(_) => Ok(Response::ok(
+                    children::VERB,
+                    0,
+                    "now",
+                    json!({
+                        "message": format!("killed the root session {root} by owner pid")
+                    }),
+                )),
+                None => Err(format!("the root session {root} is not running ({error})")),
+            }
+        }
+    }
+}
+
+/// The owner's start time from its file, for the pid-reuse check in
+/// [`crate::features::children::kill_registered`].
+fn owner_start_ms(dir: &Path) -> Option<u64> {
+    let text = std::fs::read_to_string(dir.join(crate::features::names::OWNER_FILE)).ok()?;
+    let value: serde_json::Value = serde_json::from_str(&text).ok()?;
+    value.get("start").and_then(|start| start.as_u64())
 }
 
 /// The root of `id` (following `parent` links on disk) and its depth.

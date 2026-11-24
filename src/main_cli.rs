@@ -263,10 +263,10 @@ pub enum LsCommand {
 #[derive(Debug, Args, Clone)]
 pub struct KillArgs {
     /// The child (session id or a unique prefix) to stop, with everything below it.
-    #[arg(value_name = "SESSION", conflicts_with = "tree")]
+    #[arg(value_name = "SESSION")]
     pub session: Option<String>,
-    /// Stop every descendant of this session (from a tool call), or of the
-    /// session named.
+    /// Stop every descendant of the named session (with `--tree`), or of this
+    /// session when it is called from inside one.
     #[arg(long)]
     pub tree: bool,
 }
@@ -536,6 +536,18 @@ pub struct BgShimArgs {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn kill_accepts_a_session_with_tree_for_an_external_emergency_kill() {
+        let cli = Cli::parse_from(["kelir", "kill", "--tree", "ses_01"]);
+        match cli.command {
+            Some(Command::Kill(args)) => {
+                assert_eq!(args.session.as_deref(), Some("ses_01"));
+                assert!(args.tree);
+            }
+            _ => panic!("expected kill"),
+        }
+    }
 
     #[test]
     fn resume_is_a_run_flag_with_an_id_a_task_and_the_flags() {

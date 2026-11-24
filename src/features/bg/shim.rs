@@ -13,6 +13,33 @@ use crate::util::path_string;
 use super::cli::notify;
 use super::*;
 
+/// The stdout and stderr handles handed to the child. Truncate once, then open
+/// two *independent* handles: a shared offset loses writes on macOS, where
+/// stderr reused stdout's position without an append flag.
+///
+/// On Windows a handle opened with only FILE_APPEND_DATA is rejected as a
+/// child's stdout/stderr: the child exits 1 without writing a byte (the bash
+/// tool's shim lost its script and the job settled `lost`). A duplicated handle
+/// carries FILE_WRITE_DATA, and the child always writes at EOF on Windows, so
+/// both streams still append in order there.
+#[cfg(windows)]
+fn output_handles(path: &Path) -> std::io::Result<(std::fs::File, std::fs::File)> {
+    let out = std::fs::File::create(path)?;
+    Ok((out.try_clone()?, out))
+}
+
+#[cfg(not(windows))]
+fn output_handles(path: &Path) -> std::io::Result<(std::fs::File, std::fs::File)> {
+    use std::io::Write as _;
+    let mut truncate = std::fs::File::create(path)?;
+    truncate.flush()?;
+    drop(truncate);
+    Ok((
+        std::fs::OpenOptions::new().append(true).open(path)?,
+        std::fs::OpenOptions::new().append(true).open(path)?,
+    ))
+}
+
 // ------------------------------------------------------------------ the shim
 
 /// `kelir bg-shim`: spawn the command, write the status file, and stay alive
@@ -74,37 +101,13 @@ pub async fn shim_main(args: BgShimArgs) -> u8 {
         }
     };
 
-    // Truncate the output file first, then open two independent append handles to it: the two
-    // streams must interleave in write order, and a shared fd offset loses writes on some Unixes
-    // (macOS diagnostics were overwritten when stderr reused stdout's offset). A plain
-    // `File::create` handle cannot be substituted: its offset is no longer at 0 when the parent
-    // spawns the child, which loses the first writes (proven by the e2e MCP exit-code tests).
-    if let Err(error) = std::fs::File::create(&args.out) {
-        fail(
-            &dir,
-            &status,
-            &format!("cannot create the output file: {error}"),
-        );
-        return 1;
-    }
-    let out_file = match std::fs::OpenOptions::new().append(true).open(&args.out) {
-        Ok(file) => file,
+    let (out_file, out_for_err) = match output_handles(&args.out) {
+        Ok(handles) => handles,
         Err(error) => {
             fail(
                 &dir,
                 &status,
-                &format!("cannot create {}: {error}", args.out.display()),
-            );
-            return 1;
-        }
-    };
-    let out_for_err = match std::fs::OpenOptions::new().append(true).open(&args.out) {
-        Ok(file) => file,
-        Err(error) => {
-            fail(
-                &dir,
-                &status,
-                &format!("cannot reopen the output handle: {error}"),
+                &format!("cannot create the output file: {error}"),
             );
             return 1;
         }
@@ -445,5 +448,24 @@ pub(crate) fn kill_tree(pid: u32, job: &Option<String>) {
         _ => {
             let _ = (pid, job);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write as _;
+
+    #[test]
+    fn output_handles_are_writable_by_both_streams() {
+        let dir = std::env::temp_dir().join(format!("kelir-shim-out-{}", ulid::Ulid::generate()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("out");
+        let (mut stdout, mut stderr) = output_handles(&path).unwrap();
+        stdout.write_all(b"out\n").unwrap();
+        stderr.write_all(b"err\n").unwrap();
+        drop((stdout, stderr));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "out\nerr\n");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

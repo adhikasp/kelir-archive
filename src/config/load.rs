@@ -60,11 +60,7 @@ pub fn load_for_cwd(explicit: Option<&Path>, cwd: &Path) -> Result<Config, Confi
     let retry = retry_policy(&raw)?;
     let mcp = mcp_servers(&raw.mcp)?;
 
-    let shell = match raw.shell {
-        Some(ShellSpec::One(shell)) => vec![shell, "-c".into()],
-        Some(ShellSpec::Many(argv)) if !argv.is_empty() => argv,
-        _ => default_shell(),
-    };
+    let shell = resolve_shell(raw.shell)?;
 
     if let Some(other) = raw
         .providers

@@ -49,3 +49,5 @@ mod tools;
 mod tui;
 
 mod verbs;
+
+mod p6d_windows;
